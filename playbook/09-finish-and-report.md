@@ -66,6 +66,7 @@
   2. `node rows.mjs <cid> <ext> session_base.txt > ~/mrm-bot/state/rows_<PLATE>_now.json` for every case;
   3. `python3 tools/naming-desk/sync_check.py <dump>/names <PLATES…>` → every `ADD?` gets selected, every `REMOVE?` gets unticked / delrow'd (with its labour N/R); re-run until every case prints OK;
   4. a confirmed new photo-name ↔ catalogue pair goes into `ALIAS` in sync_check.py; an item kept by a rule goes into `KEEP`.
+- **Website worker (2026-12-22): none of this is done by hand there.** After a new 「完成」 it renames the photos, plans Step 2 again for the new names and takes off only what its earlier run put on the estimate (playbook 07). The lines below are for the Mac.
 - Read db `names` and diff against the uploaded names. [merimen-batch-workflow]
 - Relabel changed photos with `relabel_ui.mjs`, verify with `chkorder.mjs` (06). [merimen-batch-workflow]
 - Fix parts to match the new names: `untick.mjs` / `tickall.mjs` on dsp_selection; `delrow.mjs <cid> <ext> session_base.txt "Name|Name"` for manual rows; then `gonext.mjs` → `addparts.mjs` → `fillempty.mjs`. [merimen-batch-workflow]

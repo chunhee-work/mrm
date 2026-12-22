@@ -132,7 +132,7 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
   all automated, try for 1 time only, if can't then just pass"): a Select Parts save not confirmed puts the job back once by
   itself, a second time is passed (finish.py runs, a note); "did not fully land", NOT DELETED and the final check lines are
-  notes on the "ready to submit" event, not stops. PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
+  notes on the "ready to submit" event, not stops. (The rest of this sentence was replaced on 2026-12-22, see that entry.) PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
   planned again once by itself (full plan), the second time for the same names it is a stop; so are a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
   chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
@@ -264,3 +264,39 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - Near the 300-photo cap the photos that still fit are registered in file order; only the ones past the cap are refused, named as over the limit and removed.
 - The admin white-out ends the signed login authorisation BEFORE it deletes the saved login (as the credentials DELETE route does); a failure stops the wipe.
 - A blob download cut off part-way (IncompleteRead) is retried like any passing network blip.
+
+## 2026-12-22: whole-workflow review policy choices
+Owner this day: "It all should be automatic, should never stop and ask user". The table of what still waits for the user, what is tried
+again and what becomes a note is in `egm-mac/design.md`, "What stops a case". The choices behind it:
+- **One try count for every failure on our side** (`worker/autopilot_worker/jobs.py`): 9 tries over about 12 hours (30 s, 2 min, 10 min, 30 min,
+  1 h, 2 h, 4 h, 4 h), whatever broke (put back, script failed, worker crash, lease ran out); the photo model keeps 3, because the user waits
+  for it at the naming desk. Only the last try shows a stop, and it asks for nothing. The line says "Trying again by itself" from the third try.
+- **A report, rates or narrative step that did not go through** is run once more at once in the same job (`phase_a.py` `REDO=…`), then a note.
+- **Prices:** a manual price that differs from the reference, or a part without one, is a `PRICE CHECK` note. The planner never invents a price. A
+  plan code that is not in the catalogue is planned again once, the second time it is left out with a note.
+- **Photos in Phase B:** one record per case of what Merimen holds and how often each file was sent (`oldplan_<P>.json`, written before every
+  write), so a photo is never sent more than twice and a run cut off half way goes on. Photos dropped by Merimen or added on the desk after
+  Phase A are sent with the final names. A photo that cannot be told by its name keeps its name, the others are done. Proven on fake pages
+  only: the first live Phase B with a missing photo has to be watched.
+- **PNG and WebP photos** are made JPG by the worker: Merimen's photo list only counts JPG.
+- **Names changed after the parts were ticked:** plan again; the estimate ends as if the new plan had been the first one. Only what the
+  worker's own record (`ticked_<P>.json`) says it brought in is taken off, never what a person added. Worker only, not on the owner's Mac.
+- **A car model Merimen does not list:** the nearest family name of the make, else the make's closest option, with a note. An unknown make
+  stops on our side at once. **Colour nobody can read:** a second reader on up to 3 photos, two more tries, then left as it is with a note.
+- **A case made without an Adjuster** (not in our worklist) goes on with the two numbers the create printed.
+- **A document read that fails on our side:** up to 6 reads over about 1 h 45 min, 3 when it timed out; the credit goes back once, at the end.
+  There is no cron: with no page open, only the reads inside the upload's own request run, the rest start when somebody opens a page.
+- **Notes are data:** one `NOTE` line per finding beside the finished event. The closed case page lists them ("Check before you submit") with
+  the planner's doubts, the labour lines Merimen did not keep and, last, one line of what we worked out ourselves. Only the notes put
+  "Check first" on the closed list, for 7 days. A failure inside our own scripts is not a note.
+- **Stop kinds are four** (`case-stop.ts`): names, workshop, check, ours. A stop the user can mend is the button of the line. Any other stop is
+  a calm sentence after the user's own jobs, with "Try again" only in the opened line. A `check` stop (a possible second case) has no button:
+  the "close case" button of 2026-12-18 has its own plan.
+- **Delete button** of a case that failed on our side: only after the worker gave up (about 12 h), and now also for a stop "on our side", not only
+  for a crash.
+- **A photo name our rules ban, or one with the word STOP in it,** no longer stops the case.
+- **Merimen's narrative boxes are read back** after the save; a typed text that did not land is typed once more, then a note.
+- **No guard against a slow Save is needed:** measured in Chromium, page functions wait while a form is on its way, so a script can neither give up
+  nor press OK twice in that time. The tests that show it stay (`tools/mrm-test`).
+- **CI:** the batch and Step 2 script tests run in the worker job; the slow form tests (`tools/mrm-test`) have their own workflow and run when the
+  form scripts change.

@@ -74,6 +74,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
 8. **Two options mean the same variant** (e.g. `1.30 Premium X AUTO` and `1.3 Premium X`) → take the green one; if both are green, take the normal spelling, which is also the one most adjusters chose.
 9. **When pick_model says UNSURE or CLOSEST**, never stop or ask (user 2026-11-29): go with the closest option and create the case. If there is time, check the lists below for which option adjusters normally choose (RC trim word, transmission, body, bracket) and switch to it; flag the case ⚠️ in the car-model report either way.
    - **Website worker (owner 2026-11-29): UNSURE is not a stop.** It takes the closest option of the right family. When the top options are close, the adjusters' choice counts (`tools/batch/model_choice_stats.json`) add up to 3 points, never to an option outside the registration bracket or with the wrong transmission / cab. The case line says `closest match (RC)` or `closest match (history)` and the next two options.
+   - **A family Merimen's list does not have (owner 2026-12-22: "It all should be automatic, should never stop and ask user"):** `closest_of_make` takes the family of the same make whose name is nearest (VI0S → Vios, PERSNA → Persona; `closest match (name)`); no name near enough → the make's option that fits engine, body, gearbox and year best (`closest match (facts)`), and the case gets the note `MODEL NOT IN MERIMEN'S LIST: the RC says …, the closest … was used`. Only a make Merimen does not have stops the case, on our side.
 9b. **Two picker fixes (b19 2026-12-16, in `tools/batch/pick_model.py`):** (a) an RC that repeats the make after the slash ("PEUGEOT / PEUGEOT 408") is read as the model "408" (CCJ5558 crashed phase_a with no option at all); (b) an old-style **Level0** option (no year bracket, e.g. `CIVIC 4 DR SAL 1.8 S (A) [16-]`) has **no price data / parts catalogue**: the case's estimate page (dsp_estmain) does not open. It counts 2 points less, so the bracketed option of the same car wins (JYX3217 Civic 1.8 2017 → `Civic 2016 To 2020 4 Dr Sal 1.8 S 139Bhp [06/16-02/20]`). A case already created on a Level0 option: `setmodel.mjs` (playbook 02) before Step 2.
 10. **Old-format card** ("Perakuan Pendaftaran Kenderaan") prints make and model on separate lines; read them as "MAKE / MODEL". The cc can carry "S.P" or "SP": ignore it.
 
@@ -161,5 +162,5 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
     - the make glued in front: MAZDA2 → 2
     - a Mercedes class code: E300, C 300, C200-W205A → E-Class / C-Class (never CLA-Class for "C")
     - a BMW series number: 330E, 320I → 3-Series
-    Two different families never join: X50 is not X5, City is not Civic.
+    Two different families never join: X50 is not X5, City is not Civic. (Only when Merimen's list has no such family at all does rule 9 take the closest other one, with a note.)
 

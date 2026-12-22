@@ -26,8 +26,8 @@ disagree with §A, §A wins.
 
 ### A3. Owner rules added since 2026-11-14 (they bind every change)
 - Never submit to the insurer; a person submits in Merimen (2026-11-28).
-- The worker stops only for a missing document and the user's 「完成」, plus the kept safety stops, each shown in the UI with reason and fix (2026-11-29, 2026-11-30, 2026-12-05).
-- Never stop at a Merimen step: try once, then pass, and put a note on "Ready to submit" (2026-12-06). This covers the soft steps; the kept safety stops (PRICE / HINGE STOP and the others) still stop, and the full split of stops and notes is `egm-260/design.md` §9. One of the kept stops: the duplicate-case stop (an open Merimen case of the plate stops case creation; Merimen cases cannot be deleted). On 2026-12-15 the owner decided to widen it to cases anyone made (to build, N1.2).
+- The case waits for the user only for a missing document, the user's 「完成」, a name Merimen's list does not have, a login Merimen rejected and a possible second case of the same car, each shown in the UI with reason and fix (2026-11-29, 2026-11-30, 2026-12-15; narrowed 2026-12-22: "It all should be automatic, should never stop and ask user"; the safety stops kept on 2026-12-05 are notes now).
+- Never stop at a Merimen step: do it once more, then pass, and put a note on "Ready to submit" (2026-12-06, 2026-12-22). What cannot be passed is our failure: tried again by itself for about 12 hours. The full table is in `egm-mac/design.md`, "What stops a case". The duplicate-case stop stays (an open Merimen case of the plate stops case creation; Merimen cases cannot be deleted). On 2026-12-15 the owner decided to widen it to cases anyone made (to build, N1.2).
 - Photo naming by the on-site photo model only; the UI never mentions Claude (2026-12-01).
 - Re-login at once after a logout, until it works (2026-12-01, 2026-12-11); one Merimen account can be logged in from several places.
 - Same plate twice: the second case waits for the first (2026-12-05).
@@ -36,7 +36,7 @@ disagree with §A, §A wins.
 
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
-1. Each Step 2 planner run (and odometer read) gets its own folder and is limited to it (today its reads have no folder limit; the limit is still to design) (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a planner run cannot read or write another case's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead) (egm-mac open questions 5 and 8).
+1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`, and the folders and files of other cases and the hidden files of the real home are denied for reading. Still open: that is a deny list made when the run starts, so a case folder created later is not on it, other plates' files in `~/mrm-bot/s2` are readable, and the odometer and colour reads have no such list (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a run cannot touch the owner's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead) (egm-mac open questions 5 and 8).
 1b. A start check: the worker refuses to start when its HOME is the owner's own home (egm-mac Q5).
 2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it (egm-mac Q10). Still to settle: a first case that has already left the worklist, and who changes `phase_a.py` (the owner's script).
 3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit (egm-mac Q11).
@@ -59,7 +59,7 @@ Until N3: no new UI polish (bug fixes only).
 - Still waiting: customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
 
 ### A6. Sub-plans
-`egm-mac/design.md` (worker runs the Mac scripts), `egm-260/design.md` (Step 2 stops and notes, §9), `egm-178` (worker stop policy and closest-model pick), `egm-273` (doorbell: the Mac worker sleeps until a job arrives), `egm-282` (step-1 reader accuracy), open plan issues on GitHub (label `plan`).
+`egm-mac/design.md` (worker runs the Mac scripts), `egm-260/design.md` (Step 2 port of the Mac scripts), `egm-178` (closest-model pick), `egm-273` (doorbell: the Mac worker sleeps until a job arrives), `egm-282` (step-1 reader accuracy), open plan issues on GitHub (label `plan`).
 
 ---
 

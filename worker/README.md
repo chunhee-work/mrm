@@ -33,7 +33,11 @@
 - 密码不对 / 账号锁定：和保存时一样封住、暂停、发邮件，之后再也不打字，直到用户重新保存。锁定时邮件请用户先等 Merimen 解锁再保存。只有这次运行时登录还是 `ok`、而且还是这次打的那个密码（`password_nonce` 没变）才会改（用户刚好重新保存了就不动）。
 - 要验证码：不写 `otp`（网页会显示一个已经没人接的验证码框），写 `unknown` + 封住 + 暂停（和保存时的 unknown 一样），审计 `relogin_otp`，发一封邮件请用户先确认登录在 Merimen 能用，再重新保存。
 - 子进程只拿一小份环境变量（没有 `MERIMEN_CRED_KEY`、`DATABASE_URL`）。日志只有固定的词，没有地址、页面文字、用户名或密码。
-- **任务做到一半被登出**（2026-11-28）：Phase A / Phase B 没做完时，看这次任务里有没有某一步打开的页面出现了登录表单（`login_seen`），再看一次 Chrome（有没有已登录的 claims 地址；带登录标记的标签页是不是全都显示密码框）。被登出了，这个任务就放回队列，**不占重试次数**（`attempts` 退回一次），时间线写一行 `Merimen logged out during …`，`worker_sessions` 改成 `expired`；只在 `MERIMEN_RELOGIN` 打开时这样做（关着时任务照旧处理、照旧请用户登录）；这个机构还会被标记，下一个 tick 即使旧标签页地址还带着 `CFID`/`RID` 也会预约一次重新登录（没有任何上限：2026-12-15 起一直试到登录成功）。登录回来后任务从停下的地方接着做；照片只在 Phase A、而且是同一个任务再次运行时（被放回过，或者只是这个任务的第二次以后的运行，例如 worker 中途被重启），Merimen 里正好是清单开头那几张（标题在清单里不重复）时才补传剩下的，其它不完整的情况停下等人工处理；Phase B 的照片写入（上传、改名、排序）中途断了照旧等人工处理，不放回。有好几个已登录标签页、没有一个是 worker 自己的：不猜，stderr 写 `session_lost: several_tabs`，关掉多余的 Merimen 标签页（不要关窗口）再重新排队。Merimen 里文件只有一部分（`docs_partial`）的，不管哪一次运行都停下等人工。机构的登出标记还在时（重新登录还没成功），它的 Merimen 步骤不会被领走，案件排队等着。保存的登录用不了（被拒、被锁、要验证码）时，任务碰到登出不再放回，保持自己的结果，网站上会提示用户重新保存登录。文件上传到一半停下（不管原因，登出也一样，不会为它再登录一次）一律等人工处理；最近一次 Phase A 还在排队或运行、或者因为照片以外的原因（文件、报告）停下等人工时，按「完成」也不会开始 Phase B；只因为照片停下的 Phase A 照旧让 Phase B 用最终名字上传或修照片。人工在 Merimen 修好后，重新排队同一个 Phase A 任务（下面的 SQL）：已有的文件会跳过，报告再存一次，然后 Phase B 跟着「完成」走。续传前会再读一次照片列表，两次一样才补传。照片在等待期间被改名：Merimen 里用模型名上传的那张仍算已上传（Phase B 再改名），只要这个标题不是清单里别的照片的名字。这期间被放回过的任务再跑时照样严格检查（照片只有一部分就停下等人工处理；文件只有一部分一律停下）。只有任务自己会重试的情况和 worker error 会被放回；等人处理的停止（Step 2、提交前检查、案件填不进去、缺文件缺字段、照片要人工处理）照旧停下，唯一例外是 Phase A 照片上传本身碰到了登录表单。文件上传、Select Parts 读取、读案件总额时碰到登录表单，也算可以重试；文件传到一半被打断的，下一次停下等人工处理。案件已经建好但那次运行被打断的，下一次运行照样把案件推进到 完成 / Phase B。重新登录后有两个带登录标记的标签页时，用 worker 自己重新登录的那个（它的 Chrome 标签页 id 存在 state 目录的 `relogin_own_tabs.json`，worker 重启后也认得）。stderr 里有固定措辞的行：`session_lost: put_back` / `cap_reached`，后面带 `org=<6 位哈希>`（每个机构每种每小时最多一行）。多个机构时每个机构要有自己的 `WORKER_ACCOUNTS` 条目和 `WORKER_ORG_ACCOUNTS`，共用一个 Chrome profile 时一个机构的重新登录会被另一个机构的任务用到。代码在 `loop.check_session_after`、`photo_sync.prefix_done`。（2026-12-15：标记没有期限，只在重新登录成功、或保存的登录用不了时才消失；没有 6 小时的暂停。）
+- **任务做到一半被登出**（2026-11-28，2026-12-22 更新）：Phase A / Phase B 没做完时，看这次任务里有没有某一步打开的页面出现了登录表单（`login_seen`），再看一次 Chrome（有没有已登录的 claims 地址；带登录标记的标签页是不是全都显示密码框）。被登出了，任务放回队列，**不占重试次数**（`attempts` 退回一次），时间线写一行 `Merimen logged out during …`，`worker_sessions` 改成 `expired`，worker 马上重新登录，一直试到成功（没有上限，2026-12-15）。只在 `MERIMEN_RELOGIN` 打开时这样做；保存的登录用不了（被拒、被锁、要验证码）时任务不再放回，网站请用户重新保存登录。
+  - 登录回来后任务从停下的地方接着做：文件只补传 Merimen 没有的；Phase A 的照片只在 Merimen 里正好是清单开头那几张（读两次都一样）时补传剩下的，其它情况留给 Phase B；Phase B 的照片按 `<batch>/oldplan_<P>.json` 的记录接着做；案件已经建好的绝不再建。
+  - 机构的登出标记还在时（重新登录还没成功），它的 Merimen 步骤不会被领走，案件排队等着；标记没有期限，只在重新登录成功、或保存的登录用不了时才消失。最近一次 Phase A 还在排队、在跑、或者在等用户时，按「完成」不会开始 Phase B；只差照片的 Phase A 不挡。
+  - 有好几个已登录标签页、没有一个是 worker 自己的：不猜，stderr 写 `session_lost: several_tabs`，关掉多余的 Merimen 标签页（不要关窗口）。重新登录后有两个带登录标记的标签页时，用 worker 自己重新登录的那个（id 在 state 目录的 `relogin_own_tabs.json`，重启后也认得）。stderr 里固定措辞的行是 `session_lost: put_back`（放回）和 `cap_reached`（任务已经因为自己的原因失败），后面带 `org=<6 位哈希>`（每个机构每种每小时最多一行）。
+  - 多个机构时每个机构要有自己的 `WORKER_ACCOUNTS` 条目和 `WORKER_ORG_ACCOUNTS`，共用一个 Chrome profile 时一个机构的重新登录会被另一个机构的任务用到。代码在 `loop.check_session_after`、`photo_sync.prefix_done`。
 - 一个机构只能由一个 worker 进程负责（别给同一个机构再开一个 worker），否则保存时检查和自动重新登录之间没有先后保证。
 - 回退：`MERIMEN_RELOGIN=off` 再重启 worker。注意这会连自动重新登录一起关掉：下次被登出后这个机构停在 `waiting_login`，任务不会被领取，而按 owner 规定没人手动登录，案件会一直等到开关重新打开，所以只在要紧急停掉所有自动登录、并且 owner 同意时用。只想撤回「做到一半被登出」那部分（PR #147），就 revert 那个 PR，自动重新登录照旧开着。回退以后上面那条 SQL 禁令仍然有效；已写下的封锁（blocked）、暂停和审计记录也都保留。
 
@@ -60,7 +64,7 @@
 
 HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING …`，多个 worker 进程不会领到同一个 job。一次结果的多条写入走一个事务（一次 HTTPS 请求）。只有 `SELECT` 在网络中断时会自动重试，写入不会盲目重发。
 
-租约：领到 job 的 worker 每 `JOB_LEASE_SECONDS`/3 秒续一次 `locked_at`（默认租约 900 秒）。租约过期仍是 `running` 的 job 会被放回队列（不等待），第 3 次被领取后再过期就改为 `failed`。只有持有者能续约。
+租约：领到 job 的 worker 每 `JOB_LEASE_SECONDS`/3 秒续一次 `locked_at`（默认租约 900 秒）。租约过期仍是 `running` 的 job 会被放回队列，等待和次数上限跟下面的「稍后再试」一样（2026-12-22）。只有持有者能续约。
 
 ## 进度截图（`WORKER_UI=on` 才开）
 
@@ -101,12 +105,12 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 - 一个 job 跑超过 `WORKER_JOB_MAX_SECONDS`（默认 30 分钟，最少 600 秒）：只在 stderr 写一行提醒（`slot job … still running after <上限> s`，写的是上限，不是已经跑了多久；APC bot 每小时 grep 一次），它继续占着自己的槽位和租约，不会被切断、也不会被再跑一次（Merimen 里的步骤可能会做两次）。其它槽位照常干活。领一次 job 超过 2 秒，stderr 写一行 `slow claim <秒数> s`（排队的 job 越多领得越慢，比数据库超时早很多就能看到，也在每小时的 grep 里）。job 结束时关自己的标签页，但绝不关 Chrome 的最后一个标签页（关了整个窗口就没了）：那个标签页留着、继续记着，下次启动时它不是最后一个了再关。卡住的是建案（`phase_a`，案子还没有 Merimen 案号）时，新的建案都会等它：没有别的 job 在建案时重启 worker；重启是安全的（「按过 Next」标记会让重跑停下等人，不会建第二个）。
 - 从日志里的 job id 找到案子（只在 Neon 里查，日志不写案子和机构）：`SELECT j.id, j.step, c.id AS case_id, c.org_id, c.plate FROM jobs j JOIN cases c ON c.id = j.case_id WHERE j.id = <job id>;`
 - driver 的每个属性都要写进 `pool.SHARED`（所有槽位共用，线程安全）或 `pool.PER_JOB`（每个 job 重新设置）；有新属性没写进去，测试会失败。
-- 停止（SIGTERM）：不再领新 job（收到信号时正在领的那个也马上放回队列，不开始），正在跑的最多再等 `WORKER_STOP_SECONDS`（默认 80 秒，最多 85 秒，从收到信号算起），还没完的被切断，随进程结束，租约到期（900 秒）回到队列，再跑时从已经保存的地方接着做（建案靠「按过 Next」标记，绝不建第二个；报告重新填；文件和照片跳过 Merimen 已有的，读不全清单就停下等人，不会传两次）。停止信号如果在重新登录或登录检查那一步（通常最多约 70 秒，卡住时 90 秒被杀，再加最多 15 秒读输出）里到，要等那一步做完才算，所以可能超过 85 秒，管进程的工具会直接 kill，结果一样是切断。Phase A 要几分钟，所以想不切断，就在每个槽位日志最后一行都是 `end` 时再重启。管进程的工具给的停止时间要比它长：mrm-worker.service 设了 130 秒（只开一个槽位时，停止会等正在做的重新登录或登录检查写完结果再停，不会把登录卡住）；systemd 默认 90 秒不够；pm2 要加 `--kill-timeout 90000`；`kill` 只发 TERM，然后等 90 秒再看。
+- 停止（SIGTERM）：不再领新 job（收到信号时正在领的那个也马上放回队列，不开始），正在跑的最多再等 `WORKER_STOP_SECONDS`（默认 80 秒，最多 85 秒，从收到信号算起），还没完的被切断，随进程结束，租约到期（900 秒）回到队列，再跑时从已经保存的地方接着做（建案靠「按过 Next」标记，绝不建第二个；报告重新填；文件和照片跳过 Merimen 已有的，读不全清单就放回再试，不会传两次）。停止信号如果在重新登录或登录检查那一步（通常最多约 70 秒，卡住时 90 秒被杀，再加最多 15 秒读输出）里到，要等那一步做完才算，所以可能超过 85 秒，管进程的工具会直接 kill，结果一样是切断。Phase A 要几分钟，所以想不切断，就在每个槽位日志最后一行都是 `end` 时再重启。管进程的工具给的停止时间要比它长：mrm-worker.service 设了 130 秒（只开一个槽位时，停止会等正在做的重新登录或登录检查写完结果再停，不会把登录卡住）；systemd 默认 90 秒不够；pm2 要加 `--kill-timeout 90000`；`kill` 只发 TERM，然后等 90 秒再看。
 - 每个槽位多一个 Playwright 连接（node 进程）和一个 Chrome 标签页。先开 2，看机器内存（Chrome + worker 的 RSS）再开 3；代码上限 200，生产是 20。启动时 stdout 打印 `worker slots: N, jobs per org: M`；env 里只要有写了数字的 `ORG_CONCURRENCY` 这一行，它就盖过默认值（空的 `ORG_CONCURRENCY=` 不算）：写成 1，同一个用户还是一次一单。开槽位之前把这一行删掉，启动行要显示 `jobs per org: N`（N = 槽位数）。
 - 一个 state 文件夹只跑一个 worker 进程（同一个案子不同时跑两个 job，这一点只在一个进程里保证）：每个 worker（不管开不开槽位）启动时锁住 `<state>/worker_slots.lock`，再按它用的每个 Chrome 端口锁住 `autopilot-worker-chrome-<port>.lock`（在 `WORKER_LOCK_DIR`，默认临时文件夹；同一台机器上的所有 worker 要看到同一个文件夹，不要开 systemd 的 `PrivateTmp`；用容器（Docker、Fly）时，除非这个文件夹是共享挂载，否则不支持开槽位），第二个（同一个 state 文件夹或同一个 Chrome）就拒绝启动，报错里写出被占住的那个锁文件（不然它启动时会关掉第一个的步骤标签页）；进程结束（包括被 kill）锁自动放开；锁文件本身打不开（例如临时文件夹里有别的用户建的同名文件）时，启动报 `cannot open the worker lock file …`，不是「另一个 worker 在跑」，把 `WORKER_LOCK_DIR` 设到这个用户自己的文件夹。不开槽位、打开写入且 `ORG_CONCURRENCY` 大于 1：启动时就拒绝（每个 job 的 `concurrency_unsafe` 还留着当第二道保险）。
 - 步骤开的标签页 id 记在 `<state>/step_tabs.json`；job 结束时关掉自己的；重启时按 id 关掉上次留下的（`WORKER_SLOTS=1` 也关，回滚之后不会因为旧标签页变成 `several_tabs`；Chrome 里已经没有的 id 直接删掉），从不关主标签页、从不关窗口的最后一个标签页。
 
-「稍后再试」（Merimen 读不到、没有已登录标签页、表单打不开等）：job 放回队列时写 `jobs.not_before = now() + backoff_seconds(attempts)`，到时间才会再被领取。顺序是：第 1 次 → 等 30 秒 → 第 2 次 → 等 2 分钟 → 第 3 次 → 等 10 分钟 → 第 4 次；**第 4 次还是不行才改为 `failed`**：时间线多一行「Stopped after 4 tries …」，案子的 `error` 写上原因，案子状态不变。另外两种情况仍是第 3 次被领取为止：worker 自己出错（前两次按上面的等待放回，第 3 次改为 `failed`）和租约过期（放回时不等待）。三种情况共用同一个 `attempts` 计数（每被领取一次加一）。不需要迁移（`not_before` 来自 0007）。
+「稍后再试」（Merimen 读不到、没有已登录标签页、表单打不开等）：job 放回队列时写 `jobs.not_before = now() + backoff_seconds(attempts)`，到时间才会再被领取。等待越来越长：30 秒、2 分钟、10 分钟、30 分钟、1 小时、2 小时、4 小时、4 小时；**第 9 次还是不行才改为 `failed`**（前后大约 12 小时，owner 2026-12-22：我们这边的问题自己一直试，不叫人按按钮）：时间线多一行「Stopped after 9 tries over about 12 hours. It will not be tried again by itself.」，案子的 `error` 写上原因，案子状态不变。`photo_model` 只试 3 次（用户在命名台等它）。放回再试、脚本失败、worker 自己出错、租约过期共用同一个 `attempts` 计数、同一个上限和同样的等待（`jobs.py` 的 `BACKOFF` / `MAX_TRIES`）。不算次数的：被登出、同车牌的案子还在跑、等 Chrome、等登录、worker 重启。不需要迁移（`not_before` 来自 0007）。
 
 一个 worker 可以开多份 Chrome 配置（`WORKER_ACCOUNTS=default:9222,b:9223`），一份配置一个 Merimen 登录。多台机器共用同一个 Neon，各领各的 job，但只在每台都是 `WORKER_SLOTS=1` 时；开槽位时只跑一台机器（同一个案子不同时跑两个、一次只建一个案子，这两条只在一个进程里保证，没有自动检查）。
 
@@ -201,9 +205,9 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
 - Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/brief.md` 写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
 - 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
-- 脚本打印的这个案子的行会写进案子时间线（每次最多 20 行）。STOP、文件缺失、旁白没验证过、照片要手动处理，案子就停下等人。不会提交给保险公司。
-- 已知限制：Phase A 上传文件之后用户再加一份文件，Phase A 重跑时会停下等人（Merimen 已有一部分 PDF），不会自己补传。同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）也一样：停下，人手补上，再按「完成」只跑检查，不会自己再套一次计划。
-- 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
+- 脚本打印的这个案子的行会写进案子时间线（每次最多 36 行）。只有缺文件、名字不在 Merimen 名单里、可能是同一部车的第二个案子才等用户；其它没成功的步骤 worker 自己再做一次，还不行就留一条提醒（`NOTE …`）继续；我们这边的失败按「稍后再试」自己一直试。完整的表在 `egm-mac/design.md` 的 “What stops a case”。不会提交给保险公司。
+- 同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）；名字改过就重新规划，只拿掉 worker 自己上次放进去的东西（`tools/step2/replan.py`）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）是一条提醒，不会停。
+- 每次手动 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
 - 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。

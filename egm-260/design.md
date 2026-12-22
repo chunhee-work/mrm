@@ -1,5 +1,12 @@
 # Port the Mac live-test fixes into the website worker (PR 260, rev 33, 2026-12-06)
 
+> **Read this first (2026-12-22).** This is the record of PR 260 as it was merged. What stops a case has changed since (owner
+> 2026-12-22: "It all should be automatic, should never stop and ask user"), and the rules in force are in `egm-mac/design.md`,
+> "What stops a case". Where this text says `PRICE STOP` / `HINGE STOP` (a stop for money), the scripts now print a
+> `PRICE CHECK` / `HINGE CHECK` line, which is a note; a `CP not in catalogue` is left out with a note the second time; photo
+> names that changed after ticking are planned again and applied; a crash or a non-zero exit is tried again up to 9 times over
+> about 12 hours; `MacRun.hard` and `DONE_PRESSED_AT` are gone. Only the "Rollout" steps below are kept up to date.
+
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
 - rev 3 took in `comprehension_report.md`;
@@ -522,6 +529,8 @@ playbook/08 gains two lines under "Save + verify":
 `node scripts/sync-playbook.mjs` updates the copies. Item 8 has no problem of its own: it records items 2-7.
 
 ### 9. Never stop at a Step 2 step: one automatic re-run, then a note (owner 2026-12-06 14:40 MYT)
+(As merged with PR 260. The stops of item 5 are replaced since 2026-12-22, see the note at the top.)
+
 The owner: "Never stop at a step, all automated, try for 1 time only, if can't then just pass". In `mac_run.phase_b`:
 1. **A Select Parts save not confirmed** (any `<P> STOP:` of apply_plan except `CP not in catalogue`), or **a Select Parts page
    that never loaded** (`ticked 0|0|0|0` while the plan, less the automan `gone` CPs, has CPs; a run with no `ticked` line
@@ -791,16 +800,16 @@ owner's rules repo; confirm it there).
        §6 step 5; a made-up group has no `PGrp` entry and the
        manual row could not be added), so apply_plan finds it in the
        catalogue file but Select Parts does not show it. `<name>` must be a real part name that has a reference price for this
-       car, or `manual_prices` gives the auto row a `PRICE STOP` (money) in every run (rev 25). A `price_lookup.py ref` hit is not
+       car, or `manual_prices` gives the auto row a `PRICE CHECK` line in every run (rev 25). A `price_lookup.py ref` hit is not
        enough: its OTHER TIER line (all models) is not a price `manual_prices` takes. Before run 1, from the step-2 checkout and
        with the gate's `HOME` (so the same price data file is read as in the runs; rev 26), run the dry check
        `HOME=$HOME/apc-worker/home python -c "import sys; sys.path.insert(0,'tools/step2'); import manual_prices as m;
        print(m.price_row(['1','<name>','','1',''], model='<the car model in meta.json>', page=[]))"` and pick a name whose result
-       has `'stop': None` (for example a bracket or clip the case does not have); do the same for the plan's own manual row, and
+       has `'check': None` (for example a bracket or clip the case does not have); do the same for the plan's own manual row, and
        write a price in that row for run 4 (`MANUAL_PRICES=0`). The name needs no side or end (LH / RH / Front / Rear), or one
        that matches a photo's side and end, or `side_guard.guard()` drops it before the tick; the same for the plan's manual row
        and the Door Regulator Motor label. The catalogue hinge row must carry LH in its name, or the hinge rule prints
-       `HINGE SIDE UNKNOWN` and a `HINGE STOP`. Below, "the test part" is that name.
+       `HINGE SIDE UNKNOWN` and a `HINGE CHECK`. Below, "the test part" is that name.
    - **Before:** first run `HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607 MRM_CDP=http://127.0.0.1:9322 python
      tools/batch/mrm.py` (it syncs `session_base_9322.txt` and checks the login through the start lock; rev 26). Then read the
      case's rows, ticks and comments (`rows.mjs`, `selstate.mjs`, `cmtread.mjs`), run from
@@ -816,10 +825,10 @@ owner's rules repo; confirm it there).
      2. `APPLYALL=1` again, **not** reset: it must add no row;
      3. `APPLYALL` off, on the clean case: the default path the worker runs today;
      4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the rollback pricing path (still two stages; the auto row prints a
-        `PRICE STOP` line, §6 step 5). This run assumes Merimen saves a manual row with an empty price. The old chain
+        `PRICE CHECK` line, §6 step 5). This run assumes Merimen saves a manual row with an empty price. The old chain
         (addparts.mjs) adds the row the same way, so if applyall prints `manual row not saved`, the old chain cannot land it
         either: then run 4 is recorded, not counted against the gate, and the owner is told that `MANUAL_PRICES=0` cannot add
-        auto rows (its PRICE STOP then names a row that is not on the estimate; `_apply_clean` reports "did not fully land") (rev 29);
+        auto rows (its PRICE CHECK then names a row that is not on the estimate; `_apply_clean` reports "did not fully land") (rev 29);
      5. `APPLYALL=1 APPLYALL_FORCE_FAIL=det` on the clean case: the old chain runs over a details page applyall already
         saved;
      6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens;
@@ -827,7 +836,7 @@ owner's rules repo; confirm it there).
         one line `<PLATE> STOP: applyall Select Parts not confirmed: APPLYALL_FORCE_FAIL=sel ...`, exactly one Select Parts Save in the
         applyall log, no Next, no details write, finish.py skipped).
    - **Clean means:**
-     - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row (a `PRICE STOP` for the test part or the plan's manual row
+     - no STOP line except run 7's, and no `PRICE CHECK` line except run 4's for the auto row (a `PRICE CHECK` for the test part or the plan's manual row
        in any other run means the name check before run 1 was skipped: pick another name and start again);
      - runs 1 and 3-6 print `AUTO MANUAL ROWS` with the test part, and the row is on the estimate after each; run 2 (not
        reset, automan kept) prints `AUTO MANUAL ROWS (of the earlier run, kept, not ticked again)` and adds the row no second time;
@@ -849,7 +858,7 @@ owner's rules repo; confirm it there).
        resetting the case) and go on with runs 2-7 under it; the gate is then clean by the other rules. A run 1 with `STILL
        TICKED` also reruns runs 2-7 under `UNTICK_THATCHAM=0`, so the gate tests what the worker will run. A run 1 that prints
        neither line means Thatcham ticked no N labour for a door no photo asks for: nothing to untick, the gate goes on (rev 26);
-     - no line asks for a hand step except run 4's PRICE STOP and run 7's `-> fix:` line (the gate runs without `MRM_WORKER`,
+     - no line asks for a hand step except run 7's `-> fix:` line (the gate runs without `MRM_WORKER`,
        so `nostop` prints the owner-run fix line after run 7's expected STOP). §9 (put back once, then notes) lives in the worker's `mac_run`,
        which the gate run does not use: it is covered by the `test_mac_run.py` tests and watched on the first worker run
        (step 5).
