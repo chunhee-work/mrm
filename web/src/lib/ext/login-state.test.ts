@@ -8,6 +8,8 @@ test("needs the user: a code, a wrong password, an unclear answer, a locked or b
   for (const s of ["otp", "bad_credentials", "unknown", "locked"]) assert.equal(needsUser({ verifyState: s, blocked: false }), true, s);
   assert.equal(needsUser({ verifyState: "ok", blocked: true }), true);
   for (const s of ["ok", "queued", "checking", "otp_submitted", "none"]) assert.equal(needsUser({ verifyState: s, blocked: false }), false, s);
+  // saved again after a stop: `blocked` stands until the worker's check passes, and that check can take more than one try
+  for (const s of ["queued", "checking", "otp_submitted"]) assert.equal(needsUser({ verifyState: s, blocked: true }), false, `${s} blocked`);
 });
 
 test("checking: queued, checking and a code sent are the only checking states", () => {

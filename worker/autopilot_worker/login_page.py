@@ -1,4 +1,4 @@
-"""What a Merimen login page means. The worker reads the page once; it does not try again.
+"""What a Merimen login page means, and what follows from it for a login the user has just saved.
 
 Merimen locks an account after extra failures (locktime=15). A wrong password and a lock
 are different results, and a locked page often also contains the word "password", so the
@@ -119,12 +119,20 @@ EVENT_LOCKED = "Merimen 已锁定此账号。请先等 Merimen 解锁（或请 M
 EVENT_OTP = "Merimen 需要验证码。请在连接页输入。 / Merimen needs a verification code. Enter it on the Connection page."
 EVENT_OTP_STOP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到「连接」页重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again on the Connection page."
 EVENT_OK = "Merimen 登录已通过，暂停的工作会继续。 / Merimen login succeeded. Paused work will continue."
-# The form was sent once and the answer could not be read. Not "wrong password": we do not know. Same meaning as the site's own line (w.unknown).
-EVENT_UNKNOWN = "Merimen 没有明确回复这次登录。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新保存；我们不会自动再试。 / Merimen did not give a clear answer about this login. Check that the user name and password work on Merimen, then save the login again on the Connection page. We will not try again automatically."
+# The form was sent VERIFY_TRIES times and the answer could not be read. Not "wrong password": we do not know. Same meaning as the site's own line (w.unknown).
+EVENT_UNKNOWN = "我们试了 3 次，Merimen 都没有明确回复这个登录。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新保存。 / We tried this login 3 times and Merimen gave no clear answer. Check that the user name and password work on Merimen, then save the login again on the Connection page."
+
+# A saved login whose answer could not be read is tried again by itself (owner 2026-12-11: "always auto-login until success", 2026-12-15: only a
+# rejected password, a locked account and a code prompt stop it, 2026-12-22: "should never stop and ask user"). This password has never been
+# accepted, and Merimen locks an account for 15 minutes after several wrong ones, so it is typed at most VERIFY_TRIES times. A try that finds
+# the account logged in already types nothing and passes. Only the last unclear answer goes to the user.
+VERIFY_TRIES = 3
+VERIFY_WAITS = (60, 1200)  # seconds before the second and before the third try; the last wait is longer than a lock
 
 
-def finish_verify(result: str) -> dict:
-    """The one allowed attempt is already spent. Nothing here asks for another try."""
+def finish_verify(result: str, tries: int = VERIFY_TRIES) -> dict:
+    """What follows from one check. tries = how many times this saved password has been typed by now, this check included. Only an answer
+    that could not be read leads to another try (again), and only while tries is below VERIFY_TRIES."""
     if result == RESULT_OK:
         return {"verify_state": "ok", "blocked": False, "pause": False, "resume": True, "event": EVENT_OK, "email": None}
     if result == RESULT_OTP:
@@ -136,12 +144,14 @@ def finish_verify(result: str) -> dict:
         return {"verify_state": "locked", "blocked": True, "pause": True, "resume": False, "event": EVENT_LOCKED, "email": "locked"}
     if result == RESULT_BAD:
         return {"verify_state": RESULT_BAD, "blocked": True, "pause": True, "resume": False, "event": EVENT_BAD, "email": "bad_credentials"}
-    # anything we cannot read: stop the same way (a retry would feed Merimen's lockout), but do not tell the user the password is wrong.
+    if tries < VERIFY_TRIES:  # not read: the check goes back to queued, the try stays counted (store.finish_verify), claim_verify waits VERIFY_WAITS
+        return {"verify_state": "queued", "blocked": False, "pause": False, "resume": False, "event": "", "email": None, "again": True}
+    # the last try was not read either: stop as for a rejected login, but do not tell the user the password is wrong.
     return {"verify_state": RESULT_UNKNOWN, "blocked": True, "pause": True, "resume": False, "event": EVENT_UNKNOWN, "email": "unknown"}
 
 
 def release_verify(reason: str) -> dict:
-    """Nothing was typed into Merimen, so the one try is NOT spent: the check goes back to queued. No block, no pause, no mail.
+    """Nothing was typed into Merimen, so no try is spent: the check goes back to queued. No block, no pause, no mail.
     reason: key_mismatch (the saved login cannot be opened with this worker's MERIMEN_CRED_KEY), not_login_page, offline,
     no_account (no Chrome is set up for this org: WORKER_ACCOUNTS / WORKER_ORG_ACCOUNTS)."""
     return {"verify_state": "queued", "blocked": False, "pause": False, "resume": False, "event": "", "email": None, "release": True, "reason": reason}
@@ -152,11 +162,6 @@ def should_login(*, verify_state: str, blocked: bool, session: str) -> bool:
     if blocked or verify_state != "ok":
         return False
     return session != "connected"
-
-
-def can_claim_verify(state: str, attempts: int) -> bool:
-    """A save queues one check. The conditional update spends it; a second worker sees attempts=1."""
-    return state == "queued" and attempts == 0
 
 
 MERIMEN_STEPS = ("phase_a", "phase_b", "checks")

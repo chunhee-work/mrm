@@ -297,6 +297,11 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Delete button** of a case that failed on our side: only after the worker gave up (about 12 h), and now also for a stop "on our side", not only
   for a crash.
 - **A photo name our rules ban, or one with the word STOP in it,** no longer stops the case.
+- **First check of a saved Merimen login:** an answer the worker could not read is no longer a stop at once. The same saved password is typed at
+  most 3 times: at once, after 1 minute and after 20 more minutes (longer than Merimen's 15-minute lock). A rejected password, a locked account
+  and a code prompt still stop at the first try. Not "until it works", as the login after a logout does, because this password was never
+  accepted and Merimen locks an account after several wrong ones. A sleeping worker wakes up for the later tries, a login saved again after
+  a stop gets its Chrome, and while the check runs the website does not ask the user to save the login again.
 - **The planner writes no transcript** (`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`): a transcript holds every file the planner read, and the owner's rule of
   2026-12-05 is that a case's customer files leave the host when the case is done.
 - **Merimen's narrative boxes are read back** after the save; a typed text that did not land is typed once more, then a note.

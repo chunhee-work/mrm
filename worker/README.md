@@ -7,11 +7,11 @@
 - 案件文件在 Cloudflare R2（`R2_*`），不是 Vercel Blob。
 - 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。
 - 合并之后：在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再重启 worker。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
-- 保存登录时遇到验证码：按「没有明确回复」停下，等用户重新保存登录（不再有输入验证码这一步）。
-- 主要开关（Mac mini 上的值）：`WORKER_MAC_SCRIPTS=on`；`MERIMEN_WRITES=on` 加 `WORKER_SUBMIT=on`，而且 `MERIMEN_DRYRUN` 关 = 脚本真的保存到 Merimen（只是保存，不会提交给保险公司）；`MERIMEN_LOGIN=on`、`MERIMEN_RELOGIN=on` = 自己登录、被踢出后自己重登；`WORKER_HEADSTART`、`WORKER_SLIM` 默认开；`WORKER_CHROME_AUTO` 关（自动给新公司开 Chrome，分阶段上线还没做完）；`APPLYALL` 关（先要在备用案件 22322366 上真跑一次没问题）。
-- 暂停全部 Merimen 工作：停掉 worker，排队的任务会等。撤回一个坏的脚本或规则：在 `main` 上 revert 那个 commit，下一个任务就不用它了；worker 自己的 Python 代码要重启才换。
+- 保存登录时遇到验证码：马上停下（状态写 `unknown`，不会自己再试），等用户重新保存登录（不再有输入验证码这一步）。
+- 主要开关（Mac mini 上的值）：`WORKER_MAC_SCRIPTS=on`；`MERIMEN_WRITES=on` 加 `WORKER_SUBMIT=on`，而且 `MERIMEN_DRYRUN` 关 = 脚本真的保存到 Merimen（只是保存，不会提交给保险公司）；`MERIMEN_LOGIN=on`、`MERIMEN_RELOGIN=on` = 自己登录、被踢出后自己重登；`WORKER_HEADSTART`、`WORKER_SLIM` 默认开，提前规划同时最多 6 个（`WORKER_HEADSTART_MAX`）；`WORKER_CHROME_AUTO` 关（自动给新公司开 Chrome，分阶段上线还没做完）；`APPLYALL` 关（先要在备用案件 22322366 上真跑一次没问题）。
+- 暂停全部 Merimen 工作：停掉 worker，排队的任务会等。撤回一个坏的脚本或规则：在 `main` 上 revert 那个 commit，再重启 worker，重启后的第一个任务一定先拉 `main`。不重启的话要等下一次拉取：有脚本在跑时不拉，离上次拉取超过 2 小时才会等它们跑完再拉。案件时间线上的 `Rules: <commit>` 写明那个任务跑的是哪个版本。worker 自己的 Python 代码要重启才换。
 - 装一台新机器：
-  1. 把 repo clone 到 `~/apc-worker/mrm`，跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
+  1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
   2. `WORKER_ACCOUNTS`（worker 在哪个 Chrome 登录）和 `MRM_PORT_ACCOUNTS`（脚本在哪个 Chrome 干活）写同一个端口，用 9322 或更大；9222 到 9225 是 owner 自己的窗口。
   3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `~/apc-worker/home`。Mac 不能睡眠或登出。
   4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。
@@ -28,7 +28,7 @@
 
 密码用 AES-256-GCM 信封加密。主密钥是环境变量 `MERIMEN_CRED_KEY`（32 字节的 base64）。每个机构一把数据密钥，由主密钥包起来。密码不会写进日志，也不会回到浏览器。审计表只记动作（save、delete、login_ok、login_bad_credentials），不记密码。
 
-保存时的检查：Worker 只在 `MERIMEN_LOGIN=on` 时向 Merimen 提交登录，而且每次保存**只试一次**（自动重新登录另有自己的限制，见下一节）。Merimen 多次失败会锁定账号（locktime=15）。页面结果只有四种：成功、用户名或密码不对、账号已锁定、需要验证码。
+保存时的检查：Worker 只在 `MERIMEN_LOGIN=on` 时向 Merimen 提交登录。密码不对、账号已锁定、要验证码：试一次就停，等用户重新保存。只有读不到 Merimen 的回复时 worker 才自己再试：同一个保存的密码最多打 3 次（马上、1 分钟后、再过 20 分钟），第三次还读不到才请用户重新保存（自动重新登录另有自己的规则，见下一节）。Merimen 多次失败会锁定账号（locktime=15）。页面结果只有四种：成功、用户名或密码不对、账号已锁定、需要验证码。
 
 ### 自动重新登录（`MERIMEN_RELOGIN=on`，计划 #133）
 
@@ -50,15 +50,17 @@
 - 一个机构只能由一个 worker 进程负责（别给同一个机构再开一个 worker），否则保存时检查和自动重新登录之间没有先后保证。
 - 回退：`MERIMEN_RELOGIN=off` 再重启 worker。注意这会连自动重新登录一起关掉：下次被登出后这个机构停在 `waiting_login`，任务不会被领取，而按 owner 规定没人手动登录，案件会一直等到开关重新打开，所以只在要紧急停掉所有自动登录、并且 owner 同意时用。只想撤回「做到一半被登出」那部分（PR #147），就 revert 那个 PR，自动重新登录照旧开着。回退以后上面那条 SQL 禁令仍然有效；已写下的封锁（blocked）、暂停和审计记录也都保留。
 
-「只试一次」的规则（`cdp.mjs login` + `login_flow.py`）：
+核对保存的登录的规则（`cdp.mjs login` + `login_flow.py`）：
 
 - 只在 Merimen 自己的登录页上打字。登录页的判定（全部满足才算）：标签页的 origin 正好是 `https://www.merimen.com.my`（解析整个地址，不看地址里有没有这几个字）；页面**不是**已登录页（已登录页 = `/claims/…` 加 `CFID` 和 `RID`，和别处用的是同一条规则）；页面上**恰好一个**可见的密码框；**同一个 form 里**恰好一个可见的用户名文本框和一个可见的登录按钮。隐藏的 input 永远不当按钮。少一样就什么都不打，结果是 `not_login_page`。已登录页上的密码框（例如改密码页）不会被填。绝不点 Logout。
 - `session_live`：Chrome 里已经登录着 Merimen（已登录页，没有任何密码框）。什么都不打，核对按「成功」结束（`verify_state = 'ok'`，不封、不发邮件、不算一次尝试），审计表写一行 `login_session_live`。
   注意：这种情况下**保存的密码没有被验证过**，只说明这台机器的 Chrome 现在是登录着的。
 - 提交之后只读不动（不点、不打字），每秒看一次，最多约 15 秒，等地址或页面变了再判断；「Continue Session」之类的页面上什么都不点。等完还看不明白就是 `unknown`。
-- 脚本整体限时 90 秒。超时后先杀掉脚本，再把它已经写出的内容全部读完再判断；超时后读不到输出一律当 `unknown`，绝不放回队列。
-- 脚本在打字**之前**先写一行 `{"submitted": true}`。之后任何失败（读不到结果、超时、脚本崩溃）一律是 `unknown`：`verify_state = 'unknown'`、`blocked = true`、该机构的 Merimen job 暂停、案子进 `waiting_user`，等用户重新保存登录。**worker 自己绝不会再提交一次。** 时间线和邮件写的是「Merimen 没有明确回复」，不说密码不对。
-- 只有「什么都没打」的四种情况会把核对放回 `queued`（不算一次、不封、不暂停、不发邮件）：
+- 脚本整体限时 90 秒。超时后先杀掉脚本，再把它已经写出的内容全部读完再判断；超时后读不到输出一律当 `unknown`（没有明确回复，算打过一次）。
+- 脚本在打字**之前**先写一行 `{"submitted": true}`。之后任何失败（读不到结果、超时、脚本崩溃）一律是「没有明确回复」，算打过一次：
+  - 第一次、第二次：核对放回 `queued`，次数留着（`login_attempts`），审计写 `login_unclear`，不封、不暂停、不发邮件。隔 1 分钟、20 分钟再试（`login_page.VERIFY_WAITS`；20 分钟比 Merimen 的锁定时间长）。再试时 Chrome 里已经登录着，就什么都不打、直接通过。门铃模式下 worker 会为这两次自己醒来。
+  - 第三次：`verify_state = 'unknown'`、`blocked = true`、该机构的 Merimen job 暂停、案子进 `waiting_user`，等用户重新保存登录。时间线和邮件写的是「Merimen 没有明确回复」，不说密码不对。
+- 「什么都没打」的四种情况会把核对放回 `queued`（这一次不算，之前打过的照算；不封、不暂停、不发邮件）：
   - `key_mismatch`：保存的登录用这台 worker 的 `MERIMEN_CRED_KEY` 解不开（网站和 worker 的密钥不一样，或那一行坏了）。**要修的是密钥，不是用户的密码。**
   - `not_login_page`：没有打开着的 Merimen 登录页，也不是 `session_live`。
   - `offline`：Chrome 的调试口连不上，或脚本在提交之前就停了。

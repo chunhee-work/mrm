@@ -1,4 +1,5 @@
-"""The login check is ONE try. What is put back in the queue (nothing was typed) and what waits for the user (the form may have been sent)."""
+"""The check of a login the user has just saved: what is put back without a try (nothing was typed), what is tried again by itself (the form
+was sent and the answer could not be read, at most 3 tries) and what waits for the user (rejected, locked, a code, or 3 unclear answers)."""
 import base64
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from autopilot_worker.config import Config
 from autopilot_worker.crypto import master_key, seal
 from autopilot_worker.db import to_numbered
 from autopilot_worker.login_flow import read_login_output, run_script, run_verify, script_fetch
-from autopilot_worker.login_page import EVENT_BAD, EVENT_UNKNOWN, finish_verify, login_email
+from autopilot_worker.login_page import EVENT_BAD, EVENT_UNKNOWN, VERIFY_TRIES, VERIFY_WAITS, finish_verify, login_email
 from autopilot_worker.loop import tick
 from autopilot_worker.store import PgRepo
 from test_claim import SEED, needs_pg, run
@@ -20,8 +21,8 @@ KEY = master_key(base64.b64encode(b"k" * 32).decode())
 OTHER_KEY = master_key(base64.b64encode(b"z" * 32).decode())  # valid, but not the key the login was saved with
 
 
-def row(org="org-1"):
-    return {"org_id": org, **seal(KEY, org, "abuser", "s3cret-pass")}
+def row(org="org-1", **more):
+    return {"org_id": org, **seal(KEY, org, "abuser", "s3cret-pass"), **more}
 
 
 def never(user, password):
@@ -92,18 +93,32 @@ def test_session_live_needs_the_saved_login_to_open_first():
     assert d["release"] is True and d["reason"] == "key_mismatch"
 
 
-# ---- W-3: after the form was sent nothing is ever put back in the queue ----
+# ---- W-3: after the form was sent the try counts ----
 
-@pytest.mark.parametrize("page", [
+UNREAD = [
     {"result": "unknown", "submitted": True},
     {"offline": True, "submitted": True},
     {"result": "not_login_page", "submitted": True},  # contradicts itself: the safe reading is "sent"
     {"submitted": True},  # sent, nothing readable
-])
-def test_after_submit_a_failure_is_unknown_and_waits_for_the_user(page):
-    d = run_verify(row(), KEY, lambda u, p: page)
-    assert not d.get("release")
-    assert d["verify_state"] == "unknown" and d["blocked"] is True and d["pause"] is True and d["resume"] is False
+]
+
+
+@pytest.mark.parametrize("page", UNREAD)
+def test_after_submit_an_answer_that_was_not_read_is_tried_again_and_the_third_one_waits_for_the_user(page):
+    for n in (1, 2):
+        d = run_verify(row(tries=n), KEY, lambda u, p: page)
+        assert d["again"] is True and not d.get("release") and d["verify_state"] == "queued"
+        assert d["blocked"] is False and d["pause"] is False and d["email"] is None and d["event"] == ""
+    for r in (row(tries=3), row()):  # the last try, or a row that does not say which try it is
+        d = run_verify(r, KEY, lambda u, p: page)
+        assert not d.get("release") and not d.get("again")
+        assert d["verify_state"] == "unknown" and d["blocked"] is True and d["pause"] is True and d["resume"] is False
+
+
+@pytest.mark.parametrize("text, state", [("Invalid User ID or password", "bad_credentials"), ("Your account is locked", "locked"), ("Enter the verification code", "unknown")])
+def test_a_rejected_login_a_lock_and_a_code_are_final_at_the_first_try(text, state):
+    d = run_verify(row(tries=1), KEY, lambda u, p: {"submitted": True, "url": "https://www.merimen.com.my/claims/index.cfm", "text": text, "has_password": True})
+    assert d["verify_state"] == state and d["blocked"] is True and d["pause"] is True and not d.get("again") and d["email"]
 
 
 def test_a_fetch_that_throws_may_have_sent_the_form_so_it_is_unknown():
@@ -346,6 +361,19 @@ def test_key_mismatch_is_written_to_the_audit_once_not_every_tick_and_no_mail_is
     assert all(d["release"] and d["reason"] == "key_mismatch" and mail is None for _, d, mail in repo.finished)
 
 
+def test_an_unclear_answer_is_written_as_another_try_without_a_mail_and_the_third_one_is_mailed(capsys):
+    loop._verify_wait.clear()
+    repo = VerifyRepo([])
+    for n in (1, 2, 3):
+        repo.rows = [row("org-1", tries=n)]
+        _tick(repo, lambda u, p, port: {"result": "unknown", "submitted": True}, clock=lambda: 0.0)
+    assert [(d["verify_state"], bool(d.get("again")), mail) for _, d, mail in repo.finished] == [
+        ("queued", True, None), ("queued", True, None), ("unknown", False, "owner@example.test")]
+    err = capsys.readouterr().err
+    assert "it runs again (try 1)" in err and "it runs again (try 2)" in err and "(try 3)" not in err and "abuser" not in err
+    assert "org-1" not in loop._verify_wait  # its wait is in the database (claim_verify), so a restart of the worker keeps it
+
+
 def test_an_unknown_result_is_not_released_and_the_wait_is_forgotten():
     loop._verify_wait.clear()
     repo = VerifyRepo([row("org-1")])
@@ -376,7 +404,7 @@ def test_a_release_is_its_own_statement_and_the_audit_row_comes_after_it():
     rec = Rec()
     PgRepo("", db=rec).finish_verify("o1", {"release": True, "reason": "key_mismatch", "audit": "key_mismatch"})
     assert rec.batches == [] and len(rec.calls) == 2
-    assert "verify_state = 'queued'" in rec.calls[0][0] and "login_attempts = 0" in rec.calls[0][0] and rec.calls[0][1] == ("o1",)
+    assert "verify_state = 'queued'" in rec.calls[0][0] and "GREATEST(login_attempts - 1, 0)" in rec.calls[0][0] and rec.calls[0][1] == ("o1",)
     assert "merimen_cred_audit" in rec.calls[1][0] and rec.calls[1][1] == ("o1", "login_released_key_mismatch")
     plain = Rec()
     PgRepo("", db=plain).finish_verify("o1", {"release": True, "reason": "offline"})
@@ -441,6 +469,63 @@ def test_claim_verify_skips_the_waiting_orgs_and_a_release_runs_on_postgres():
     assert [x[0] for x in r[2]] == ["o1"]  # nobody waiting: the oldest
     assert r[-2] == [["o1", "queued", 0, False], ["o2", "checking", 1, False]]
     assert r[-1] == [["o1", "login_released_key_mismatch"]]
+
+
+def _creds(*rows):
+    """(org, state, tries, minutes since the last change)"""
+    return ("INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, "
+            "verify_state, login_attempts, updated_at) VALUES "
+            + ", ".join(f"('{o}','u','a','b','c','d','e','f','{s}',{n}, now() - interval '{m} minutes')" for o, s, n, m in rows))
+
+
+@needs_pg
+def test_an_unclear_answer_keeps_its_try_and_the_next_one_waits_a_minute_then_twenty():
+    """2026-12-22: the claim is due at once for a new login, after VERIFY_WAITS for one whose answer could not be read, never after the last try."""
+    assert VERIFY_TRIES == len(VERIFY_WAITS) + 1 and VERIFY_WAITS == (60, 1200)
+    orgs = "INSERT INTO organizations (id, name) VALUES " + ", ".join(f"('{o}','{o}')" for o in ("n0", "a1", "b1", "a2", "b2", "x3"))
+    rec = Rec()
+    PgRepo("", db=rec).claim_verify()
+    claim = dict(zip(("sql", "params"), to_numbered(*rec.calls[0])))
+    r = run([claim] * 4, seed=[orgs, _creds(("n0", "queued", 0, 0), ("a1", "queued", 1, 0.5), ("b1", "queued", 1, 1.5), ("a2", "queued", 2, 19), ("b2", "queued", 2, 21), ("x3", "queued", 3, 600))])
+    assert [x[0][0] if x else None for x in r] == ["b2", "b1", "n0", None]
+    assert [x[0][-1] for x in r[:3]] == [3, 2, 1]  # the number of this try comes with the row (login_flow.run_verify reads it as "tries")
+    # the three ways a check ends without a final answer, from try 2: unclear keeps the try, a put-back gives this one back, not the earlier one
+    look = {"sql": "SELECT verify_state, login_attempts, blocked, updated_at > now() - interval '5 seconds' FROM merimen_credentials WHERE org_id = 'o1'"}
+    for decision, want, action in ((finish_verify("unknown", 2), ["queued", 2, False, True], "login_unclear"),
+                                   ({"release": True, "reason": "offline", "audit": "offline"}, ["queued", 1, False, True], "login_released_offline"),
+                                   ({**finish_verify("success"), "session_live": True}, ["ok", 0, False, True], "login_session_live")):
+        rec = Rec()
+        PgRepo("", db=rec).finish_verify("o1", decision)
+        batch = [{"sql": "BEGIN"}, *[dict(zip(("sql", "params"), to_numbered(*st))) for b in rec.batches for st in b], {"sql": "COMMIT"}]
+        calls = [dict(zip(("sql", "params"), to_numbered(*c))) for c in rec.calls]
+        r = run([*batch, *calls, look, {"sql": "SELECT action FROM merimen_cred_audit"}], seed=[SEED[0], _creds(("o1", "checking", 2, 1))])
+        assert r[-2] == [want] and r[-1] == [[action]], action
+    # an answer that comes after the user saved the login again changes nothing
+    rec = Rec()
+    PgRepo("", db=rec).finish_verify("o1", finish_verify("unknown", 1))
+    r = run([dict(zip(("sql", "params"), to_numbered(*rec.calls[0]))), look], seed=[SEED[0], _creds(("o1", "queued", 0, 1))])
+    assert r[-1] == [["queued", 0, False, False]]
+
+
+@needs_pg
+def test_a_login_check_that_waits_wakes_the_sleeping_worker():
+    """The doorbell gate sleeps until next_work(): without the login checks in it a second or third try waited for the next ring or the daily sweep."""
+    rec = Rec()
+    PgRepo("", db=rec).next_work(900)
+    q = dict(zip(("sql", "params"), to_numbered(*rec.calls[0])))
+
+    def wait(*rows):
+        r = run([q], seed=[SEED[0]] + ([_creds(*rows)] if rows else []))
+        return None if r[0][0][0] is None else round(float(r[0][0][0]))
+
+    assert wait() is None
+    assert wait(("o1", "ok", 1, 5)) is None and wait(("o1", "unknown", 3, 5)) is None and wait(("o1", "queued", 3, 5)) is None
+    assert wait(("o1", "queued", 0, 0)) == 0
+    assert 58 <= wait(("o1", "queued", 1, 0)) <= 60
+    assert 1078 <= wait(("o1", "queued", 2, 2)) <= 1080
+    assert wait(("o1", "queued", 2, 30)) == 0
+    assert 598 <= wait(("o1", "checking", 1, 5)) <= 600  # cut off in the middle: looked at again 15 minutes after it was taken
+    assert 58 <= wait(("o1", "queued", 2, 2), ("o2", "queued", 1, 0)) <= 60
 
 
 @needs_pg

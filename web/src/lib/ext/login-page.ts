@@ -1,5 +1,5 @@
 // Same phrases as worker/autopilot_worker/login_page.py. A lock is decided before a wrong password,
-// because Merimen's lock page (locktime=15) also talks about the password. One attempt only.
+// because Merimen's lock page (locktime=15) also talks about the password.
 
 export type LoginResult = "success" | "bad_credentials" | "locked" | "otp" | "unknown";
 
@@ -21,9 +21,4 @@ export function classifyLogin(page: { url?: string; text?: string; hasPassword?:
     if (u.protocol === "https:" && u.host === "www.merimen.com.my" && u.pathname.startsWith("/claims/") && u.searchParams.get("CFID") && u.searchParams.get("RID") && !page.hasPassword) return "success";
   } catch { /* not a logged-in address */ }
   return "unknown";
-}
-
-/** The one check a save is allowed to queue. A second automatic try would feed Merimen's lockout. */
-export function canQueueVerify(state: string, attempts: number): boolean {
-  return state === "queued" && attempts === 0;
 }

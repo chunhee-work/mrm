@@ -412,8 +412,8 @@ _unwritten_release: dict[str, dict] = {}
 
 
 def _close_stale_checks(cfg: Config, repo) -> None:
-    """A check left at `checking` long ago has no result and never will. The password is not typed again: the firm gets the
-    "no clear answer" stop and saves its login again."""
+    """A check left at `checking` long ago has no result and never will. It counts as an answer that could not be read: the check runs again,
+    or, after the last try, the firm gets the "no clear answer" stop."""
     from . import login_page
 
     stale = getattr(repo, "stale_checks", None)
@@ -428,7 +428,12 @@ def _close_stale_checks(cfg: Config, repo) -> None:
         repo.finish_verify(org, login_page.release_verify("offline"), email_to=None, poster=None)
         print("login check never started: put back, no try counted", file=sys.stderr, flush=True)
     for org in stale():
-        decision = login_page.finish_verify(login_page.RESULT_UNKNOWN)
+        tries = getattr(repo, "verify_tries", lambda _o: login_page.VERIFY_TRIES)(org)
+        decision = login_page.finish_verify(login_page.RESULT_UNKNOWN, tries)
+        if decision.get("again"):
+            repo.finish_verify(org, decision, email_to=None, poster=None)
+            print(f"login check had no result: it runs again (try {tries} of {login_page.VERIFY_TRIES})", file=sys.stderr, flush=True)
+            continue
         try:
             email = repo.owner_email(org)
         except DbError:
@@ -525,6 +530,8 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
+        if decision.get("again"):
+            print(f"login check: no clear answer from Merimen, it runs again (try {claimed.get('tries')})", file=sys.stderr, flush=True)
         if decision.get("verify_state") == "ok":
             from . import alerts
 
@@ -550,7 +557,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
                 # check never becomes the "no clear answer" stop. Kept from the first failure on: the read below can fail too (r5)
                 _unwritten_release[org] = decision
             if i == 2:
-                raise  # a typed check left at `checking` becomes the "no clear answer" stop 15 minutes later (_close_stale_checks)
+                raise  # a typed check left at `checking` counts as "no clear answer" 15 minutes later (_close_stale_checks)
             time.sleep(2.0 * (i + 1))
             state = getattr(repo, "verify_state", lambda _o: "checking")(org)
             if state != "checking":

@@ -14,7 +14,7 @@ import { activeAuthorisation, revokeAuthorisation } from "@/lib/authorisation/st
 
 export const maxDuration = 60; // a save also puts the cases stopped on a name back in the queue
 
-// The user types their own Merimen login here; it is sealed (AES-GCM) and the worker tries it once.
+// The user types their own Merimen login here; it is sealed (AES-GCM) and the worker checks it with Merimen.
 // Always reachable for a signed-in user (owner 2026-11-27: the form must be there). The old org gate is replaced by the
 // user's own tick box, which the server requires on every save and records in the audit table.
 export async function GET() {
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   if (wantsLogin && (!username || !password)) return NextResponse.json({ error: "invalid" }, { status: 400 });
   // plan #330: saving a login needs the firm's signed authorisation (the form replaces the old tick box). Names-only saves do not.
   if (wantsLogin && !loginSaveAllowed(wantsLogin, !!(await activeAuthorisation(me.orgId).catch(() => null)))) return NextResponse.json({ error: "authorisation_required" }, { status: 403 });
-  // each new login re-queues one check by the worker, so a loop of saves must not become a loop of Merimen log-ins:
+  // each new login queues a check by the worker, so a loop of saves must not become a loop of Merimen log-ins:
   // at most 3 login saves (a wrong password retried must not lock the Merimen account) per organisation in 10 minutes. The audit row is written FIRST and then counted, so parallel
   // requests cannot all pass the count; refused attempts count too (a sliding limit). An error here is not allowed to pass.
   if (wantsLogin) {
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
       const login = {
         usernameHint: sealed.usernameHint, wrappedDek: sealed.wrappedDek, dekNonce: sealed.dekNonce,
         usernameCt: sealed.usernameCt, usernameNonce: sealed.usernameNonce, passwordCt: sealed.passwordCt, passwordNonce: sealed.passwordNonce,
-        // `blocked` is left as it is; the worker's single check (queued, attempts 0) decides
+        // `blocked` is left as it is; the worker's check of this login (queued, 0 tries so far) decides
         verifyState: "queued", loginAttempts: 0,
       };
       await db.insert(schema.merimenCredentials).values({ orgId: me.orgId, ...login, ...names, profileVersion: nextVersion, updatedBy: me.user.id })

@@ -13,8 +13,11 @@ from .db import make_db
 from .gate import worker_gate
 from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL,
                    backoff_seconds, claim_params, max_tries, tried)
+from .login_page import VERIFY_TRIES, VERIFY_WAITS
 from .pipeline import Outcome
 
+# how long a queued login check waits, by the times the saved password has been typed already
+VERIFY_WAIT_SQL = "CASE login_attempts " + " ".join(f"WHEN {i} THEN interval '{int(s)} seconds'" for i, s in enumerate(VERIFY_WAITS, 1)) + " END"
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); its own count of these is only for the log
 LOST_WINDOW = "6 hours"
 
@@ -209,8 +212,9 @@ class PgRepo:
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
     def next_work(self, lease_seconds: int = 900) -> float | None:
-        """Seconds until the earliest job a worker can take: a queued job (its not_before, 0 when due), or a running one whose lease has
-        run out (0: reclaim_stale puts it back). None = nothing waits. The doorbell gate keeps full mode while this is small (plan #273)."""
+        """Seconds until the earliest work of a worker: a queued job (its not_before, 0 when due), a running one whose lease has run out
+        (0: reclaim_stale puts it back), or the check of a saved login (its next try, or the end of one that was cut off). None = nothing
+        waits. The doorbell gate keeps full mode while this is small (plan #273)."""
         rows = self.db.execute(
             """SELECT MIN(w) FROM (
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
@@ -219,6 +223,12 @@ class PgRepo:
                  -- answer is picked up when the lease ends, not at the 30-minute sweep (review 2026-12-18)
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(locked_at, now() - (%s || ' seconds')::interval) + (%s || ' seconds')::interval - now())))
                  FROM jobs WHERE state = 'running'
+                 UNION ALL
+                 -- without these two the second or third try of a login check waited for the next ring or the daily sweep
+                 SELECT CASE WHEN login_attempts = 0 THEN 0 ELSE GREATEST(0, EXTRACT(EPOCH FROM (updated_at + """ + VERIFY_WAIT_SQL + """ - now()))) END
+                 FROM merimen_credentials WHERE verify_state = 'queued' AND login_attempts < """ + str(VERIFY_TRIES) + """
+                 UNION ALL
+                 SELECT GREATEST(0, EXTRACT(EPOCH FROM (updated_at + interval '15 minutes' - now()))) FROM merimen_credentials WHERE verify_state = 'checking'
                ) t""", (int(lease_seconds), int(lease_seconds)))
         v = rows[0][0] if rows else None
         return None if v is None else float(v)
@@ -489,11 +499,11 @@ class PgRepo:
             " AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)"
             # a stopped session is never claimed (the claim wants it connected): its queued jobs hold no Chrome
             " AND NOT EXISTS (SELECT 1 FROM worker_sessions s WHERE s.org_id = c.org_id AND s.status = 'stopped')))"
-            # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
-            # (a check left at 'checking' by a worker that died mid-check is never typed again: after 15 min it is no work, so it
-            # holds no Chrome for ever, and verify_once turns it into the "no clear answer" stop)
-            " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE NOT blocked AND (verify_state = 'queued'"
-            " OR (verify_state = 'checking' AND updated_at > now() - interval '15 minutes'))"
+            # a saved login waiting for its check needs the org's Chrome too (verify_once types it there), also while `blocked` still stands
+            # from the login it replaces: only this check lifts it (review 2026-12-22: such a firm got no Chrome, so it was never checked)
+            # (a check left at 'checking' by a worker that died mid-check is no work after 15 min: verify_once ends it or queues it again)
+            " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE verify_state = 'queued'"
+            " OR (verify_state = 'checking' AND updated_at > now() - interval '15 minutes')"
             ") w GROUP BY org_id"
         )
         return {str(r[0]): r[1] for r in rows if r and r[0]}
@@ -1076,26 +1086,33 @@ class PgRepo:
         return Marks
 
     def claim_verify(self, skip=()):
-        """Spend the one queued check. A second worker sees login_attempts = 1 and gets nothing. One statement.
+        """Take one queued check. A second worker sees it at `checking` and gets nothing. One statement. login_attempts = how many times this
+        saved password has been typed (a save sets it to 0): the first check is due at once, one whose answer could not be read after
+        login_page.VERIFY_WAITS. That wait is counted from updated_at, so a check put back without a try waits again.
         skip: orgs whose check was just put back without a try (loop.py waits a little before it asks for them again)."""
         sql = """
         UPDATE merimen_credentials AS m
         SET verify_state = 'checking', login_attempts = login_attempts + 1, updated_at = now()
         WHERE m.org_id = (
           SELECT org_id FROM merimen_credentials
-          WHERE verify_state = 'queued' AND login_attempts = 0
+          WHERE verify_state = 'queued' AND (login_attempts = 0 OR updated_at < now() - """ + VERIFY_WAIT_SQL + """)
             AND NOT (org_id = ANY(string_to_array(%s::text, %s::text)))
           ORDER BY updated_at
           FOR UPDATE SKIP LOCKED
           LIMIT 1
         )
-        RETURNING org_id, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce
+        RETURNING org_id, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, login_attempts
         """
         rows = self.db.execute(sql, ("\n".join(str(o) for o in skip), "\n"))
         if not rows:
             return None
-        keys = ("org_id", "wrapped_dek", "dek_nonce", "username_ct", "username_nonce", "password_ct", "password_nonce")
+        keys = ("org_id", "wrapped_dek", "dek_nonce", "username_ct", "username_nonce", "password_ct", "password_nonce", "tries")
         return dict(zip(keys, rows[0]))
+
+    def verify_tries(self, org_id: str) -> int:
+        """How many times the saved password has been typed since it was saved."""
+        rows = self.db.execute("SELECT login_attempts FROM merimen_credentials WHERE org_id = %s", (org_id,))
+        return int(rows[0][0] or 0) if rows else 0
 
     def _audit(self, org_id: str, action: str) -> None:
         """One merimen_cred_audit row that nothing depends on: if the insert is refused (the worker role's grants are not all in the
@@ -1112,8 +1129,8 @@ class PgRepo:
 
     def stale_checks(self, minutes: int = 15, typed: bool = True) -> list[str]:
         """Firms whose login check was left at `checking` (the worker restarted or the database dropped). typed=True: the login may
-        have been typed (mark_typing landed after the claim). The password is never typed a second time for them (Merimen locks
-        the account): loop.verify_once writes the "no clear answer" stop instead, so the user saves the login again.
+        have been typed (mark_typing landed after the claim): loop.verify_once treats it as an answer that could not be read, so it
+        counts as a try.
         typed=False: the check never reached Merimen (the claim's answer was lost, or a release could not be written): it goes
         back to queued, no stop. Review 2026-12-18."""
         rows = self.db.execute(
@@ -1132,18 +1149,22 @@ class PgRepo:
         from .login_page import login_email
 
         if decision.get("release"):
-            # only reached when nothing was typed into Merimen (login_flow.run_verify): the one try is given back.
+            # only reached when nothing was typed into Merimen (login_flow.run_verify): this try is given back, earlier ones stay counted.
             # The release is its own statement; the audit row comes after it and may fail without undoing it.
             self.db.execute(
                 """
                 UPDATE merimen_credentials
-                SET verify_state = 'queued', login_attempts = 0, updated_at = now()
+                SET verify_state = 'queued', login_attempts = GREATEST(login_attempts - 1, 0), updated_at = now()
                 WHERE org_id = %s AND verify_state = 'checking'
                 """,
                 (org_id,),
             )
             if decision.get("audit"):  # why it was put back (key_mismatch, not_login_page, offline, no_account); loop.py asks once per reason
                 self._audit(org_id, "login_released_" + str(decision["audit"]))
+            return
+        if decision.get("again"):  # typed, and Merimen's answer could not be read: the same check runs again after its wait, the try stays counted
+            self.db.execute("UPDATE merimen_credentials SET verify_state = 'queued', updated_at = now() WHERE org_id = %s AND verify_state = 'checking'", (org_id,))
+            self._audit(org_id, "login_unclear")
             return
         # session_live: a person is logged in on the worker Chrome, nothing was typed. Same state change as a login that went
         # through, but the try is given back (login_attempts = 0) and the audit row says the saved password was not tested.

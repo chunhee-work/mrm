@@ -6,7 +6,7 @@ from autopilot_worker.crypto import master_key, open_secret, seal
 from autopilot_worker.jobs import CLAIM_SQL
 from autopilot_worker.login_flow import run_verify
 from autopilot_worker.login_page import (
-    EVENT_BAD, can_claim_verify, classify_login, finish_verify,
+    EVENT_BAD, classify_login, finish_verify,
     login_email, pause_ids, resume_ids, should_login,
 )
 from autopilot_worker.pipeline import Driver, handle_job
@@ -51,9 +51,6 @@ def test_one_failure_stops_further_logins():
     assert ok["resume"] is True and ok["blocked"] is False
     assert should_login(verify_state="ok", blocked=False, session="expired") is True
     assert should_login(verify_state="ok", blocked=False, session="connected") is False
-    assert can_claim_verify("queued", 0) is True
-    assert can_claim_verify("queued", 1) is False
-    assert can_claim_verify("checking", 0) is False
 
 
 def test_pause_and_resume_only_merimen_steps():
@@ -136,21 +133,27 @@ def test_a_code_prompt_at_the_save_check_is_a_stop_not_a_wait_for_a_code():
     assert "Connection page" in d["event"]
 
 
-def test_a_check_left_at_checking_becomes_the_no_clear_answer_stop_and_is_never_typed_again():
-    # review 2026-12-18 round 2: taking it again typed the same (maybe rejected) password every 10 minutes
+def test_a_check_left_at_checking_counts_as_an_answer_that_could_not_be_read():
+    # review 2026-12-18 round 2: taking it again typed the same (maybe rejected) password every 10 minutes for ever. 2026-12-22 (owner:
+    # never stop and ask the user): it runs again like any other unclear answer, and only the third one is the stop
     from autopilot_worker import loop, login_page
 
     done = []
 
     class Repo:
+        tries = 1
+
         def stale_checks(self):
             return ["org1"]
+
+        def verify_tries(self, org):
+            return self.tries
 
         def owner_email(self, org):
             return "o@x.test"
 
         def finish_verify(self, org, decision, email_to=None, poster=None):
-            done.append((org, decision["verify_state"], decision["blocked"], decision["pause"], email_to))
+            done.append((org, decision["verify_state"], bool(decision.get("again")), decision["blocked"], decision["pause"], email_to))
 
         def claim_verify(self, skip=()):
             return None
@@ -158,8 +161,11 @@ def test_a_check_left_at_checking_becomes_the_no_clear_answer_stop_and_is_never_
     class Cfg:
         mailer = None
 
-    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
-    assert done == [("org1", login_page.RESULT_UNKNOWN, True, True, "o@x.test")]
+    repo = Repo()
+    for repo.tries in (1, 2, 3):
+        loop.verify_once(Cfg(), repo, fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert done == [("org1", "queued", True, False, False, None), ("org1", "queued", True, False, False, None),
+                    ("org1", login_page.RESULT_UNKNOWN, False, True, True, "o@x.test")]
 
 
 def test_the_claim_takes_only_a_queued_check():
@@ -168,7 +174,7 @@ def test_the_claim_takes_only_a_queued_check():
     from autopilot_worker.store import PgRepo
 
     sql = inspect.getsource(PgRepo.claim_verify)
-    assert "verify_state = 'queued' AND login_attempts = 0" in sql and "'checking'" not in sql.split("WHERE m.org_id")[1].split("RETURNING")[0]
+    assert "verify_state = 'queued' AND (login_attempts = 0 OR" in sql and "'checking'" not in sql.split("WHERE m.org_id")[1].split("RETURNING")[0]
 
 
 def test_the_start_lines_name_a_switch_that_is_set_but_not_on():

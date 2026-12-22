@@ -1,8 +1,9 @@
 """One Merimen login check. The password is handed to `fetch_page` and nowhere else.
 
-ONE try means: once the login form may have been sent, the check is never put back in the queue by the worker. It is put back only
-when nothing was typed into Merimen: the saved login could not be opened (key_mismatch), no Merimen login page was open
-(not_login_page), Chrome or the script could not be reached before the form was sent (offline), or the org has no Chrome (no_account).
+One check types the login at most once. A check that typed nothing is put back without counting as a try: the saved login could not be
+opened (key_mismatch), no Merimen login page was open (not_login_page), Chrome or the script could not be reached before the form was
+sent (offline), or the org has no Chrome (no_account). Once the form may have been sent, the try counts. An answer that could not be read
+then leads to another check later, up to login_page.VERIFY_TRIES tries for one saved password; every other answer is final.
 
 A tab where a person is already logged in (session_live) is not a try either: nothing is typed, the check ends "ok" like a login
 that went through, and the audit says the saved password was NOT tested."""
@@ -14,7 +15,7 @@ import os
 import subprocess
 
 from .crypto import open_secret
-from .login_page import RESULT_NOT_LOGIN_PAGE, RESULT_OK, RESULT_SESSION_LIVE, RESULT_UNKNOWN, classify_login, finish_verify, release_verify
+from .login_page import RESULT_NOT_LOGIN_PAGE, RESULT_OK, RESULT_SESSION_LIVE, RESULT_UNKNOWN, VERIFY_TRIES, classify_login, finish_verify, release_verify
 
 _OFFLINE = {"offline": True, "submitted": False}
 _SENT_UNREAD = {"result": RESULT_UNKNOWN, "submitted": True}
@@ -42,7 +43,9 @@ def page_result(page: dict) -> str:
 
 
 def run_verify(row: dict, master: bytes, fetch_page) -> dict:
-    """fetch_page(username, password) is called once. A thrown fetch is an unknown page, not a second try."""
+    """fetch_page(username, password) is called once. A thrown fetch is an unknown page: the form may have been sent.
+    row["tries"] = how many times this password has been typed, this check included (store.claim_verify). Without it an answer that could
+    not be read is final."""
     try:
         user = open_secret(master, row["org_id"], row, "user")
         password = open_secret(master, row["org_id"], row, "pass")
@@ -59,7 +62,7 @@ def run_verify(row: dict, master: bytes, fetch_page) -> dict:
     if result in (RESULT_NOT_LOGIN_PAGE, "offline"):
         # nothing was typed, and nothing else is concluded from a page that was only looked at: never "bad password"
         return release_verify(result)
-    return finish_verify(result)
+    return finish_verify(result, int(row.get("tries") or VERIFY_TRIES))
 
 
 def read_login_output(stdout) -> dict:
