@@ -9,7 +9,8 @@ Later owner decisions:
   `egm-mac/design.md`, "What stops a case".
 - 2026-12-15: planner keeps web search; one mail to the operator per stop that only we can fix (still to build); slots stay 20.
 - A read-only re-open check after case create and a "close case" button for a blocked plate are separate plans, not built yet.
-Host: the worker host runs macOS with Python 3.9. The database, the live host's switch values and Merimen itself cannot be seen by reviewers.
+Host: macOS, the worker's Python is 3.10 or newer (`setup.sh` checks it; CI also compiles the production Python files on 3.9). The database, the
+live host's switch values and Merimen itself cannot be seen by reviewers.
 
 Accepted with the change of 2026-12-22, not findings (each is written down where the code is):
 - A wrong price, a door side no photo shows, a part code the catalogue does not have, photos still short, a finding of the last checks: a note on

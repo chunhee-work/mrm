@@ -10,7 +10,7 @@ disagree with §A, §A wins.
 | Part | Today | Was in the 2026-11-14 plan |
 |---|---|---|
 | Website | Next.js on Vercel (`autoclaim-web`, team chunhee-work), Neon Postgres, Better Auth + Resend, Turnstile; brand Autopilotclaim, autopilotclaim.com | same stack; brand open |
-| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites an open case's files after 20 days, then every 10 days, unless the case had no activity in the last 5 days; such a case's files then expire 30 days after their last write); worker deletes a case's files on the Mac mini when the case is done (agent transcripts and plate-keyed files are still left, see `egm-mac/design.md` Risks) | Vercel Blob (paused 2026-12-01, free tier full) |
+| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites an open case's files after 20 days, then every 10 days, unless the case had no activity in the last 5 days; such a case's files then expire 30 days after their last write); worker deletes a case's files on the Mac mini when the case is done (what stays there, without customer names: `egm-mac/design.md`, "Files kept and deleted"; the planner writes no transcripts since 2026-12-22) | Vercel Blob (paused 2026-12-01, free tier full) |
 | Merimen browser | One Mac mini (since 2026-12-02), Chrome over CDP on the worker's own port, one Chrome profile per Merimen account | Browserbase cloud browser (dropped) |
 | Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout (a kick) it logs in again at once and keeps trying until it works: no pause, no hold, no daily limit (owner 2026-12-15); with more than one slot the firm's jobs wait until the login works; the one stop left is a password Merimen rejects, which waits until the user saves the login again | user logs in by hand in a live view; "no passwords stored" |
 | Case work | The owner's Mac scripts (`phase_a.py` → `phase_b.py` → `apply_plan.py` → `finish.py`), see CLAUDE.md table and `egm-mac/design.md` | rewritten pipeline |
@@ -22,7 +22,7 @@ disagree with §A, §A wins.
 - Stage 1 (foundation): done.
 - Stage 2 (real case end to end through the website): done, first case NCH5773 on 2026-11-30.
 - Stage 3: cost target met; "10 cases in a row, cost shown, credits deducted" not yet shown (milestone N2 below).
-- Stage 4: GPU cloud worker, Malaysian browser server, WhatsApp intake, Chrome extension: dropped (CLAUDE.md lists WhatsApp intake as not used; extension dropped 2026-11-16).
+- Stage 4: GPU cloud worker and Malaysian browser server: dropped on 2026-12-02, when the worker moved to the Mac mini (the cloud machine used until then was paused for up to 14.5 minutes at a time, PR #239). WhatsApp intake: dropped (not used, CLAUDE.md). Chrome extension: dropped 2026-11-16.
 
 ### A3. Owner rules added since 2026-11-14 (they bind every change)
 - Never submit to the insurer; a person submits in Merimen (2026-11-28).
@@ -36,17 +36,25 @@ disagree with §A, §A wins.
 
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
-1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`, and the folders and files of other cases and the hidden files of the real home are denied for reading. Still open: that is a deny list made when the run starts, so a case folder created later is not on it, other plates' files in `~/mrm-bot/s2` are readable, and the odometer and colour reads have no such list (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a run cannot touch the owner's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead) (egm-mac open questions 5 and 8).
-1b. A start check: the worker refuses to start when its HOME is the owner's own home (egm-mac Q5).
-2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it (egm-mac Q10). Still to settle: a first case that has already left the worklist, and who changes `phase_a.py` (the owner's script).
-3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit (egm-mac Q11).
+1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`, and the folders and files of other cases and the hidden files of the real home are denied for reading. Still open: that is a deny list made when the run starts, so a case folder created later is not on it, other plates' files in `~/mrm-bot/s2` are readable, and the odometer and colour reads have no such list (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a run cannot touch the owner's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead).
+1b. A start check: the worker refuses to start when its HOME is the owner's own home (`egm-mac/design.md`, Detailed Implementation Plan, phase 2).
+2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it. Still to settle: a first case that has already left the worklist, and who changes `phase_a.py` (the owner's script).
+3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit.
 4. Each finished case keeps a small record without IC numbers or addresses (fields typed, parts, prices, totals), so a later dispute can be answered after the files are deleted.
-5. A written restore recipe for the Mac mini and a daily "worker alive" alert.
+5. A written restore recipe for the Mac mini and a daily "worker alive" alert. The recipe includes a copy of the marks in the batch folders (`create_submitted_*`, `create_next_*`, `ids.txt`): the guard against a second Merimen case for one claim lives only there.
 6. Worker PRs pass the replay test (`tools/replay/replay.py`) before merge.
+7. The disk of the Mac mini was 93 % full on 2026-12-08. Find out what fills it, mail the operator from 90 % on (today only an admin page warns), and write a rule for what is cleaned.
+8. A load test with 20 cases on the Mac mini: memory, head starts, planners in Phase B. It decides whether all planner runs share one limit and whether a second host is needed.
+
+**Candidates, not decided** (review of 2026-12-22):
+- One limit for all planner runs on the host. Today only head starts are limited (6); needs the numbers of item 8.
+- A plan that starts beside the photo work of Phase B also when a head start exists but the photo names changed. Saves the wait in those cases.
+- A read-only folder with the rules per commit, so that a pull never waits for a running script.
+- A result file with codes for each script instead of printed lines.
 
 **N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note, and each case's credit is deducted.
 
-**N3. First paying firms, self-serve from day one** (owner 2026-12-15): firms sign up, pay by card/FPX on the site and run cases on their own; we step in only when they ask or a stop needs us. Needs the checkout and a support/contact page working before the first firm.
+**N3. First paying firms, self-serve from day one** (owner 2026-12-15): firms sign up, pay by card/FPX on the site and run cases on their own; we step in only when they ask or a stop needs us. Needs the checkout and a support/contact page working before the first firm. Before the second firm: a Chrome of its own for each new firm (`WORKER_CHROME_AUTO` on after its rollout, or a line in `WORKER_ORG_ACCOUNTS`); without one its cases wait with no end.
 
 Until N3: no new UI polish (bug fixes only).
 
@@ -54,7 +62,7 @@ Until N3: no new UI polish (bug fixes only).
 
 ### A5. Owner answers (2026-12-15) and what still waits
 - Planner web search: kept (owner, 13:21 MYT).
-- One mail to the owner for each stop only we can fix (egm-mac Q12): yes, one mail per stop (owner, 13:21 MYT; to build).
+- One mail to the owner for each stop only we can fix: yes, one mail per stop (owner, 13:21 MYT; to build: `egm-mac/design.md`, Detailed Implementation Plan, phase 1).
 - Managed service first: no (owner, 13:21 MYT); self-serve from the first firm (N3). A product that only reads the documents (no Merimen work): not now.
 - Still waiting: customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
 
