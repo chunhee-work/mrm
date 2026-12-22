@@ -22,6 +22,7 @@ from hinge_cmt import door_hinge_cmts, hinge_rule, regulator_rule, rule_on as hi
 import manual_prices  # noqa: E402
 import side_guard  # noqa: E402
 import cmt_verify  # noqa: E402
+import replan  # noqa: E402
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -82,11 +83,13 @@ def one(p):
     R0 = R
     # every finish.py run, the finish-only run after a hand fix too (a person's own Select Parts Save brings Thatcham's rows back);
     # a part the plan ticked (s2/apply_<P>.json) is never one of them
-    tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), side_guard.cp_labels(H, p))
+    keep = side_guard.cp_labels(H, p)
+    tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), keep)
     # review 2026-12-22: a planned delete whose exact row is gone already (applyall.mjs, or an earlier run of this script) is done: without
     # this it took the row with the same name and a [bracket] next, a part the plan wants
-    D = P.get("delete") or []
-    gone = sorted(set(side_guard.plan_deletes(D, R0, side_guard.done_deletes(H, p, pid))) | set(tx))
+    D, left = P.get("delete") or [], []
+    done = side_guard.done_deletes(H, p, pid)
+    gone = sorted(set(side_guard.plan_deletes(D, R0, done, keep)) | set(tx))
     if gone:
         side_guard.note_exact_deletes(H, p, pid, side_guard.exact_deletes(D, R0))
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p); TICKS.discard(p)
@@ -103,12 +106,15 @@ def one(p):
             out.append("delete retried: " + (next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")[:160]
                                               or "delrow printed nothing"))
             left = side_guard.delete_left(gone, R, R0)
-        if left:   # owner 2026-12-06 14:40 ("try for 1 time only, if can't then just pass"): a note on the case, never a stop
-            print(f"{p} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): {json.dumps(left)}", flush=True)
-            out.append("NOT DELETED after 2 tries: " + json.dumps(left))
         tg = [t for t in tx if t not in left] if R else []
         if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
             print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
+    if not R0:   # the rows could not be read before: a name that could have hit a part of the plan was not sent to delrow.mjs
+        blind = [d for d in side_guard.kept_twins(D, keep) if d not in done]
+        left += [d for d in (side_guard.exact_deletes(blind, R) if R else blind) if d not in left]
+    if left:   # owner 2026-12-06 14:40 ("try for 1 time only, if can't then just pass"): a note on the case, never a stop
+        print(f"{p} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): {json.dumps(left)}", flush=True)
+        out.append("NOT DELETED after 2 tries: " + json.dumps(left))
     if manual_prices.on() and manual_prices.load(B, p).get("rows"):
         # plan #246 A: the manual prices a person should look at, against the page: said once per run (never a stop, owner 2026-12-22).
         # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price a person typed on the copy row
@@ -163,14 +169,19 @@ def one(p):
         cm = []; print(f"{p} comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting", flush=True)
     has = {n for n, v in cm if v.strip()}
     fix = {}
+    # what is set here because ONE row stands for both sides is noted before it is written (replan.py): when changed photo names bring the
+    # other side's own row, apply_plan.py takes it back. The worker only
+    rec_f = f"{B}/ticked_{p}.json" if os.environ.get("MRM_WORKER") == "1" else None
+    at = {id(x): f"{r.first}#{r.nth}" for x, r in zip(R, replan.page(R))}
+    pair_q, pair_c = {}, {}
     Q, said = {}, []   # every quantity to set: written by ONE setqty.mjs below (2026-12-22: was up to four saves, each with its own page load)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     for ax in ("Front", "Rear"):
         one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I) and str(x[1]).strip() != "0"]   # r30: a row left at qty 0 stays 0
         sided = [x for x in R if re.search(r"Sensor", x[0], re.I) and re.search(rf"\b{ax}\b", x[0], re.I) and re.search(r"\b(LH|RH)\b", x[0])]
-        if len(one) == 1 and not sided and str(one[0][1]).strip() != "2":
-            Q[_key(one[0])] = "2"; said.append("sensor qty 2 " + _key(one[0]))
+        if len(one) == 1 and not sided and str(one[0][1]).strip() in ("", "1"):   # 3 or 4 = the number of damaged sensors (playbook 10)
+            Q[_key(one[0])] = pair_q[at[id(one[0])]] = "2"; said.append("sensor qty 2 " + _key(one[0]))
             one[0][1] = "2"
     # user 2026-12-11 (WUH1984 + 7 b16 cases): a catalogue row keeps its catalogue price, always. Price boxes that moved (rows shifted
     # down after manual rows were inserted mid-table) are set back to the catalogue price in one page load and read again.
@@ -215,21 +226,22 @@ def one(p):
     if rq:
         Q.update(rq); said.append("hinge/strut qty 2 " + ", ".join(rq))
         for x in R:
-            if _key(x) in rq: x[1] = "2"
+            if _key(x) in rq: x[1] = pair_q[at[id(x)]] = "2"
     if Q:
-        DIRTY.add(p)
+        DIRTY.add(p); replan.note_pairs(rec_f, pair_q, {})
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(Q)).strip(); out.append("; ".join(said) + ": " + (o[-240:] or json.dumps(Q)))
         ran = re.search(r"^set\b", o, re.M)   # as apply_plan.set_qty: without that line no quantity was set
         for k in (re.findall(r"^NOT SET (.+)$", o, re.M) if ran else Q):
             print(f"{p} quantity NOT SET {k.strip()}" + ("" if ran else " (setqty did not run)"), flush=True)
     for k, d in rp.items():
-        if d["cmt"] and cm_read: fix[k] = d["cmt"]
+        if d["cmt"] and cm_read:
+            fix[k] = d["cmt"]; pair_c.update({at[id(x)]: d["cmt"] for x in R if _key(x) == k})
         if d.get("note"): print(f"{p} comment NOT SET {k} ({d['note']})", flush=True)
     for x in R:
         key = _key(x)
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has and cm_read:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
-            if ax: fix[key] = f"{ax} LH & {ax} RH"
+            if ax: fix[key] = pair_c[at[id(x)]] = f"{ax} LH & {ax} RH"
     # Mac b19 2026-12-16 (BQV446 Estima, 4 rear sensors): the plan's sensor comments carry the position "(Inner)" / "(Outer)" but its
     # keys ("... RH#1") did not match the page names ("... LH") -> when the axle's sensor rows equal the plan's positioned comments,
     # write them in page order where a row has no position yet
@@ -245,18 +257,17 @@ def one(p):
                 k = _key(x); cnt[k] = cnt.get(k, 0) + 1
                 ix = [i for i, y in enumerate(sr) if y is x]   # review 2026-12-18: identical rows are equal lists -> match by identity
                 if ix and not re.search(r"\((Inner|Outer|Centre)\)", str(x[6] if len(x) > 6 else "")):
-                    fix[f"{k}#{cnt[k]}"] = vals[ix[0]]
+                    fix[f"{k}#{cnt[k]}"] = pair_c[at[id(x)]] = vals[ix[0]]
     # Mac b19 2026-12-16 (BHX8151, CCJ5558, JPT8273): a manual row's own comment (plan manual[4]) was lost in the apply save; write it
-    # again with '#n' keys (n = n-th row of that base name in page order), manual copies in group order, only where the row's comment
+    # again by the row's full text ('=...#n': n-th row of that text in page order), manual copies in group order, only where the row's comment
     # is still blank (or is a Front Panel Upper side comment that goes off below)
     want = {}
     for m in sorted(P.get("manual") or [], key=lambda m: int(str(m[0]) or 0) if str(m[0]).isdigit() else 0):
         if len(m) > 4 and m[4]:
             want.setdefault(side_guard.base_name(m[1]), []).append(str(m[4]))
-    seen_n, seen_f, used = {}, {}, {}
+    seen_f, used = {}, {}
     for x in R:
-        k = _key(x); seen_n[k] = seen_n.get(k, 0) + 1
-        ff = fk(x); seen_f[ff] = seen_f.get(ff, 0) + 1
+        k = _key(x); ff = fk(x); seen_f[ff] = seen_f.get(ff, 0) + 1
         if len(x) > 6 and x[5] == "manual" and k in want:
             i = used.get(k, 0); used[k] = i + 1
             if i >= len(want[k]) or (one_part(k) and re.search(r"\b(LH|RH)\b", want[k][i])):   # one part: no side comment, planned or not
@@ -264,7 +275,7 @@ def one(p):
             if fpu.pop(f"{ff}#{seen_f[ff]}", None) is not None:   # its planned comment replaces the side comment
                 fix[f"{ff}#{seen_f[ff]}"] = want[k][i]
             elif not str(x[6] or "").strip():
-                fix[f"{k}#{seen_n[k]}"] = want[k][i]
+                fix[f"{ff}#{seen_f[ff]}"] = want[k][i]
     # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
     hk, rec = set(), None
     if hinge_rule_on():
@@ -284,7 +295,7 @@ def one(p):
     if fpu or fix:   # one save for all comments (2026-12-22: the side comments of Front Panel Upper had their own save)
         both = {**fpu, **fix}
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(both, open(f, "w"))
-        DIRTY.add(p)
+        DIRTY.add(p); replan.note_pairs(rec_f, {}, pair_c)
         o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""
         if fix: out.append("comments: " + json.dumps(fix, ensure_ascii=False))
         told = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o, re.M))

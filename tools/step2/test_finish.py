@@ -38,18 +38,20 @@ SEL = {"CP": ["Bumper Front (111)"], "CL": [], "CLR": [], "CM": [], "btns": ["Sa
 
 
 class Finish(unittest.TestCase):
-    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, record=None):
+    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, record=None, cat=(), ticked=None):
         """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads;
-        record = the rows of manual_prices_<P>.json.
+        record = the rows of manual_prices_<P>.json; cat = the parts catalogue [[value, label], ...]; ticked = ticked_<P>.json (replan.py).
         -> (names of the scripts called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         for d in ("tools/step2", "tools/batch", "tools/naming-desk", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
-        for f in ("finish.py", "side_guard.py", "hinge_cmt.py", "manual_prices.py", "cmt_verify.py"): shutil.copy(f"{HERE}/{f}", f"{t}/tools/step2/{f}")
+        for f in ("finish.py", "side_guard.py", "hinge_cmt.py", "manual_prices.py", "cmt_verify.py", "replan.py"): shutil.copy(f"{HERE}/{f}", f"{t}/tools/step2/{f}")
         for f, s in STUBS.items(): open(f"{t}/tools/{f}", "w").write(s)
         open(f"{t}/batch/ids.txt", "w").write(f"{P1} 7000001 800001\n"); open(f"{t}/calls", "w").close()
         js = lambda f, d: json.dump(d, open(f"{t}/mrm-bot/{f}", "w"))
         js(f"s2/final_plan_{P1}.json", {"CP": ["1@111"], "N": [], "R": [], "CM": [], "manual": [], "qty": {}, "cmt": {}, **(plan or {})})
         cmt = [[x[0], x[6] if len(x) > 6 else ""] for x in rows]
+        if cat: js(f"s2/cat_{P1}.json", {"cat": [[v, l, ""] for v, l in cat]})
+        if ticked: json.dump(ticked, open(f"{t}/batch/ticked_{P1}.json", "w"))
         if record: json.dump({"case_id": "7000001", "rows": record}, open(f"{t}/batch/manual_prices_{P1}.json", "w"))
         if fresh:
             js(f"state/rows_{P1}_now.json", rows); js(f"state/sel_{P1}_now.json", sel)
@@ -88,6 +90,19 @@ class Finish(unittest.TestCase):
         self.assertEqual(json.loads(calls[0][4]), {"Bumper Clips": "15", "Cowl Grille Clips": "9", "Bumper Rear Sensor": "2", "Tailgate Hinge LH": "2"})
         self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Bumper Rear Sensor": "Rear LH & Rear RH", "Tailgate Hinge LH": "Rear LH & Rear RH"}); self.changed(out)
         for l in ("sensor qty 2", "clips qty 15", "cowl clips qty 9", "hinge/strut qty 2"): self.assertIn(l, out)
+    # review 2026-12-22 (M9): playbook 07 / 10 (Jazz): 3 or 4 = the number of damaged sensors, not a pair
+    def test_a_sensor_row_at_3_or_4_keeps_its_quantity(self):
+        n, _, out = self.go([BUMPER, row("Bumper Rear Sensor", "4", cmt="Rear LH & Rear RH (Inner & Outer)")]); self.assertEqual(n, [], out)
+        for q in ("", "1"):
+            _, calls, out = self.go([BUMPER, row("Bumper Rear Sensor", q)]); self.assertEqual(json.loads(calls[0][4]), {"Bumper Rear Sensor": "2"}, out)
+    # review 2026-12-22 (M11): one row stands for both sides now; the next plan can have the other side's own row
+    def test_what_one_row_for_both_sides_got_is_noted_before_it_is_written(self):
+        R = [BUMPER, row("Bumper Rear Sensor"), row("Tailgate Hinge LH"), row("Bumper Clips")]; W = {"MRM_WORKER": "1"}; rec = {"plan": {"CP": ["1@111"]}, "since": 1}
+        self.go(R, env=W, ticked=rec); got = json.load(open(f"{self.t}/batch/ticked_{P1}.json"))
+        pair = {k: "Rear LH & Rear RH" for k in ("Bumper Rear Sensor#1", "Tailgate Hinge LH#1")}
+        self.assertEqual(got, {**rec, "pairs": {"qty": {k: "2" for k in pair}, "cmt": pair}}, "the clips are no pair")
+        for kw in ({"env": W}, {"ticked": rec}):   # no record of this case, or the owner's own run
+            self.go(R, **kw); f = f"{self.t}/batch/ticked_{P1}.json"; self.assertEqual(json.load(open(f)) if os.path.exists(f) else None, kw.get("ticked"))
     def test_front_panel_upper_comment_off_then_read_again(self):
         n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")]); self.assertEqual(n, ["setcmt.mjs"], out)
         self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)
@@ -102,7 +117,7 @@ class Finish(unittest.TestCase):
         full = [BUMPER, row("Bumper Clips"), row("Mirror Cover LH", src="manual")]
         n, calls, out = self.go([x[:4] for x in full], {"manual": [["40", "Mirror Cover LH", "100", "1", "Lower"]]}, page=full)
         self.assertEqual(n, ["rows.mjs", "setqty.mjs", "setcmt.mjs"], out); self.assertEqual(json.loads(calls[1][4]), {"Bumper Clips": "15"})
-        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Mirror Cover LH#1": "Lower"})
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Mirror Cover LH#1": "Lower"})
     def test_comment_that_found_no_row_is_shown(self):
         _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "NOT SET =Front Panel Upper#1\nVERIFYK {}"})
         self.assertIn("comment NOT SET Front Panel Upper", out); self.assertNotIn("side comment taken off", out)
@@ -133,6 +148,18 @@ class Finish(unittest.TestCase):
         n, _, out = self.go(R, {"delete": ["Door Regulator Motor"]}, fresh=False, env={"ROWS_PAUSE": "0"},
                             answers={"rows.mjs": ["", "", ""] + [json.dumps(R)] * 3, "delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'})
         self.assertEqual(self.js(f"state/deleted_{P1}.json")["names"], ["Door Regulator Motor"], out)
+    # review 2026-12-22 (M4): the plan made again for changed photo names has another id, so nothing says any more that its delete is done
+    KEEP = {"plan": {"CP": ["50@1"], "delete": ["Door Regulator Motor"]}, "cat": [["50@1", "111 [DRR] Door Regulator Motor [LHF & RHR same] (111)"]]}
+    def test_a_delete_never_takes_a_part_the_plan_ticks(self):
+        n, _, out = self.go([BUMPER, self.TWIN], **self.KEEP); self.assertNotIn("delrow.mjs", n, out); self.assertNotIn("NOT DELETED", out)
+        n, calls, out = self.go([BUMPER, self.MOTOR, self.TWIN], page=[BUMPER, self.TWIN], answers={"delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'}, **self.KEEP)
+        self.assertEqual([c[4] for c in calls if c[0] == "delrow.mjs"], ["Door Regulator Motor"], "its own row still goes: " + out); self.assertNotIn("NOT DELETED", out)
+        other = row("Door Regulator Motor [RHF & LHR same]")
+        n, calls, out = self.go([BUMPER, self.TWIN, other], page=[BUMPER, self.TWIN], answers={"delrow.mjs": 'deleted rows ["3:' + other[0] + '"]'}, **self.KEEP)
+        self.assertEqual([c[4] for c in calls if c[0] == "delrow.mjs"], [other[0]], "the other bracket is no part of the plan: " + out)
+    def test_a_delete_that_could_hit_a_part_of_the_plan_is_not_sent_blind(self):
+        blind = lambda after: self.go([BUMPER], fresh=False, env={"ROWS_PAUSE": "0"}, answers={"rows.mjs": ["", "", ""] + [json.dumps(after)] * 3}, **self.KEEP)
+        n, _, out = blind([BUMPER, self.MOTOR, self.TWIN]); self.assertNotIn("delrow.mjs", n, out); self.assertIn(f'{P1} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): ["Door Regulator Motor"]', out)
     def test_a_planned_comment_wins_over_taking_the_comment_off(self):
         R = [BUMPER, row("Front Panel Upper", cmt="LH", src="manual")]
         _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": "Lower"}, out)
@@ -152,7 +179,11 @@ class Finish(unittest.TestCase):
     # (D-N3) a plan name with a double space or a [bracket] is still that row
     def test_a_plan_name_is_compared_without_double_spaces_and_bracket(self):
         m = {"manual": [["40", "Door  Striker [FRT & RR Same]", "8.80", "1", "Front LH"]]}
-        _, _, out = self.go([BUMPER, row("Door Striker [FRT & RR Same]", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Door Striker#1": "Front LH"}, out)
+        _, _, out = self.go([BUMPER, row("Door Striker [FRT & RR Same]", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Door Striker [FRT & RR Same]#1": "Front LH"}, out)
+    # review 2026-12-22 (N3): the manual copy and the catalogue row "Name [..]" have one base name; its comment goes to the row with its own text
+    def test_the_comment_of_a_manual_copy_never_goes_to_the_catalogue_row(self):
+        R = [BUMPER, row("Grille Front [Upper]"), row("Grille Front", src="manual")]
+        _, _, out = self.go(R, {"manual": [["40", "Grille Front", "8.80", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Grille Front#1": "Lower"}, out)
     # (D-N4) what could not be set or read is said with the plate: only then the worker shows it on the case
     def test_what_could_not_be_done_names_the_case(self):
         _, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]], answers={"cmtread.mjs": "NOTLOADED"}); self.assertIn(f"\n{P1} comment not checked", "\n" + out)

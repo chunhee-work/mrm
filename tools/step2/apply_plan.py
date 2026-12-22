@@ -255,7 +255,7 @@ def applyall(p,c,e,P,C):
     'stop' = a Select Parts Save was not confirmed, nostop() was called and one() returns; False -> the old chain."""
     t0=time.time()
     T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[]),
-       'deleted':sorted(side_guard.done_deletes(H,p,P.get('_file')))}   # exact rows an earlier run of this plan deleted: never their bracketed twin
+       'deleted':sorted(side_guard.done_deletes(H,p,P.get('_file'))|side_guard.kept_twins(P.get('delete') or [],side_guard.cp_labels(H,p)))}   # these names only by a row of exactly that text, never the row with a [bracket]
     cm=dict(P.get('cmt') or {})
     if hinge_cmt.rule_on(): cm={k:v for k,v in cm.items() if not hinge_cmt.HINGE.search(k)}   # door hinge comments: finish.py's code rule
     T['cmt']=cm
@@ -392,7 +392,8 @@ def gonext(p,c,e):
     return not gs
 def take_off(p,c,e,P,was,R,lab,seen,b4):
     """2026-12-22: the photo names changed after the parts were ticked. Select Parts holds only the new plan by now (tickall.mjs OFF); here the
-    estimate follows (replan.py): the quantities and comments only the earlier plan gave, then its rows. Deleted once more by itself. A note
+    estimate follows (replan.py): the quantities and comments only the earlier plan gave (or finish.py, for a row that stood for both sides),
+    then its rows. Deleted once more by itself. A note
     on the case: what is still there or still ticked then, and a row of the earlier plan that a person changed (it is left alone).
     -> (nothing of the earlier plan is left, the rows as they are now)"""
     U=replan.undo(R,was,P)
@@ -476,7 +477,7 @@ def one(p):
     if lost: auto_manual(p,P,C,['CP '+v for v in lost],[])   # no name in the catalogue: a printed note, the photo stays an ADD? line of the final checks
     # the photo names changed after the parts were ticked (replan.py): what only the earlier plan needed is taken off. The worker only: the
     # owner's own runs keep no record, so nothing is taken off there
-    rec=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P)
+    rec=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P) or replan.pairs_old(was,P)
     seen=replan.last_read(f'{H}/state/rows_{p}_now.json',was)   # before this run writes the file
     P['_gone'],P['_off']=replan.gone(was,P),replan.off(was,P)
     if more and not (P['CP'] or P.get('manual')):   # the record keeps both plans, so a later plan with parts takes this one's leftovers off

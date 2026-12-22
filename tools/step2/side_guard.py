@@ -146,18 +146,24 @@ SENSOR = re.compile(r"^(Bumper (Front|Rear) Sensor|(Front|Rear) Bumper Sensor)$"
 
 def sensor_pairs(P, cat):
     """Playbook 07 Sensors (owner 2026-11-30, NCH5773 had Bumper Rear Sensor qty 1, no comment): ONE side-less bumper sensor row
-    for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone."""
-    lab = [label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])] + [m[1] for m in P.get("manual", []) if len(m) > 1]
+    for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone, and so is a planned
+    quantity of 3 or 4 (playbook 10, Jazz: the number of damaged sensors, their positions in the comment; review 2026-12-22)."""
+    man = [m for m in P.get("manual") or [] if len(m) > 1]
+    lab = [label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])] + [m[1] for m in man]
     done = []
     for ax in ("Front", "Rear"):
         one = [x for x in lab if SENSOR.match(x) and ax.lower() in x.lower()]
         sided = [x for x in lab if re.search(r"sensor", x, re.I) and re.search(rf"\b{ax}\b", x, re.I) and side(x)]
-        if len(one) == 1 and not sided:
-            P.setdefault("qty", {})[one[0]] = 2
-            P["cmt"] = dict(P.get("cmt") or {})
-            if not str(P["cmt"].get(one[0], "")).strip():
-                P["cmt"][one[0]] = f"{ax} LH & {ax} RH"
-            done.append(one[0])
+        if len(one) != 1 or sided:
+            continue
+        P["qty"], P["cmt"] = dict(P.get("qty") or {}), dict(P.get("cmt") or {})
+        planned = [q for k, q in P["qty"].items() if re.sub(r"#\d+$", "", str(k)) == one[0]] + [m[3] for m in man if m[1] == one[0] and len(m) > 3]
+        if any(str(q if q is not None else "").strip() not in ("", "1", "2") for q in planned):
+            continue
+        P["qty"][one[0]] = 2
+        if not str(P["cmt"].get(one[0], "")).strip():
+            P["cmt"][one[0]] = f"{ax} LH & {ax} RH"
+        done.append(one[0])
     return done
 
 
@@ -349,14 +355,26 @@ def deleted_exactly(deletes, out):
     return [d for d in deletes if " ".join(str(d).split()) in got]
 
 
-def plan_deletes(deletes, rows, done=()):
-    """The plan's deletes still to do on these rows, by delrow.mjs's rule; a name in `done` counts only with an exact row again.
-    No rows read: every name that is not done (delrow.mjs looks at the page itself)."""
+def kept_twins(deletes, keep):
+    """The wanted deletes that are also the name before the [bracket] of a part the plan wants (keep = cp_labels): only a row of exactly
+    that name may go."""
+    twins = {base_name(k).lower() for k in keep if "[" in str(k)}
+    return {d for d in deletes if base_name(d).lower() in twins}
+
+
+def plan_deletes(deletes, rows, done=(), keep=()):
+    """The plan's deletes still to do on these rows, as names for delrow.mjs. A row of exactly that name goes. Without one the rows that
+    have the name before their [bracket] go (their full names are returned), but not for a name in `done`, and never a part the plan
+    wants (keep; review 2026-12-22: a plan made again for changed photo names has no `done`, and its delete took such a part).
+    No rows read: delrow.mjs looks at the page itself, so only names that cannot hit such a part."""
     if not rows:
-        return [d for d in deletes if d not in done]
-    exact = set(exact_deletes(deletes, rows))
-    keys = {re.sub(r"\s*\[.*$", "", str(n)).strip() for x in rows for n in (x[0], x[4] if len(x) > 4 and x[4] else x[0])}
-    return [d for d in deletes if d in exact or (d not in done and d in keys)]
+        return [d for d in deletes if d not in done and d not in kept_twins(deletes, keep)]
+    exact, kept = set(exact_deletes(deletes, rows)), {" ".join(str(k).split()).lower() for k in keep}
+    full = [" ".join(str(x[4] if len(x) > 4 and x[4] else x[0]).split()) for x in rows]
+    out = []
+    for d in deletes:
+        out += [d] if d in exact else [] if d in done else [f for f in full if base_name(f) == base_name(d) and f.lower() not in kept]
+    return list(dict.fromkeys(out))
 
 
 # ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----

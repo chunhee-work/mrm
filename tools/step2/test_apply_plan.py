@@ -283,6 +283,16 @@ class ChangedNames(Case):
         n, _, out = self.then(P, {**now, "rows.mjs": json.dumps(typed)}); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (0, 0), out)
         self.assertIn('TST1234 kept the quantity a person typed: ["Headlamp Assembly LH 5"]', out); self.assertIn('TST1234 kept the comment a person typed: ["Bumper Front Lower, cracked"]', out)
 
+    def test_a_row_that_stood_for_both_sides_is_one_again_when_the_other_side_has_its_own(self):   # review 2026-12-22 (M11)
+        A = {**NEW, "manual": [], "qty": {}, "cmt": {}}; B = {**A, "CP": [BUM, LAMP]}
+        self.first(A, answers={**ticked([LAMP], NEW["N"]), "rows.mjs": json.dumps(CLEAN[:1])}); f = f"{self.t}/batch/ticked_TST1234.json"
+        rec = {**self.rec(), "pairs": {"qty": {"Headlamp Assembly LH#1": "2"}, "cmt": {"Headlamp Assembly LH#1": "Front LH & Front RH"}}}; json.dump(rec, open(f, "w"))   # finish.py wrote it
+        pair = row("Headlamp Assembly LH", qty="2", cmt="Front LH & Front RH")
+        n, _, out = self.then(A, {**ticked([LAMP], NEW["N"], [LAMP], NEW["N"]), "rows.mjs": json.dumps([pair])}); self.assertNotIn("setqty.mjs", n, "the same plan: " + out); self.assertEqual(self.rec(), rec)
+        n, calls, out = self.then(B, {**ticked(B["CP"], NEW["N"], [LAMP], NEW["N"]), "rows.mjs": [json.dumps([row("Bumper Front"), pair]), json.dumps([row("Bumper Front"), CLEAN[0]])]})
+        by = {c[0]: c for c in calls}; self.assertEqual(json.loads(by["setqty.mjs"][4]), {"Headlamp Assembly LH#1": "1"}, out); self.assertEqual(self.js("s2/cmt_TST1234.json"), {"Headlamp Assembly LH#1": ""})
+        self.assertNotIn("TAKEN OFF", out); self.assertNotIn("delrow.mjs", n); self.assertEqual(self.rec()["pairs"], {})
+
     def test_a_tick_that_is_set_again_also_takes_the_old_ones_off_again(self):
         self.first(); two = ticked([LAMP], ["Headlamp Assembly LH"]); sc = json.loads(two["selcheck.mjs"])
         self.second([ALL[1:], CLEAN[:1] + ALL[3:], CLEAN], **{"selcheck.mjs": [json.dumps({**sc, "miss": ["CP " + LAMP]}), json.dumps(sc)]})

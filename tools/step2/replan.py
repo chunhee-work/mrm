@@ -9,12 +9,16 @@ apply_plan.py takes it off, so the estimate ends as if the new plan had been the
            the new plan's parts need (playbook 07: such an untick does not stick)
   others   what was ticked before a run of the worker and is neither of the two
   manual, qty, cmt   the plan's manual rows, quantities and comments
+  pairs    {"qty": {"Name#n": ...}, "cmt": {...}}: what finish.py set because ONE row stood for both sides (note_pairs), and pairs_for =
+           the parts of the plan it was set for. A plan with other parts (also with only one more: the other side's own row) takes it
+           back, and finish.py sets it again where it still fits
   since    when the record was begun
 plan / added / others = {"CP": [catalogue values], "N": [labels], "R": [labels], "CM": [labels]}.
 While a run is under way it holds the earlier plan and the new one (a run cut off half way must still know both); the new one alone once
 the earlier plan's things are off. What stands on the estimate is read from the page, never taken from the record.
 Not known: what Thatcham added in a run that was cut off between its Save and the read-back, and in gonext.mjs's own round (both count as
 others on a later run). APPLYALL=1 (off by default): applyall.mjs does not say what was ticked before it."""
+import hashlib
 import json
 import os
 import re
@@ -115,20 +119,38 @@ def changed(was, P):
                 or any(k not in (P.get(f) or {}) for f in ("qty", "cmt") for k in was.get(f) or {}))
 
 
+def _parts(P):
+    return hashlib.sha1(json.dumps([sorted(_list(P, "CP")), sorted(_row(m) for m in _manual(P))]).encode()).hexdigest()[:16]
+
+
+def pairs_old(was, P):
+    """finish.py set something for both sides on one row, and this plan has other parts now."""
+    return any((was.get("pairs") or {}).values()) and was.get("pairs_for") != _parts(P)
+
+
 def both(was, P, before=None, now=None):
     """The record while a run is under way: the earlier plan and this one. before / now = ticked when tickall.mjs opened Select Parts / after
     its Save (None: not known yet)."""
     plan, others = plus(was.get("plan"), P), plus(was.get("others"), minus(minus(before, was.get("plan")), was.get("added")))
     return {"plan": plan, "added": plus(was.get("added"), minus(minus(now, plan), others)), "others": others, "manual": rows_gone(was, P) + _manual(P),
             "qty": {**(was.get("qty") or {}), **(P.get("qty") or {})}, "cmt": {**(was.get("cmt") or {}), **(P.get("cmt") or {})},
-            "since": was.get("since") or time.time()}
+            "pairs": was.get("pairs") or {}, "pairs_for": was.get("pairs_for"), "since": was.get("since") or time.time()}
 
 
 def after(was, P, before, now):
     """The record once only this plan is left."""
     others = both(was, P, before)["others"]
     return {"plan": common(P, now), "added": minus(minus(now, P), others), "others": others, "manual": _manual(P),
-            "qty": dict(P.get("qty") or {}), "cmt": dict(P.get("cmt") or {}), "since": was.get("since") or time.time()}
+            "qty": dict(P.get("qty") or {}), "cmt": dict(P.get("cmt") or {}), "pairs": {} if pairs_old(was, P) else was.get("pairs") or {},
+            "pairs_for": _parts(P), "since": was.get("since") or time.time()}
+
+
+def note_pairs(path, qty, cmt):
+    """finish.py, before it writes them: the quantities and comments of its pair rules, {"Name#n": value} each."""
+    rec = load(path)
+    if rec and (qty or cmt):   # no record = the owner's own run, nothing is taken off there
+        old = rec.get("pairs") or {}
+        save(path, {**rec, "pairs": {"qty": {**(old.get("qty") or {}), **qty}, "cmt": {**(old.get("cmt") or {}), **cmt}}})
 
 
 def before(out):
@@ -275,22 +297,28 @@ FIELDS = {"qty": "1", "cmt": ""}   # what a row has when nobody set anything
 
 
 def undo(rows, was, P):
-    """The quantities and comments only the earlier plan gave a catalogue row that stays, while the row still shows them:
-    {"qty": {"Name#n": "1"}, "cmt": {"Name#n": ""}} for setqty.mjs / setcmt.mjs."""
-    pg, own, out = page(rows), {_row(m)[0] for m in _manual(P)}, {f: {} for f in FIELDS}
+    """The quantities and comments only the earlier plan gave a catalogue row that stays, and those finish.py set on any row for a plan with
+    other parts (pairs_old), while the row still shows them: {"qty": {"Name#n": "1"}, "cmt": {"Name#n": ""}} for setqty.mjs / setcmt.mjs."""
+    pg, own, out, old = page(rows), {_row(m)[0] for m in _manual(P)}, {f: {} for f in FIELDS}, pairs_old(was, P)
     names = {r.first for r in pg}
     for r in pg:
-        if r.kind == "manual" or (r.kind is None and r.name in own):   # a manual row carries its own (rows_gone); it has no [bracket]
-            continue
-        for f, none in FIELDS.items():
+        man = r.kind == "manual" or (r.kind is None and r.name in own)   # a manual row carries its own (rows_gone); it has no [bracket]
+        for i, (f, none) in enumerate(FIELDS.items(), 1):
             def given(d):
                 keys = [k for k in d.get(f) or {} if _hits(k, r, names, f == "qty")]
                 keys.sort(key=lambda k: "#" not in str(k))   # Name#n wins over Name
                 return _norm(d[f][keys[0]]) if keys else None
-            old = given(was)
-            if old not in (None, none) and getattr(r, f) == old and given(P) is None:
+            here = getattr(r, f)
+            if here == none or given(P) is not None or (man and any(_row(m)[0] == r.name and _row(m)[i] == here for m in _manual(P))):
+                continue
+            if (not man and here == given(was)) or (old and here in _pairs(was, f, r.first)):
                 out[f][f"{r.first}#{r.nth}"] = none
     return out
+
+
+def _pairs(was, f, name):
+    """By the name alone, as finish.py writes them: a row that is new on the page can change the numbers."""
+    return {_norm(v) for k, v in ((was.get("pairs") or {}).get(f) or {}).items() if re.sub(r"#\d+$", "", k) == name}
 
 
 def keep_typed(rows, want, f, was, P, seen):
@@ -304,7 +332,7 @@ def keep_typed(rows, want, f, was, P, seen):
 
     def mine(r, v):
         ours = {_row(m)[1 if f == "qty" else 2] for m in _manual(was) + _manual(P) if _row(m)[0] == r.name}
-        ours |= {_norm(x) for d in (was, P) for k, x in (d.get(f) or {}).items() if _hits(k, r, names, f == "qty")}
+        ours |= {_norm(x) for d in (was, P) for k, x in (d.get(f) or {}).items() if _hits(k, r, names, f == "qty")} | _pairs(was, f, r.first)
         return r.first not in last or getattr(r, f) in {FIELDS[f], _norm(v)} | ours | last[r.first]
 
     for k, v in want.items():

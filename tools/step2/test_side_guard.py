@@ -52,6 +52,41 @@ class RearPairs(unittest.TestCase):
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "0")], {}), {})
 
 
+class Sensors(unittest.TestCase):
+    """side_guard.sensor_pairs, on the plan before anything is ticked (playbook 07 Sensors)"""
+    CAT = {"cat": [["1@1", "11 [BRS] Bumper Rear Sensor (111)", ""]]}; N = "Bumper Rear Sensor"
+
+    def go(self, **k):
+        P = {"CP": ["1@1"], "manual": [], "qty": {}, "cmt": {}, **k}; done = side_guard.sensor_pairs(P, self.CAT); return done, P["qty"], P["cmt"]
+
+    def test_one_row_without_a_side_is_a_pair(self):
+        for k in ({}, {"qty": None, "cmt": None, "manual": None}, {"qty": {self.N: "1"}}, {"qty": {self.N: None}}, {"qty": {self.N: 2}}):
+            with self.subTest(k=k): self.assertEqual(self.go(**k), ([self.N], {self.N: 2}, {self.N: "Rear LH & Rear RH"}))
+        self.assertEqual(self.go(CP=[], manual=[["50", self.N, "100", "1", ""]])[1], {self.N: 2})
+
+    def test_a_planned_number_of_damaged_sensors_stays(self):   # review 2026-12-22 (M9), playbook 10 Jazz: 3 or 4 of the rear sensors
+        for k in ({"qty": {self.N: 4}}, {"qty": {self.N + "#1": "3"}}, {"CP": [], "manual": [["50", self.N, "100", "4", "Rear LH & Rear RH (Inner & Outer)"]]}):
+            with self.subTest(k=k): self.assertEqual(self.go(**k), ([], k.get("qty", {}), {}))
+
+
+class Deletes(unittest.TestCase):
+    """plan_deletes: the plan's "delete" as rows for delrow.mjs; keep = the parts the plan wants (cp_labels)"""
+    D = ["Door Regulator Motor"]; TWIN, OTHER = "Door Regulator Motor [LHF & RHR same]", "Door Regulator Motor [RHF & LHR same]"
+
+    def go(self, names, done=(), keep=()): return side_guard.plan_deletes(self.D, [row(n) for n in names], done, keep)
+
+    def test_its_own_row_or_else_the_rows_with_a_bracket(self):
+        self.assertEqual(self.go([*self.D, self.TWIN]), self.D); self.assertEqual(self.go([self.TWIN, self.OTHER]), [self.TWIN, self.OTHER])
+        self.assertEqual(self.go(["Door Regulator Motor Cover"]), []); self.assertEqual(self.go([self.TWIN], done=self.D), [], "its own row went in an earlier run")
+
+    def test_never_a_part_the_plan_wants(self):
+        self.assertEqual(self.go([self.TWIN], keep=[self.TWIN]), []); self.assertEqual(self.go([self.TWIN, self.OTHER], keep=["door regulator motor  [LHF & RHR same]"]), [self.OTHER])
+        self.assertEqual(self.go([*self.D, self.TWIN], keep=[self.TWIN]), self.D, "its own row still goes")
+
+    def test_without_the_rows_only_a_name_that_cannot_hit_such_a_part(self):
+        self.assertEqual(self.go([]), self.D); self.assertEqual(self.go([], keep=[self.TWIN]), []); self.assertEqual(self.go([], keep=["Door Regulator Motor"]), self.D)
+
+
 def sync(plan_names, rows, sel=None, sel_raw=None):
     """run sync_check FULL (JEV=0) in a fake HOME; returns stdout"""
     with tempfile.TemporaryDirectory() as h:

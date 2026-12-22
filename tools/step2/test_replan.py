@@ -101,6 +101,20 @@ class Record(unittest.TestCase):
             for bad in ("", '{"a": 1}'):
                 open(f, "w").write(bad); self.assertEqual(replan.last_read(f, first), [], bad)
 
+    def test_what_finish_set_for_both_sides_is_kept_until_the_plan_changes(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "ticked_TST1234.json"); one = {"qty": {"Tailgate Hinge LH#1": "2"}, "cmt": {}}
+            replan.note_pairs(None, {"x": "2"}, {}); replan.note_pairs(f, {"x": "2"}, {}); self.assertEqual(os.listdir(t), [], "no record: nothing is taken off there")
+            A = plan([BUMPER], qty={"Bumper Front": "2"}); replan.save(f, replan.after({}, A, ticks(), ticks([BUMPER])))
+            replan.note_pairs(f, one["qty"], {}); replan.note_pairs(f, {}, {"Tailgate Hinge LH#1": "Rear LH & Rear RH"}); replan.note_pairs(f, {}, {})
+            two = {**one, "cmt": {"Tailgate Hinge LH#1": "Rear LH & Rear RH"}}; was = replan.load(f); self.assertEqual(was["pairs"], two)
+            self.assertFalse(replan.pairs_old(was, A)); self.assertEqual(replan.after(was, A, ticks([BUMPER]), ticks([BUMPER]))["pairs"], two, "the same plan once more")
+            for B in (plan([LAMP]), plan([BUMPER, LAMP], qty=A["qty"]), {**A, "manual": [STRIKER]}):   # also when only a part came: the other side's own row
+                with self.subTest(B=B):
+                    half = replan.both(was, B); self.assertEqual(half["pairs"], two, "cut off half way: the next run still knows it")
+                    self.assertTrue(replan.pairs_old(was, B)); self.assertTrue(replan.pairs_old(half, B)); self.assertEqual(replan.after(half, B, ticks(), ticks(B["CP"]))["pairs"], {})
+            self.assertFalse(replan.pairs_old({**was, "pairs": {"qty": {}, "cmt": {}}}, plan([LAMP]))); self.assertFalse(replan.pairs_old({}, A))
+
     def test_the_line_tickall_prints(self):
         self.assertEqual(replan.before('ticked 1|0|0|0\nbefore {"CP":["10@1111"],"N":[],"R":[],"CM":[]}\noff 1|0|0|0\nat x'), ticks([BUMPER]))
         self.assertEqual(replan.before("STOP: x"), {}); self.assertEqual(replan.before('before {"CP":['), {}); self.assertEqual(replan.before(None), {})
@@ -222,6 +236,12 @@ class KeepTyped(unittest.TestCase):
         self.assertEqual(self.go(rows, {"Bumper Front": "2"}, seen), ({"Bumper Front#2": "2"}, ["Bumper Front 5"]))
         self.assertEqual(self.go(rows, {"Bumper Front": "2", "Bumper Front#2": "6"}, seen), ({"Bumper Front#2": "6"}, ["Bumper Front 5"]), "the key for that row wins")
 
+    def test_what_finish_set_for_both_sides_is_no_persons_value(self):   # a pair before, now each side has its own row and the plan says 1
+        was = {**replan.both({}, self.A), "pairs": {"qty": {"Bumper Front#1": "7"}, "cmt": {"Bumper Front#1": "Front LH & Front RH"}}}; seen = [cat("Bumper Front", "3", "x")]
+        self.assertEqual(replan.keep_typed([cat("Bumper Front", "7")], {"Bumper Front": "1"}, "qty", was, self.A, seen), ({"Bumper Front": "1"}, []))
+        self.assertEqual(replan.keep_typed([cat("Bumper Front", "1", "Front LH & Front RH")], {"Bumper Front": "Front LH"}, "cmt", was, self.A, seen), ({"Bumper Front": "Front LH"}, []))
+        self.assertEqual(replan.keep_typed([cat("Bumper Front", "8")], {"Bumper Front": "1"}, "qty", was, self.A, seen)[1], ["Bumper Front 8"])
+
     def test_a_manual_row_has_the_quantity_of_its_plan_row(self):
         A = plan(manual=[CLIPS]); self.assertEqual(self.go([man("Bumper Clips", "15")], {"Bumper Clips": "20"}, [man("Bumper Clips", "20")], A=A, B=plan(manual=[CLIPS])), ({"Bumper Clips": "20"}, []))
 
@@ -241,6 +261,18 @@ class Undo(unittest.TestCase):
     def test_what_a_person_typed_stays(self):
         rows = [cat("Bumper Front", "5"), cat("Headlamp Assembly LH", cmt="Lower, cracked")]
         self.assertEqual(self.go(rows, plan([BUMPER, LAMP])), {"qty": {}, "cmt": {}})
+
+    def test_what_one_row_got_for_both_sides_goes_when_the_other_side_has_its_own(self):   # finish.py's pair rules, on a manual row too
+        N, both, none = "Tailgate Hinge LH", "Rear LH & Rear RH", {"qty": {}, "cmt": {}}; A = plan([LAMP])
+        was = {**replan.after({}, A, ticks(), ticks([LAMP])), "pairs": {"qty": {N + "#1": "2"}, "cmt": {N + "#1": both}}}
+        go = lambda *rows, B=plan([LAMP, GRILLE]): replan.undo(rows, was, B); gone = {"qty": {N + "#1": "1"}, "cmt": {N + "#1": ""}}
+        for r in (cat, man):
+            with self.subTest(r=r.__name__):
+                self.assertEqual(go(r(N, "2", both)), gone); self.assertEqual(go(r(N, "2", both), B=A), none, "the same parts: it still stands for both")
+                self.assertEqual(go(r(N, "3", "left one")), none, "a person's own")
+        self.assertEqual(go(cat(N), cat(N, "2", both)), {"qty": {N + "#2": "1"}, "cmt": {N + "#2": ""}}, "a new row of that name stands before it")
+        self.assertEqual(go(man(N, "2", both), B=plan([LAMP], manual=[["70", N, "8.80", "2", "Rear LH"]])), {"qty": {}, "cmt": gone["cmt"]}, "the new plan's row has 2 itself")
+        self.assertEqual(go(cat(N, "2", both), B=plan([LAMP, GRILLE], qty={N: "2"}, cmt={"Tailgate Hinge": "x"})), {"qty": {}, "cmt": gone["cmt"]})
 
     def test_a_manual_row_is_no_catalogue_row(self):
         rows = [man("Bumper Front", "2"), cat("Bumper Front", "2")]
