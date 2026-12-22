@@ -418,6 +418,24 @@ def missing_after_apply(plan, rows, *, plate, out=print):
     return gone
 
 
+def not_landed(plan, rows, had=()):
+    """Review 2026-12-22: the plan's manual rows whose price on the page is not the price the code set ("<name> <price>"); nobody compared
+    them. `had`: names on the estimate before this run: what stands there stays (a price a person typed wins). A row that is not on the
+    page at all is missing_after_apply's / the landing check's."""
+    page = [(r["full"].lower(), money(r["price"]) or "0.00") for r in page_rows(rows) if r["kind"] == "manual"]
+    off = []
+    for m in plan.get("manual") or []:
+        name, want = (norm(m[1]), money(m[2]) or "0.00") if isinstance(m, list) and len(m) > 2 else ("", "")
+        mine = [x for x in page if x[0] == name.lower()]
+        if not mine or name.lower() in had:
+            continue
+        if (mine[0][0], want) in mine:
+            page.remove((mine[0][0], want))   # two copies of one name: each needs its own row
+        else:
+            off.append(f"{name} {want}")
+    return off
+
+
 def settle(batch, plate, rows, *, pressed_at=None, out=print):
     """finish.py on the next 完成: settle every stopped key from the page prices (any page order). Returns the keys still stopped."""
     data = load(batch, plate)

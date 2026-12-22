@@ -12,10 +12,13 @@ def close_tabs_if_alone(*a, **k): pass
 def safe(*a, env=None, **k):
     n = os.path.basename(str(a[0])); open(os.environ["CALLS"], "a").write(json.dumps([n] + [str(x) for x in a[1:]]) + "\\n")
     if n == "setcmt.mjs": return "VERIFY x -> y\\nVERIFYK " + open(str(a[-1])).read()   # every comment is on the page after the Save
+    k = sum(1 for l in open(os.environ["CALLS"]) if json.loads(l)[0] == n)
     if n == "applyall.mjs": n += ":" + (env or {}).get("STAGE", "?")
-    return json.load(open(os.environ["ANSWERS"])).get(n, "")
+    v = json.load(open(os.environ["ANSWERS"])).get(n, "")
+    return v[min(k, len(v)) - 1] if isinstance(v, list) else v   # a list = one answer per call
 run = safe
 '''
+LOOKUP = 'DATA, OTHER_TIER = "", "other"\ndef load(): return []\ndef ref_info(*a): return None\n'   # no reference prices: only the fixed ones
 FIN = 'import os\nopen(os.environ["CALLS"] + ".fresh", "w").write(os.environ.get("FRESH", "?"))\n'
 SEL = {"CP": ["Bumper Front (1)"], "CL": ["N Bumper Front"], "CLR": [], "CM": [], "btns": ["Save"]}
 ROW = [["Bumper Front", "1", "100", "Dented", "Bumper Front", "catalogue", ""]]
@@ -24,13 +27,14 @@ CHAIN = ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "estfill.mjs", "setqty.mjs
 MODULES = ("apply_plan.py", "side_guard.py", "manual_prices.py", "hinge_cmt.py", "labour_table.py", "labour_table.json", "tick_check.py", "cmt_verify.py")
 
 class ApplyPlan(unittest.TestCase):
-    def go(self, result, plan=None, head="", sel=None, env=None):
+    def go(self, result, plan=None, head="", sel=None, env=None, answers=None):
         """run apply_plan.py for one plate; applyall.mjs answers RESULT {ok, sel: SEL, **sel} for its first stage and `head` + RESULT
-        <result> for its second. -> (script names called, all calls, printed text)"""
+        <result> for its second; `answers` replaces what a script prints. -> (script names called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         for d in ("tools/step2", "tools/batch", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
         for f in MODULES: shutil.copy(f"{HERE}/{f}", f"{t}/tools/step2/{f}")
         open(f"{t}/tools/batch/mrm.py", "w").write(MRM); open(f"{t}/tools/step2/finish.py", "w").write(FIN)
+        open(f"{t}/tools/price_lookup.py", "w").write(LOOKUP)
         open(f"{t}/batch/ids.txt", "w").write("TST1234 7000001 800001\n")
         P = {"CP": [], "N": [], "R": [], "CM": [], "manual": [], "qty": {"Bumper Clips": "15"}, "cmt": {"Headlamp": "LH"}, **(plan or {})}
         json.dump(P, open(f"{t}/mrm-bot/s2/final_plan_TST1234.json", "w"))
@@ -39,11 +43,15 @@ class ApplyPlan(unittest.TestCase):
         one = None if result is None else {"ok": True, "sel": SEL, "cpStill": [], "notOnPage": [], **(sel or {})}
         json.dump({"applyall.mjs:sel": res(one), "applyall.mjs:det": head + "\n" + res(det), "tickall.mjs": "at x\nticked 1|1|0|0",
                    "selcheck.mjs": json.dumps({"sel": SEL, "miss": [], "gone": [], "n": 5}), "gonext.mjs": "at x", "rows.mjs": json.dumps(ROW), "estfill.mjs": "PDC filled",
-                   "addparts.mjs": "added 1", "setqty.mjs": "set Bumper Clips=15", "fillempty.mjs": "empty left 0"}, open(f"{t}/answers.json", "w"))
+                   "addparts.mjs": "added 1", "setqty.mjs": "set Bumper Clips=15", "fillempty.mjs": "empty left 0", **(answers or {})}, open(f"{t}/answers.json", "w"))
         e = {**os.environ, "HOME": t, "BATCH_DIR": f"{t}/batch", "CALLS": f"{t}/calls", "ANSWERS": f"{t}/answers.json", "APPLYALL": "1", "FINISH": "1",
              "MANUAL_PRICES": "off", "LABOUR_TABLE": "off", **(env or {})}
-        e.pop("MRM_WORKER", None)
-        r = subprocess.run([sys.executable, f"{t}/tools/step2/apply_plan.py", "TST1234"], capture_output=True, text=True, cwd=t, env=e)
+        e.pop("MRM_WORKER", None); self.env = e
+        return self.again()
+    def again(self):
+        """apply_plan.py on the case of the last go() (its files stay)"""
+        t = self.t; open(f"{t}/calls", "w").close()
+        r = subprocess.run([sys.executable, f"{t}/tools/step2/apply_plan.py", "TST1234"], capture_output=True, text=True, cwd=t, env=self.env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         calls = [json.loads(l) for l in open(f"{t}/calls")]
         return [c[0] for c in calls], calls, r.stdout
@@ -77,6 +85,52 @@ class ApplyPlan(unittest.TestCase):
     def test_comment_of_a_manual_copy_keeps_its_own_key(self):
         n, _, out = self.go({"why": ["comment not saved: Bumper Clips"]}, {"cmt": {"Bumper Clips": "Upper"}, "manual": [["40", "Bumper Clips", "2.50", "4", "Lower"]]})
         self.assertEqual(n, TWO + ["setcmt.mjs", "rows.mjs"], out); self.assertEqual(self.js("s2/cmt_TST1234.json"), {"Bumper Clips#1": "Upper", "Bumper Clips#2": "Lower"})
+    # review 2026-12-22: "#1" was always taken for the catalogue row; a manual copy in a lower group stands before it (playbook 07) and the two comments came out swapped
+    COPY = {"cmt": {"Door Striker": "Front RH", "Headlamp": "LH"}, "manual": [["50", "Door Striker", "8.80", "1", "Rear RH"]]}
+    MAN_FIRST = [["Door Striker", "1", "8.80", "Bent", "Door Striker", "manual", ""], ["Door Striker [FRT & RR Same]", "1", "8.80", "Bent", "Door Striker [FRT & RR Same]", "catalogue", ""]]
+    SWAPPED = {"Door Striker#1": "Rear RH", "Door Striker#2": "Front RH"}
+    def test_a_manual_copy_above_its_catalogue_row_keeps_its_own_comment(self):
+        n, _, out = self.go({"ok": True}, self.COPY, env={"APPLYALL": ""}, answers={"rows.mjs": json.dumps(self.MAN_FIRST)})
+        self.assertEqual(self.js("s2/cmt_TST1234.json"), {**self.SWAPPED, "Headlamp": "LH"}, out)
+        self.assertEqual(n.count("rows.mjs"), 2, "one read for the order, one at the end")
+    def test_a_short_repair_writes_only_the_comment_that_did_not_stick(self):
+        n, _, out = self.go({"why": ["comment not saved: Door Striker"], "rows": self.MAN_FIRST}, self.COPY)
+        self.assertEqual(n, TWO + ["setcmt.mjs", "rows.mjs"], out); self.assertEqual(self.js("s2/cmt_TST1234.json"), self.SWAPPED)
+        n, _, out = self.go({"why": ["comment not saved: Headlamp"], "rows": self.MAN_FIRST}, self.COPY); self.assertEqual(self.js("s2/cmt_TST1234.json"), {"Headlamp": "LH"}, out)
+    def test_a_short_repair_writes_only_the_quantity_that_did_not_stick(self):
+        _, calls, out = self.go({"why": ["qty not saved: Bumper Clips"]}, {"qty": {"Bumper Clips": "15", "Grille Clips": "4"}})
+        self.assertEqual(json.loads(calls[2][4]), {"Bumper Clips": "15"}, out)
+    def test_a_row_a_person_added_gets_no_planned_comment(self):
+        rows = self.MAN_FIRST + [["Door Striker", "1", "9.00", "Bent", "Door Striker", "manual", "Lower"]]
+        _, _, out = self.go({"ok": True}, self.COPY, env={"APPLYALL": ""}, answers={"rows.mjs": json.dumps(rows)}); self.assertEqual(self.js("s2/cmt_TST1234.json"), {**self.SWAPPED, "Headlamp": "LH"}, out)
+    # review 2026-12-22: what did not land is a line of its own with the plate (mac_run makes it a note on the ready event)
+    def test_a_misc_price_that_did_not_stick_is_said(self):
+        for r in ({"ok": True}, {"why": ["qty not saved: Bumper Clips"]}):
+            with self.subTest(r=r): _, _, out = self.go({**r, "miscOff": ["Other items 35.00"]}); self.assertIn('TST1234 MISC PRICE NOT SET: ["Other items 35.00"]', out)
+        _, _, out = self.go({"why": ["no rows after save"], "miscOff": ["Other items 35.00"]}); self.assertNotIn("MISC PRICE NOT SET", out)   # the old chain sets it again and says it itself
+    def test_old_chain_sets_a_misc_price_once_more_then_says_it(self):
+        off = 'TST1234 set PDC=1 MISC=1\nTST1234 VERIFY PDC filled=1 empty=0\nTST1234 MISC PRICE NOT SET: ["Other items 35.00"]'; ok = "TST1234 VERIFY PDC filled=1 empty=0"
+        n, _, out = self.go({"ok": True}, env={"APPLYALL": ""}, answers={"estfill.mjs": [off, ok]}); self.assertEqual(n.count("estfill.mjs"), 2); self.assertNotIn("MISC PRICE NOT SET", out)
+        n, _, out = self.go({"ok": True}, env={"APPLYALL": ""}, answers={"estfill.mjs": off}); self.assertEqual(n.count("estfill.mjs"), 2); self.assertEqual(out.count('TST1234 MISC PRICE NOT SET: ["Other items 35.00"]'), 1, out)
+    def test_plan_keys_with_no_row_are_said_in_full(self):
+        gone = [f"qty Part Number {i} With A Long Name Front LH" for i in range(9)]
+        _, _, out = self.go({"ok": True, "noRow": gone}, head="no row for: " + json.dumps(gone))   # one line each: a note is cut at 400 characters
+        self.assertEqual([l for l in out.splitlines() if "no row for:" in l], [f"TST1234 no row for: {k}" for k in gone], out)
+    def test_a_manual_price_that_did_not_land_is_said(self):
+        man = lambda price: json.dumps([["Bumper Clips", "15", price, "Necessary", "Bumper Clips", "manual", ""]])
+        plan = {"manual": [["40", "Bumper Clips", "0", "15", ""]], "cmt": {}, "qty": {}}   # the code's fixed price: 10.00
+        for ap in ("1", ""):   # applyall, then the old chain: the first rows.mjs is read before the row is added
+            go = lambda before, after: self.go({"ok": True, "rows": json.loads(after)}, plan, env={"MANUAL_PRICES": "on", "APPLYALL": ap}, answers={"rows.mjs": [before, after]})[2]
+            with self.subTest(applyall=ap):
+                self.assertIn('TST1234 MANUAL PRICE NOT SET: ["Bumper Clips 10.00"]', go(json.dumps(ROW), man("77.00")))
+                self.assertNotIn("MANUAL PRICE NOT SET", go(json.dumps(ROW), man("10.00")))
+                self.assertNotIn("MANUAL PRICE NOT SET", go(man("77.00"), man("77.00")), "it stood there before this run: a person's price wins")
+    # review 2026-12-22 (finding B1): a delete done by its exact row is kept for every later run of the same plan
+    def test_exact_deletes_are_kept_for_the_next_run(self):
+        self.go({"ok": True, "deleted": ["Door Regulator Motor"]}, {"delete": ["Door Regulator Motor", "Roof Rack"]})
+        d = self.js("state/deleted_TST1234.json"); self.assertEqual(d["names"], ["Door Regulator Motor"]); self.assertEqual(self.js("s2/applyall_TST1234.json")["deleted"], [])
+        self.assertEqual(d["plan"], __import__("hashlib").sha1(open(f"{self.t}/mrm-bot/s2/final_plan_TST1234.json", "rb").read()).hexdigest()[:16])
+        self.again(); self.assertEqual(self.js("s2/applyall_TST1234.json")["deleted"], ["Door Regulator Motor"])
     def test_anything_else_is_the_whole_old_chain(self):
         for why in (["no rows after save"], ["qty not saved: Bumper Clips", "manual row not saved: Bumper Clips"], ["error: page closed"], []):
             with self.subTest(why=why): n, _, out = self.go({"why": why}); self.assertEqual(n, TWO + CHAIN, out)
@@ -92,7 +146,7 @@ class ApplyPlan(unittest.TestCase):
         log = lambda f: open(f"{self.t}/mrm-bot/s2/{f}_TST1234.log").read()
         self.assertIn("no rows after save", log("applyall_det")); self.assertIn("RESULT", log("applyall_sel")); self.assertEqual(log("apply"), "at x\nticked 1|1|0|0")
     def test_applyall_notes_are_shown(self):
-        L = ['repair pass: {"qty":["Bumper Clips"]}', "no row for: Bumper Clips", "comment from the row bracket Headlamp -> LH", "manual copy price Bumper Clips 2.50", "paint did not stick: man=x -> once more",
+        L = ['repair pass: {"qty":["Bumper Clips"]}', "comment from the row bracket Headlamp -> LH", "manual copy price Bumper Clips 2.50", "paint did not stick: man=x -> once more",
              "details: prices still filling after 5 s"]
         _, _, out = self.go({"ok": True}, head="\n".join(L + ["TST1234 details saved 9.1s"]))
         for l in L: self.assertIn(l, out)

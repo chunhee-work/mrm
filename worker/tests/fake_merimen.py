@@ -142,6 +142,8 @@ def make_handler(st):
                     r.update(qty=x["qty"], cond=x["cond"], cmt=x["cmt"], price=x["price"] or r["price"])
                     if str(x["qty"]) not in ("0", "0.0"):
                         keep.append(r)
+                    elif r["cp"]:   # a deleted catalogue row loses its tick: without this sync_rows() built it again and hid a wrong delete
+                        st.sel["CP"].discard(r["cp"])
                 st.rows = keep
                 for (m, _), v in zip(list(st.misc.items()), data["misc"]):
                     st.misc[m] = v

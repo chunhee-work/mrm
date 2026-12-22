@@ -1358,6 +1358,16 @@ def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
         assert "GUESSED" in line or "CATALOGUE" in line or "Door Front Hinge" in line or mac_run._APPLY_NOTE.search(line)  # Phase A / finish.py lines are not apply notes
 
 
+def test_prices_that_did_not_land_are_notes_of_the_apply_stage(tmp_path):
+    """review 2026-12-22: a misc price or a hand-added row's price that is not on the page after the save reaches the ready event as a
+    note, and is carried over to a finish-only run (that run does not type them again)."""
+    for i, line in enumerate(('BNN6055 MISC PRICE NOT SET: ["Rust Proof 80.00"]', 'BNN6055 MANUAL PRICE NOT SET: ["Bumper Clips 10.00 (page 0.00)"]')):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
+        assert run.stops == [] and any("PRICE NOT SET" in n for n in run.notes), line
+        assert mac_run._APPLY_NOTE.search(line)
+
+
 def test_draft_and_naming_build_failures_are_notes(tmp_path):
     """review r16: the round-14/15 lines reach the ready event as notes."""
     for i, out in enumerate(("   NOTE BNN6055: draft plan failed (exit 1): x\n", "   NOTE BNN6055: naming page build failed (exit 1): x\n")):

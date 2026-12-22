@@ -64,7 +64,7 @@ def one_part(name):
 
 def one(p):
     c, e = I[p]; out = []
-    P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
+    P = json.load(open(f"{H}/s2/final_plan_{p}.json")); pid = side_guard.plan_id(f"{H}/s2/final_plan_{p}.json")
     # rows to delete: the plan's "delete" + Thatcham's own adds with no photo (Door Front/Rear LH/RH, Windscreen Front; playbook 07).
     # 2026-12-06 (WYP5152 / b14): on every run, not only under MRM_WORKER, and Windscreen Front too (N Front Pillar Outer pulls it in)
     F = fresh(p)
@@ -80,14 +80,17 @@ def one(p):
     if any(len(x) < 7 for x in R):
         R = rows(c, e) or R
     R0 = R
-    full = [str(x[4]) if len(x) > 4 and x[4] else str(x[0]) for x in R0]   # field 0 is cut at 45 characters
-    have = {x[0] for x in R0} | {_key(x) for x in R0} | set(full) | {_key([n]) for n in full}
     # every finish.py run, the finish-only run after a hand fix too (a person's own Select Parts Save brings Thatcham's rows back);
     # a part the plan ticked (s2/apply_<P>.json) is never one of them
     tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), side_guard.cp_labels(H, p))
-    gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
+    # review 2026-12-22: a planned delete whose exact row is gone already (applyall.mjs, or an earlier run of this script) is done: without
+    # this it took the row with the same name and a [bracket] next, a part the plan wants
+    D = P.get("delete") or []
+    gone = sorted(set(side_guard.plan_deletes(D, R0, side_guard.done_deletes(H, p, pid))) | set(tx))
     if gone:
+        side_guard.note_exact_deletes(H, p, pid, side_guard.exact_deletes(D, R0))
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p); TICKS.discard(p)
+        side_guard.note_exact_deletes(H, p, pid, side_guard.deleted_exactly(D, o))   # also when R0 could not be read
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> read the rows, say what is still there.

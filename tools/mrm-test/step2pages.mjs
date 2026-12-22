@@ -27,7 +27,8 @@ export function newCase(o = {}) {
     staleNew: 0,         // the first n details pages after a save with new manual rows do not show them yet
     twiceNew: 0,         // the first n details saves with new manual rows store them twice
     dropNew: 0,          // the first n details saves with new manual rows lose those rows
-    dropCmt: 0, dropQty: 0, dropPaint: 0,   // the first n details saves lose this
+    dropCmt: 0, dropQty: 0, dropPaint: 0, dropMisc: 0,   // the first n details saves lose this
+    okSave: false,       // true: Save shows an OK box first, the form goes when it is pressed, and the box stays up until the new page is there
     ...o,
   };
 }
@@ -76,17 +77,19 @@ function DSave(){gap();if(NOMAN&&POPT)document.querySelectorAll('#rows tr[data-n
     o.rows.push({k:tr.getAttribute('data-k'),isNew:tr.hasAttribute('data-new'),g:tr.getAttribute('data-g'),del:!!DEL[i],name:nm?nm.value:null,qty:one('[name=PBT'+i+']').value,price:p.value,
       cond:(one('[name=PDC'+i+']')||{}).value||'',cmt:cm&&cm.getAttribute('data-stored')?cm.value:null});});
   document.querySelectorAll('input[name^=MMI]').forEach(function(m){o.misc[m.closest('tr').cells[1].innerText.trim()]=m.value;});
-  $('data').value=JSON.stringify(o);$('f').submit();}
+  $('data').value=JSON.stringify(o);if(!OKSAVE){$('f').submit();return;}
+  var b=document.createElement('input');b.type='button';b.value='OK';b.onclick=function(){$('f').submit();};document.body.appendChild(b);}
 setTimeout(function(){PRICES.forEach(function(p,k){var e=one('[name=PPT'+(k+1)+']');if(e)e.value=p;});},FILL);`;
 
+let rowIds = 0;   // every row keeps one number: a form posted late updates its own rows, not the ones that stand at their places by then
 function detailsPage(c, id) {
   const q = (s) => JSON.stringify(String(s ?? ''));
-  const rows = c.rows.map((r, k) => { const i = k + 1; return `<tr data-g="${r.g}" data-k="${k}"><td>${i}</td><td id="PTDS${i}">${esc(r.name)}${r.bracket ? `<span> [${esc(r.bracket)}]</span>` : ''}${r.manual ? `<input name="PPN${i}" value="">` : ''}${r.cmt ? `<input class="clsCmmt" id="PCM${i}" value="${esc(r.cmt)}" onblur="FormStoreUpdate(this)">` : ''}</td>
+  const rows = c.rows.map((r, k) => { const i = k + 1; r.id = r.id || ++rowIds; return `<tr data-g="${r.g}" data-k="${r.id}"><td>${i}</td><td id="PTDS${i}">${esc(r.name)}${r.bracket ? `<span> [${esc(r.bracket)}]</span>` : ''}${r.manual ? `<input name="PPN${i}" value="">` : ''}${r.cmt ? `<input class="clsCmmt" id="PCM${i}" value="${esc(r.cmt)}" onblur="FormStoreUpdate(this)">` : ''}</td>
 <td><input name="PBT${i}" value="${esc(r.qty)}"></td><td>${r.list ? `${money(r.list)} F` : ''}</td><td><input name="PPT${i}" value=""></td><td><input name="PDC${i}" value="${esc(r.cond)}"></td></tr>`; }).join('\n');
   // argument 4 = name, 7 = part number (empty = manual row), 14 = bracket
   const pg = c.rows.map((r) => `PG(${['0', '1', '2', '3', r.name, '5', '6', r.manual ? '' : r.part, '8', '9', '10', '11', '12', '13', r.bracket].map(q).join(',')});`).join('\n');
   const misc = miscRows(c).map((m, k) => `<tr><td>&gt;</td><td>${esc(m)}</td><td><input name="MMI${k + 1}" value="${esc(c.mrow[m] || '')}"></td></tr>`).join('');
-  return `<html><body><script>var gPWM=[{manCustom:${q(c.paint)}}],PRICES=${JSON.stringify(c.rows.map((r) => r.price))},FILL=${c.fill},POPOK=${c.popOk},POPGET=${c.popGet},POPNAV=${c.popNav},NOMAN=${!!c.noMan};${CLIENT}
+  return `<html><body><script>var gPWM=[{manCustom:${q(c.paint)}}],PRICES=${JSON.stringify(c.rows.map((r) => r.price))},FILL=${c.fill},POPOK=${c.popOk},POPGET=${c.popGet},POPNAV=${c.popNav},NOMAN=${!!c.noMan},OKSAVE=${!!c.okSave};${CLIENT}
 ${pg}</script><form id=f method=post action="${esc(url('act_details', id))}"><input type=hidden name=data id=data></form>
 <table><tr><td onclick="DSave()">Save</td></tr></table>${c.noMan ? '' : `<span id=pwm_man0>${esc(c.paint)}</span>`}
 <input id=PADDGP><input id=PADDDS><input id=PADDPT><input type=hidden id=PROWCNT name=PROWCNT value="${c.rows.length}">
@@ -100,16 +103,18 @@ function saveDetails(c, d) {
     if (lose && r.isNew) continue;
     if (r.del) continue;
     if (r.isNew) { const k = c.newRow === 'kept'; out.push({ g: +r.g, name: r.name, bracket: '', list: null, price: r.price, qty: r.qty, cond: k ? r.cond : '', cmt: k ? (r.cmt || '') : '', manual: true, part: '', fresh: true }); continue; }
-    const o = { ...c.rows[+r.k], price: r.price, cond: r.cond };
+    const o = { ...c.rows.find((x) => x.id === +r.k), price: r.price, cond: r.cond };
     if (!(c.dropQty > 0)) o.qty = r.qty;
     if (r.cmt !== null && !(c.dropCmt > 0)) o.cmt = r.cmt;
     out.push(o);
   }
+  const sent = new Set(d.rows.filter((r) => !r.isNew).map((r) => +r.k));
+  out.push(...c.rows.filter((r) => !sent.has(r.id)));   // a row this form never showed (another save made it) stays: rows sent twice show as double rows
   const from = out.findIndex((r) => r.fresh);
   if (c.shift && from >= 0) { const p = out.map((r) => r.price); for (let i = out.length - 1; i > from; i--) if (!out[i].fresh) out[i].price = p[i - 1]; }
   out.forEach((r) => delete r.fresh);
-  c.rows = out; c.mrow = { ...c.mrow, ...d.misc }; if (!(c.dropPaint > 0)) c.paint = d.paint;
-  c.dropCmt--; c.dropQty--; c.dropPaint--;
+  c.rows = out; if (!(c.dropMisc > 0)) c.mrow = { ...c.mrow, ...d.misc }; if (!(c.dropPaint > 0)) c.paint = d.paint;
+  c.dropCmt--; c.dropQty--; c.dropPaint--; c.dropMisc--;
 }
 
 export function step2Routes(cases) {

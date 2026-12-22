@@ -140,8 +140,8 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.ok(r.result.why.includes('manual row not saved: Bumper Clips'), r.note);
     assert.equal(r.c.dropNew, 7, 'not exactly one repeat' + r.note);
   });
-  test('manual rows whose save is answered late are waited for, never added a second time', async () => {
-    const r = await apply({ manual: CLIPS }, { slowNew: 10000 });
+  test('manual rows whose save is answered late (16 s) are waited for, never added a second time', async () => {
+    const r = await apply({ manual: CLIPS }, { slowNew: 16000 });
     assert.equal(r.c.rows.filter((x) => x.name === 'Bumper Clips').length, 2, r.note);
     assert.equal(r.result?.ok, true, r.note);
   });
@@ -159,6 +159,30 @@ describe('applyall', { concurrency: 8 }, () => {
     const r = await apply({ manual: [CLIPS[0]] }, { twiceNew: 1 });
     assert.equal(r.result?.ok, false, r.note);
     assert.ok(r.result.why.includes('manual row there twice: Bumper Clips'), r.note);
+  });
+  // review 2026-12-22: after the delete no row has the name exactly any more, and the check, the repair pass and every later run took the bracketed twin
+  test('a delete that had its own row never takes the bracketed twin, not in the repair pass and not in a second run', async () => {
+    const MOTOR = ['60@61', 'Door Regulator Motor', 'LHF & RHR same', '120.00'], own = { g: 60, name: 'Door Regulator Motor', bracket: '', list: null, price: '50.00', qty: '1', cond: 'Bent', cmt: '', manual: true, part: '' };
+    const plan = { CP: [...ALL, MOTOR[0]], delete: ['Door Regulator Motor'] }, r = await apply(plan, { cat: [...CAT, MOTOR], rows: [own] });
+    const left = (c) => c.rows.filter((x) => x.name === 'Door Regulator Motor').map((x) => x.bracket);
+    assert.deepEqual([left(r.c), r.result?.ok, r.result?.notDeleted, r.result?.deleted], [['LHF & RHR same'], true, [], ['Door Regulator Motor']], r.note);
+    const r2 = await apply({ ...plan, deleted: r.result.deleted }, {}, r.id);
+    assert.deepEqual([left(r2.c), r2.result?.ok, r2.result?.notDeleted], [['LHF & RHR same'], true, []], r2.note);
+  });
+  test('a delete with no row of exactly that name takes the bracketed row', async () => {
+    const r = await apply({ delete: ['Badge Bumper Front'] });
+    assert.deepEqual([row(r.c, 'Badge Bumper Front'), r.result?.ok, r.result?.notDeleted], [{}, true, []], r.note);
+  });
+  test('an OK box that stays up while the save is on its way is pressed once', async () => {
+    const r = await apply({ manual: CLIPS }, { okSave: true, latSave: 3000 });
+    assert.equal(r.c.rows.filter((x) => x.name === 'Bumper Clips').length, 2, r.note);
+    assert.equal(r.c.saves.det, 2, 'the form was sent again by a second press' + r.note);
+    assert.equal(r.result?.ok, true, r.note);
+  });
+  test('a misc price that did not stick is set again; one that never sticks is reported', async () => {
+    const [a, b2] = await Promise.all([apply({ CM: ['Other items'] }, { dropMisc: 2 }), apply({ CM: ['Other items'] }, { dropMisc: 99 })]);
+    assert.deepEqual([a.c.mrow, a.result?.miscOff, a.result?.ok], [{ 'Paintwork Materials': '500.00', 'Other items': '35.00' }, [], true], a.note);
+    assert.deepEqual([b2.result?.miscOff, b2.result?.ok], [['Paintwork Materials 500.00', 'Other items 35.00'], true], b2.note);
   });
   // website: hinge comments are written as given (finish.py's hinge rule is the only one that decides Upper/Lower)
   test('rows to delete go, a hinge comment is written as the plan has it', async () => {

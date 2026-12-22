@@ -10,6 +10,6 @@ const r=await page.evaluate((DESC)=>{const n=+document.querySelector('[name=PROW
   const W=DESC.split("|").map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean),key=d=>d.replace(/\s*\[.*$/,'').trim();
   for(const w of W){let hit=rows.filter(r=>r[1]===w);if(!hit.length)hit=rows.filter(r=>key(r[1])===w);for(const [i,d] of hit)if(!del.includes(i+":"+d)){PQty(String(i),0);del.push(i+":"+d);}}
   return del;},DESC);
-console.log('deleted rows',r);
+console.log('deleted rows',JSON.stringify(r));   // one line whatever its length: finish.py reads it (review 2026-12-22)
 await saveDetails(page);
 await page.close();await b.close();

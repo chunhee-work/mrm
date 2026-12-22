@@ -218,6 +218,7 @@ def price_manual(p,c,e,P,C):
         pn=side_guard.names_for(B,p,H)
         known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
         R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        P['_had']={manual_prices.norm(x[4] or x[0]).lower() for x in R0 if len(x)>5 and x[5]=='manual'}
         manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
                             stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
@@ -232,7 +233,7 @@ def _applyall_run(p,c,e,stage,log):
     open(log,'w').write(o)
     try: R=json.loads([l for l in o.splitlines() if l.startswith('RESULT ')][-1][7:])
     except (IndexError,ValueError): R={'ok':False,'why':['applyall printed no RESULT line']}
-    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy|manual rows not saved|repair pass|no row for|details: prices still|MANUAL COMMENT MISSING)',l) or re.search(r' done',l)]
+    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy|manual rows not saved|repair pass|details: prices still|MANUAL COMMENT MISSING)',l) or re.search(r' done',l)]
     print(p,'applyall',stage,' | '.join(keep),flush=True)
     return R
 def applyall(p,c,e,P,C):
@@ -241,7 +242,8 @@ def applyall(p,c,e,P,C):
     from the rows Next built, as the old chain does. Returns True = saved and the read-back matches the plan (plate in FRESH);
     'stop' = a Select Parts Save was not confirmed, nostop() was called and one() returns; False -> the old chain."""
     t0=time.time()
-    T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[])}
+    T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[]),
+       'deleted':sorted(side_guard.done_deletes(H,p,P.get('_file')))}   # exact rows an earlier run of this plan deleted: never their bracketed twin
     cm=dict(P.get('cmt') or {})
     if hinge_cmt.rule_on(): cm={k:v for k,v in cm.items() if not hinge_cmt.HINGE.search(k)}   # door hinge comments: finish.py's code rule
     T['cmt']=cm
@@ -266,9 +268,11 @@ def applyall(p,c,e,P,C):
     auto_manual(p,P,C,cp,[m[3:] for m in R1.get('notOnPage') or [] if m.startswith('CP ')])
     price_manual(p,c,e,P,C); write()
     R=_applyall_run(p,c,e,'det',f'{H}/s2/applyall_det_{p}.log'); R['sel']=R1.get('sel') or {}
-    if not R.get('ok') and short_repair(p,c,e,P,R): return True
+    side_guard.note_exact_deletes(H,p,P.get('_file'),R.get('deleted') or [])   # before finish.py or the old chain looks at the plan's deletes again
+    if not R.get('ok') and short_repair(p,c,e,P,R): det_lines(p,R); return True
     if not R.get('ok') or not R.get('rows'):   # no rows to reuse = nothing finish.py / checkall.py could trust
         print(p,'applyall not clean -> the old chain:',R.get('why') or ['no rows in RESULT'],flush=True); return False
+    det_lines(p,R); price_note(p,P,R['rows'])
     for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
     # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
@@ -282,6 +286,15 @@ def _plan_manual(P):
     "did not fully land" note."""
     am=(P.get('_auto') or {}).get('manual') or []
     return {**P,'manual':[m for m in P.get('manual') or [] if m not in am]}
+def det_lines(p,R):
+    """Review 2026-12-22: what the details stage could not do, one line each with the plate (mac_run: a note on the ready event). Not
+    printed when the old chain runs after it: its own scripts set all of it again and say what is left."""
+    for k in R.get('noRow') or []: print(p,'no row for:',k,flush=True)
+    if R.get('miscOff'): print(p,'MISC PRICE NOT SET:',json.dumps(R['miscOff']),flush=True)
+def price_note(p,P,rows):
+    """A manual row added in this run whose price on the page is not the one the code set: a note (both ways, applyall and the old chain)."""
+    off=manual_prices.not_landed(P,rows,P['_had']) if '_had' in P else []
+    if off: print(p,'MANUAL PRICE NOT SET:',json.dumps(off),flush=True)
 def sel_lines(p,R):
     """applyall's Select Parts read-back, printed like tick_readback: labour Merimen takes off = a note; planned labour not on the
     page = the "planned but not on the page" line; parts still off or not on the page become manual rows (applyall()), misc a line;
@@ -294,19 +307,34 @@ def sel_lines(p,R):
     if R.get('untickLeft'): print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(R['untickLeft']),flush=True)
     if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
-def set_qty(p,c,e,P):
-    o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+def set_qty(p,c,e,Q):
+    o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(Q)); print('  qty',o.strip()[-120:])
     if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
-        for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
+        for k in Q: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
     for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
-def set_cmt(p,c,e,P):
-    # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
-    # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).
-    C=dict(P['cmt'])
+def copy_keys(C,manual,rows):
+    """2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…); a plain name
+    key gave BOTH rows the same comment -> setcmt's 'Name#n' keys. `rows()` reads the page, only when a name needs it: 'n' counts the rows
+    of that name in PAGE order, and a copy in a lower group stands BEFORE its catalogue row (playbook 07; review 2026-12-22: #1 was
+    always taken for the catalogue row and the two comments came out swapped). Copies stand in group order, as finish.py counts them."""
+    C=dict(C); own={}
+    for m in sorted((m for m in manual if len(m)>1),key=lambda m: int(m[0]) if str(m[0]).isdigit() else 0): own.setdefault(m[1],[]).append(m[4] if len(m)>4 else '')
+    own={n:v for n,v in own.items() if n in C and any(x and x!=C[n] for x in v)}
+    R=rows() if own else []
+    for n,mine in own.items():
+        plain=C.pop(n)
+        kinds=[x[5] if len(x)>5 else None for x in R if re.sub(r'\s*\[.*$','',str(x[4] if len(x)>4 and x[4] else x[0])).strip()==n]
+        if 'manual' not in kinds: kinds=['catalogue']+['manual']*len(mine)   # rows not read, or no kind on them: as before, the copies come last
+        for i,k in enumerate(kinds,1):
+            if k!='manual': C.setdefault(f'{n}#{i}',plain)
+            elif mine: C.setdefault(f'{n}#{i}',mine.pop(0) or plain)   # a manual row that is not the plan's (a person added it) is left alone
+    return C
+def set_cmt(p,c,e,P,only=None,rows=None):
+    """The plan's comments; `only`: just these keys; `rows`: the page's rows when they are known already."""
+    C={k:v for k,v in P['cmt'].items() if only is None or k in only}
     if hinge_cmt.rule_on():   # plan #246 E: door hinge comments come from code (finish.py), never from the agent
         for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
-    for m in P.get('manual',[]):
-        if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
+    C=copy_keys(C,P.get('manual') or [],lambda: rows or _rows(c,e))
     json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
     for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
     told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
@@ -326,6 +354,7 @@ def fill_and_read(p,c,e,P,fill=True):
     R=_rows(c,e)
     side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
     if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
+    price_note(p,P,R)
     return bool(R)
 SMALL=('empty conditions: ','qty not saved: ','comment not saved: ')   # each is put right by one script on the details page
 def short_repair(p,c,e,P,R):
@@ -338,8 +367,9 @@ def short_repair(p,c,e,P,R):
     if any(k not in (P.get('qty') or {}) for k in q) or any(k not in (P.get('cmt') or {}) for k in t): return False
     print(p,'applyall: only this did not stick, set again:',json.dumps(why),flush=True)
     for n in ('mine','now'): json.dump(R['sel'],open(f'{H}/state/sel_{p}_{n}.json','w'))
-    if q: set_qty(p,c,e,P)
-    if t: set_cmt(p,c,e,P)
+    # review 2026-12-22: only the keys that did not stick, and the rows as applyall read them: the rest is on the page already
+    if q: set_qty(p,c,e,{k:P['qty'][k] for k in q})
+    if t: set_cmt(p,c,e,P,t,R.get('rows'))
     if not fill_and_read(p,c,e,P,any(w.startswith(SMALL[0]) for w in why)): return False   # the rows could not be read back: nothing proves the case, the old chain
     # the worker's landing check (mac_run _apply_clean) looks for this line, and checks the manual rows against the rows read just now
     print(p,'applyall done after a short repair',flush=True); return True
@@ -407,14 +437,14 @@ def one(p):
         print('  manual',ok)
     for _try in range(2):   # 2026-11-12: 'est []' = estfill died (page closed) -> PDC/misc/paint not set and the total is too low; retry once
         o=run('estfill.mjs',p,'session_base.txt','extmap_b4.json','v'); est=[l[:120] for l in o.splitlines() if 'set PDC' in l or 'PDC filled' in l][:2]
-        if any('PDC filled' in l for l in est): break
+        if any('PDC filled' in l for l in est) and not (_try==0 and 'MISC PRICE NOT SET' in o): break   # review 2026-12-22: a misc price that did not stick is set once more
     print('  est',est)
     for l in o.splitlines():
-        if 'PAINT NOT SET' in l: print(l.strip()[:160],flush=True)   # review r14: a note on the ready event (mac_run)
+        if 'PAINT NOT SET' in l or 'MISC PRICE NOT SET' in l: print(l.strip()[:300],flush=True)   # review r14: a note on the ready event (mac_run)
     if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
         for l in o.splitlines():
             if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
-    if P.get('qty'): set_qty(p,c,e,P)
+    if P.get('qty'): set_qty(p,c,e,P['qty'])
     if P.get('cmt'): set_cmt(p,c,e,P)
     fill_and_read(p,c,e,P)
 

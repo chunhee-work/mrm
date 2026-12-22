@@ -5,7 +5,8 @@
 //   the JSON: {CP,N,R,CM, manual:[[group,desc,price,qty,cmt]], qty:{name:n}, cmt:{name:text}, delete:[row names]}
 // Waits end on a condition (page loaded, button gone), not on fixed sleeps. The last line is `RESULT {json}`:
 //   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked, notOnPage, keptOther, labourNotTicked, rows:[7 fields as rows.mjs], cmt:[[name,comment]],
-//    empty:[...], noRow:[plan keys with no row], priceOff:[...], notDeleted:[...], total}
+//    empty:[...], noRow:[plan keys with no row], priceOff:[...], miscOff:[misc prices that did not stick], notDeleted:[...],
+//    deleted:[names of T.delete that had a row of exactly that name, now or in an earlier run (T.deleted)], total}
 // ok=false or no RESULT line -> apply_plan.py runs the old chain for that case (every step of it skips what is already there).
 // Website repo (chunhee-work/mrm, 2026-12-06): used only with APPLYALL=1 (apply_plan.py). STAGE=sel does steps 1-2 only (tick +
 // read-back + Next), STAGE=det steps 3-5 only (details, read-back, total): apply_plan.py prices the manual rows by code
@@ -17,7 +18,7 @@ import { PRESS_AS } from './waitready.mjs';   // PR 251: Apply & Submit pressed 
 const [,,CID,EXT,SESSF,PF,PLATE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const T=JSON.parse(readFileSync(PF,'utf8'));
 const src=readFileSync(new URL('./estfill.mjs',import.meta.url),'utf8');
 const fn=name=>{const s=src.indexOf('function '+name+'(');let i=s,dep=0;for(;i<src.length;i++){if(src[i]==='{')dep++;if(src[i]==='}'){dep--;if(dep===0)break;}}return src.slice(s,i+1);};
-const COND=fn('cond'),MISC=fn('misc').replace('__LIFT__',process.env.LIFT==='1'?'true':'false');
+const COND=fn('cond'),MISC=fn('misc').replace('__LIFT__',process.env.LIFT==='1'?'true':'false')+['miscWant','miscSet','miscOff'].map(fn).join('\n');
 // APPLYALL_FORCE_FAIL=1: the gate run's fallback check (design Rollout): a not-ok RESULT before any page opens
 if(process.env.APPLYALL_FORCE_FAIL==='1'){console.log('RESULT '+JSON.stringify({ok:false,why:['APPLYALL_FORCE_FAIL=1']}));process.exit(0);}
 const STAGE=process.env.STAGE||'all';const DO_SEL=STAGE!=='det',DO_DET=STAGE!=='sel';
@@ -73,7 +74,7 @@ const clk=rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onc
 const mkey=(s)=>String(s).replace(/\s+/g,' ').trim().toLowerCase();
 const saveDetails=async()=>{const n0=navs;await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
   await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500});};
-let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],notDeleted:[],total:null};
+let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],miscOff:[],notDeleted:[],deleted:[],total:null};
 try{
 if(DO_SEL){
 // ---------- 1 Select Parts: tick parts + labour + misc, Save, Thatcham ----------
@@ -230,9 +231,12 @@ if(added){const missing=async()=>{const have={},want={},lost=[];for(const x of (
  if(lost.length){console.log('manual rows not saved, once more:',lost.map(m=>m[1]).join(' | '));await addRows(lost);await saveDetails();await openDet();}}
 if(!/^(already|noPWEdit)$/.test(paint)&&(await page.evaluate(()=>((window.gPWM||{})[0]||{}).manCustom||''))!=='anything'){console.log('paint did not stick:',paint,'-> once more');paint=await paintPopup();if(paint.startsWith('man=')){await saveDetails();await openDet();}}
 // one function sets (write=true) and checks (write=false) every row by the same rules
-const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
+// EXACT (review 2026-12-22): the names to delete that had a row of exactly that name, on this page or in an earlier run of this plan (T.deleted,
+// apply_plan.py). Worked out again on the page after the delete, the same name took its bracketed twin, a part the plan wants.
+const EXACT=new Set(T.deleted||[]);
+const pass=async write=>{const o=await page.evaluate(({COND,MISC,T,MP,write,exact})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
   const box=(a,i)=>document.querySelector('[name='+a+i+']'),put=(e,v)=>{e.readOnly=false;e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));};
-  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[]};
+  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],miscOff:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[]};
   const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).replace(/\s+/g,' ').trim().toLowerCase();(man[k]=man[k]||[]).push(m);}// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
@@ -240,9 +244,9 @@ const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC)
     // door hinge comments: finish.py's hinge rule / door_hinge_cmts only, as on the old chain (one rule for both paths)
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
     return c;};
-  // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row has it exactly
+  // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row had it exactly
   const nameEl=i=>{const inp=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);return inp&&inp.tagName==='INPUT'?inp:td||inp;};
-  const exactW=new Set();if(D.length)for(let i=1;i<=(+(document.querySelector('[name=PROWCNT]')||{}).value||0);i++){const e=nameEl(i);if(!e||!box('PPT',i))continue;const f=norm(e.tagName==='INPUT'?e.value:e.textContent);if(D.includes(f))exactW.add(f);}
+  const exactW=new Set(exact);if(D.length)for(let i=1;i<=(+(document.querySelector('[name=PROWCNT]')||{}).value||0);i++){const e=nameEl(i);if(!e||!box('PPT',i))continue;const f=norm(e.tagName==='INPUT'?e.value:e.textContent);if(D.includes(f))exactW.add(f);}
   const rows=[],cn={},mn={},n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;
   for(let i=1;i<=n;i++){const pt=box('PPT',i),e=nameEl(i);if(!pt||!e)continue;
     const isIn=e.tagName==='INPUT',full=norm(isIn?e.value:e.textContent),key=norm(isIn?e.value:(e.childNodes[0]||{}).textContent),lk=key.toLowerCase();
@@ -264,21 +268,15 @@ const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC)
     // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): AddCmmt on a row that has a comment box may clear it -> the existing box, AddCmmt only when there is none
     if(!cm&&c!==''){try{cm=AddCmmt('P',String(r.i));}catch(x){}cm=cm||document.getElementById('PCM'+r.i);}
     if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmtSet.push(r.key+(r.isMan?' (manual)':''));}}
-  if(write){
-  const rowName=el=>{const tr=el.closest('tr');if(!tr)return'';const tds=tr.querySelectorAll('td');for(let j=0;j<tds.length;j++){const t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';};
-  const mn=+(document.querySelector('[name=MROWCNT]')||{}).value||0;let hasSolvent=false;
-  for(let k=1;k<=mn;k++){const m0=document.querySelector('[name=MMI'+k+']');if(m0&&/paintwork material.*solvent/i.test(rowName(m0)))hasSolvent=true;}
-  for(let k=1;k<=mn;k++){const m=document.querySelector('[name=MMI'+k+']');if(!m)continue;const nm=rowName(m);const isPW=/paintwork/i.test(nm);if(m.readOnly&&!isPW)continue;if(isPW&&!/solvent|water/i.test(nm)&&hasSolvent)continue;
-    const p=misc(nm);if(p==null)continue;if(isPW)m.readOnly=false;m.value=p;m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));o.misc.push(nm.slice(0,28)+'='+p);}
-  }
-  return o;},{COND,MISC,T,MP,write});
+  if(write)o.misc=miscSet(misc);else o.miscOff=miscOff(misc);   // review 2026-12-22: the misc prices were never read back
+  o.exact=[...exactW];return o;},{COND,MISC,T,MP,write,exact:[...EXACT]});o.exact.forEach(x=>EXACT.add(x));R.deleted=[...EXACT];return o;};
 const set=await pass(true);if(Object.keys(set.alt).length)console.log('comment from the row bracket',JSON.stringify(set.alt));
 console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.qtySet),'cmt',JSON.stringify(set.cmtSet),'deleted',JSON.stringify(set.del));if(set.noRow.length)console.log('no row for:',JSON.stringify(set.noRow));
 await saveDetails();lap('details saved');await openDet();let chk=await pass(false);
-const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.del.map(x=>'delete '+x)];
+const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.miscOff.map(x=>'misc '+x),...c.del.map(x=>'delete '+x)];
 if(off(chk).length){console.log('repair pass:',JSON.stringify(off(chk)));await pass(true);await saveDetails();lap('repair saved');await openDet();chk=await pass(false);}
 // ---------- 4 what the page says now ----------
-const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.notDeleted=chk.del;
+const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.miscOff=chk.miscOff;R.notDeleted=chk.del;
 if(!rd.rows.length)why.push('no rows after save');
 // the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);

@@ -293,6 +293,66 @@ def not_deleted(gone, rows, before=None):
     return [g for g in gone if any((n == g) if g in exact else (key(n) == g) for x in rows for n in names(x))]
 
 
+# ---- a delete that had a row of exactly its name is done once (review 2026-12-22) ----
+# delrow.mjs and applyall.mjs take the exact row first ("Door Regulator Motor", the manual copy) and only without one the row that has
+# the name before its [bracket]. The next look at the page finds no exact row any more, so the same delete then took the bracketed twin
+# ("Door Regulator Motor [LHF & RHR same]"), a part the plan wants. The names deleted that way are kept per plan, for every later run.
+def plan_id(path):
+    """The plan file's bytes, short: what a record belongs to ('' when it cannot be read: no record then)."""
+    try:
+        return hashlib.sha1(open(path, "rb").read()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def exact_deletes(deletes, rows):
+    """The wanted deletes with a row of exactly that name (field 0, or field 4 = the full name)."""
+    names = {str(n) for x in rows for n in (x[0], x[4] if len(x) > 4 and x[4] else x[0])}
+    return [d for d in deletes if str(d) in names]
+
+
+def done_deletes(home, plate, pid):
+    """Names this plan already deleted by their exact row (state/deleted_<P>.json)."""
+    try:
+        d = json.load(open(f"{home}/state/deleted_{plate}.json"))
+        return set(d["names"]) if pid and d.get("plan") == pid else set()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
+def note_exact_deletes(home, plate, pid, names):
+    """Written before the delete runs: while the exact row is still there it is deleted all the same (plan_deletes)."""
+    names = {str(n) for n in names}
+    if not pid or not names:
+        return
+    f = f"{home}/state/deleted_{plate}.json"
+    tmp = f"{f}.{os.getpid()}.tmp"
+    with open(tmp, "w") as o:
+        json.dump({"plan": pid, "names": sorted(names | done_deletes(home, plate, pid))}, o)
+    os.replace(tmp, f)
+
+
+def deleted_exactly(deletes, out):
+    """The wanted deletes delrow.mjs did by a row of exactly that name (its line `deleted rows ["2:<full name>", ...]`): known this way
+    also when the rows could not be read before the delete."""
+    last = next((l for l in reversed((out or "").splitlines()) if l.startswith("deleted rows")), "")
+    try:
+        got = {str(x).partition(":")[2] for x in json.loads(last[len("deleted rows"):])}
+    except (ValueError, TypeError):
+        return []
+    return [d for d in deletes if " ".join(str(d).split()) in got]
+
+
+def plan_deletes(deletes, rows, done=()):
+    """The plan's deletes still to do on these rows, by delrow.mjs's rule; a name in `done` counts only with an exact row again.
+    No rows read: every name that is not done (delrow.mjs looks at the page itself)."""
+    if not rows:
+        return [d for d in deletes if d not in done]
+    exact = set(exact_deletes(deletes, rows))
+    keys = {re.sub(r"\s*\[.*$", "", str(n)).strip() for x in rows for n in (x[0], x[4] if len(x) > 4 and x[4] else x[0])}
+    return [d for d in deletes if d in exact or (d not in done and d in keys)]
+
+
 # ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----
 def parse_rows(fetch, tries=3, sleep=None):
     """rows.mjs output -> rows: cut at the first "[" (it sometimes prints noise first), `tries` reads; [] when none parsed."""

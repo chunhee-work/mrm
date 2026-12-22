@@ -63,7 +63,7 @@ test('setprices: saved and read back, no fixed wait', () => est({ rows: [row('Bu
   assert.match(r.out, /prices set 1\nVERIFY Bumper Front x\S* @88\.50\nunpriced: Headlamp\s*$/, r.out + r.err); quick(r, 7);
 }));
 test('delrow: the row is gone, no fixed wait', () => est({}, async (f, c) => {
-  const r = await f.run('delrow.mjs', [ID, EXT, S, 'Headlamp']); assert.match(r.out, /deleted rows \[ '2:Headlamp \[LH\]' \]/, r.err); assert.deepEqual(c.rows.map((x) => x.name), ['Bumper Front']); quick(r, 5.5);
+  const r = await f.run('delrow.mjs', [ID, EXT, S, 'Headlamp']); assert.match(r.out, /^deleted rows \["2:Headlamp \[LH\]"\]$/m, r.err); assert.deepEqual(c.rows.map((x) => x.name), ['Bumper Front']); quick(r, 5.5);
 }));
 test('fillempty: filled and read back, no fixed wait', () => est({ rows: [row('Bumper Front', { cond: '' }), row('Headlamp')] }, async (f, c) => {
   const r = await f.run('fillempty.mjs', [ID, EXT, S]); assert.match(r.out, /^filled Bumper Front=\S+/, r.err); assert.equal(last(r), 'empty left 0'); assert.ok(c.rows[0].cond); quick(r, 7);
@@ -74,6 +74,14 @@ test('fillempty: nothing empty = no save, no fixed wait', () => est({}, async (f
 test('listprice: a wrong price is put back and read back, no fixed wait', () => est({ rows: [row('Bumper Front', { price: 250 }), row('Headlamp')] }, async (f, c) => {
   const r = await f.run('listprice.mjs', [S, ID, EXT]), o = JSON.parse(last(r)); assert.deepEqual([o.set, o.after_mismatch], [1, []], r.out + r.err); assert.equal(+c.rows[0].price, 100); quick(r, 7);
 }));
+
+// review 2026-12-22: the misc prices were written and nobody compared them afterwards
+test('estfill: a misc price that is not on the page after the save is said', async () => {
+  const go = (o) => est({ paint: 'anything', CM: new Set(['Other items']), ...o }, async (f, c) => { f.file('ext.json', { TST1: { cid: ID, extid: EXT } }); return { ...await f.run('estfill.mjs', ['TST1', S, 'ext.json', 'v']), c }; });
+  const [ok, off] = await Promise.all([go({}), go({ dropMisc: 2 })]);   // the paint popup saves once, then the prices are saved
+  assert.match(ok.out, /PDC filled=2 empty=0/, ok.err); assert.doesNotMatch(ok.out, /MISC PRICE NOT SET/); assert.deepEqual(ok.c.mrow, { 'Paintwork Materials': '500.00', 'Other items': '35.00' });
+  assert.match(off.out, /^TST1 MISC PRICE NOT SET: \["Paintwork Materials 500\.00","Other items 35\.00"\]$/m, off.out + off.err);
+});
 
 // ---- the shared Save (waitready.mjs saveDetails), on a page of its own ----
 const PROBE = `import { chromium } from 'playwright-core'; import { saveDetails } from './waitready.mjs';

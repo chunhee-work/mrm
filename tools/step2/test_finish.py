@@ -54,11 +54,19 @@ class Finish(unittest.TestCase):
             js(f"state/fresh_{P1}.json", {"t": time.time(), "cmt": cmt, "empty": [], "total": "TOTAL RM100", **({} if off is None else {"priceOff": list(off)})})
         json.dump({"rows.mjs": json.dumps(page or rows), "cmtread.mjs": json.dumps(cmt), "setqty.mjs": "set ok",
                    "listprice.mjs": 'prices {"set":0,"after_mismatch":0}', **(answers or {})}, open(f"{t}/answers.json", "w"))
-        r = subprocess.run([sys.executable, f"{t}/tools/step2/finish.py", P1], capture_output=True, text=True, cwd=t,
-                           env={**os.environ, "HOME": t, "BATCH_DIR": f"{t}/batch", "CALLS": f"{t}/calls", "ANSWERS": f"{t}/answers.json", "FRESH": P1 if fresh else "", "NAMES_DIR": "", **(env or {})})
+        self.env = {**os.environ, "HOME": t, "BATCH_DIR": f"{t}/batch", "CALLS": f"{t}/calls", "ANSWERS": f"{t}/answers.json", "FRESH": P1 if fresh else "", "NAMES_DIR": "", **(env or {})}
+        return self.run_it()
+    def run_it(self):
+        r = subprocess.run([sys.executable, f"{self.t}/tools/step2/finish.py", P1], capture_output=True, text=True, cwd=self.t, env=self.env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertNotIn("Traceback", r.stdout + r.stderr)
-        calls = [json.loads(l) for l in open(f"{t}/calls")]
+        calls = [json.loads(l) for l in open(f"{self.t}/calls")]
         return [c[0] for c in calls], calls, r.stdout
+    def again(self):
+        """finish.py once more on the same case (the finish-only run): nothing is fresh, it reads what `page` shows"""
+        open(f"{self.t}/calls", "w").close(); self.env["FRESH"] = ""
+        return self.run_it()
+    def plan(self, d):
+        json.dump({"CP": ["1@111"], "N": [], "R": [], "CM": [], "manual": [], "qty": {}, "cmt": {}, **d}, open(f"{self.t}/mrm-bot/s2/final_plan_{P1}.json", "w"))
     def js(self, f): return json.load(open(f"{self.t}/mrm-bot/{f}"))
     def reused(self, out): return f"REUSE={P1} ROWS_LIVE= " in out
     def changed(self, out, ticks=True):
@@ -108,6 +116,21 @@ class Finish(unittest.TestCase):
     def test_a_row_still_there_is_deleted_once_more_and_then_a_note(self):
         R = [BUMPER, row("Tyre")]
         n, _, out = self.go(R, {"delete": ["Tyre"]}); self.assertEqual(n, ["delrow.mjs", "rows.mjs", "delrow.mjs", "rows.mjs", "listprice.mjs"], out); self.assertIn(f"{P1} NOT DELETED", out)
+    # review 2026-12-22 (B1): the delete took its exact row; a later run found no exact row any more and took the bracketed twin, a part the plan wants
+    MOTOR, TWIN = row("Door Regulator Motor", src="manual"), row("Door Regulator Motor [LHF & RHR same]")
+    def test_a_delete_done_by_its_exact_row_never_takes_the_bracketed_twin_later(self):
+        plan = {"delete": ["Door Regulator Motor"]}
+        n, calls, out = self.go([BUMPER, self.MOTOR, self.TWIN], plan, page=[BUMPER, self.TWIN], answers={"delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'})
+        self.assertEqual(n.count("delrow.mjs"), 1, out); self.assertNotIn("NOT DELETED", out); self.assertEqual(self.js(f"state/deleted_{P1}.json")["names"], ["Door Regulator Motor"])
+        n, _, out = self.again(); self.assertNotIn("delrow.mjs", n, out)   # the finish-only run of the same plan (FINISH_FROM_APPLY is not set there)
+        self.plan({**plan, "qty": {"Bumper Front": "1"}}); n, _, out = self.again(); self.assertIn("delrow.mjs", n, "another plan: its delete is looked at afresh: " + out)
+    def test_a_delete_with_only_a_bracketed_row_takes_that_row(self):
+        n, _, out = self.go([BUMPER, self.TWIN], {"delete": ["Door Regulator Motor"]}, page=[BUMPER]); self.assertEqual(n.count("delrow.mjs"), 1, out); self.assertNotIn("NOT DELETED", out)
+    def test_an_exact_delete_is_kept_when_the_rows_could_not_be_read_before_it(self):
+        R = [BUMPER, self.TWIN]
+        n, _, out = self.go(R, {"delete": ["Door Regulator Motor"]}, fresh=False, env={"ROWS_PAUSE": "0"},
+                            answers={"rows.mjs": ["", "", ""] + [json.dumps(R)] * 3, "delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'})
+        self.assertEqual(self.js(f"state/deleted_{P1}.json")["names"], ["Door Regulator Motor"], out)
     def test_a_planned_comment_wins_over_taking_the_comment_off(self):
         R = [BUMPER, row("Front Panel Upper", cmt="LH", src="manual")]
         _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": "Lower"}, out)

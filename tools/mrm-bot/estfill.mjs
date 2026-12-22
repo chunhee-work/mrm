@@ -59,6 +59,17 @@ function misc(name){var LIFT=__LIFT__;var n=(name||'').toLowerCase();
  if(/fogging/.test(n))return'45.00';
  if(/radiator coolant|coolant/.test(n))return'35.00'; // user 2026-10-10
  return null;}
+// The misc price boxes to set: [k of MMI<k>, row name, price]. A locked box is left alone, except Paintwork (the popup's row); beside a Solvent line the
+// other Paintwork line is left alone. One rule for the write and for the read-back, here and in applyall.mjs (review 2026-12-22)
+function miscWant(misc){function rowName(el){var tr=el.closest('tr');if(!tr)return'';var tds=tr.querySelectorAll('td');for(var j=0;j<tds.length;j++){var t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';}
+ var n=+(document.querySelector('[name=MROWCNT]')||{}).value||0,all=[],o=[];
+ for(var k=1;k<=n;k++){var m=document.querySelector('[name=MMI'+k+']');if(m)all.push([k,rowName(m),m.readOnly]);}
+ var solvent=all.some(function(x){return /paintwork material.*solvent/i.test(x[1]);});
+ all.forEach(function(x){var pw=/paintwork/i.test(x[1]);if((x[2]&&!pw)||(pw&&!/solvent|water/i.test(x[1])&&solvent))return;var p=misc(x[1]);if(p!=null)o.push([x[0],x[1],p]);});
+ return o;}
+function miscSet(misc){return miscWant(misc).map(function(w){var m=document.querySelector('[name=MMI'+w[0]+']');if(/paintwork/i.test(w[1]))m.readOnly=false;m.value=w[2];
+ m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));return w[1].slice(0,28)+'='+w[2];});}
+function miscOff(misc){return miscWant(misc).filter(function(w){var v=document.querySelector('[name=MMI'+w[0]+']').value;return Math.abs((parseFloat(String(v).replace(/,/g,''))||0)-parseFloat(w[2]))>0.005;}).map(function(w){return w[1].slice(0,28)+' '+w[2];});}
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${D.cid}&extid=${D.extid}&tpins=0&${SESS}`;
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const page=await b.contexts()[0].newPage();
@@ -74,17 +85,16 @@ const paintRes=await paintStep(page);
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
 // review r16: a details page that did not load is never "filled" (no PDC filled line -> apply_plan.py runs estfill once more)
 if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log(PLATE+' '+((await outPage())?'LOGGEDOUT':'NOTLOADED')+' estimate details page did not load: nothing set');await page.close().catch(()=>{});process.exit(1);}
-const plan=await page.evaluate(({condSrc,miscSrc})=>{
-  var cond=eval('('+condSrc+')'); var misc=eval('('+miscSrc+')');
+const SRC={condSrc:cond.toString(),miscSrc:misc.toString().replace('__LIFT__',process.env.LIFT==='1'?'true':'false'),wantSrc:[miscWant,miscSet,miscOff].join('\n')};
+const plan=await page.evaluate(({condSrc,miscSrc,wantSrc})=>{
+  var cond=eval('('+condSrc+')'); var misc=eval('('+miscSrc+')'); eval(wantSrc);
   function rowName(el){var tr=el.closest('tr');if(!tr)return'';var tds=tr.querySelectorAll('td');for(var j=0;j<tds.length;j++){var t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';}
   var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0; var pc=0,plist=[];
   for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e||e.readOnly)continue;var nm=rowName(document.querySelector('[name=PPT'+i+']')||e);if(!nm)continue;var c=cond(nm);e.value=c;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));pc++;if(plist.length<8)plist.push(nm+'->'+c);}
-  var mn=+(document.querySelector('[name=MROWCNT]')||{}).value||0; var mc=0,mlist=[];
-  var hasSolvent=false;for(var k0=1;k0<=mn;k0++){var m0=document.querySelector('[name=MMI'+k0+']');if(m0&&/paintwork material.*solvent/i.test(rowName(m0)))hasSolvent=true;}
-  for(var k=1;k<=mn;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var nm2=rowName(m);var isPW=/paintwork/i.test(nm2);if(m.readOnly&&!isPW)continue;if(isPW&&!/solvent|water/i.test(nm2)&&hasSolvent)continue;var p=misc(nm2);if(p==null)continue;if(isPW)m.readOnly=false;m.value=p;m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));mc++;mlist.push(nm2.slice(0,28)+'='+p);}
+  var mlist=miscSet(misc),mc=mlist.length;
   var paint='popup';
   return {pc,mc,plist,mlist,paint};
-},{condSrc:cond.toString(),miscSrc:misc.toString().replace('__LIFT__',process.env.LIFT==='1'?'true':'false')});
+},SRC);
 console.log(PLATE+' set PDC='+plan.pc+' MISC='+plan.mc+' PAINTSTEP['+paintRes+']');
 if(process.argv[5]==='v'){console.log('  cond:',JSON.stringify(plan.plist));console.log('  misc:',JSON.stringify(plan.mlist));}
 await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
@@ -99,4 +109,7 @@ if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch((
 const vr=await page.evaluate(()=>{var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0;var filled=0,empty=0;for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e)continue;var ppt=document.querySelector('[name=PPT'+i+']');if(!ppt)continue;var tr=ppt.closest('tr');var hasName=tr&&[...tr.querySelectorAll('td')].some(td=>{var t=(td.innerText||'').trim();return t&&!/^[<>=*]$/.test(t);});if(!hasName)continue;if((e.value||'').trim())filled++;else empty++;}var g=(window.gPWM||{})[0]||{};var pwv=[];var mn2=+(document.querySelector('[name=MROWCNT]')||{}).value||0;for(var k=1;k<=mn2;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var tr=m.closest('tr');var t=(tr?tr.textContent:'').replace(/\s+/g,' ');if(/Paintwork/i.test(t))pwv.push(t.trim().slice(0,28)+'='+m.value);}return 'PDC filled='+filled+' empty='+empty+' | PWEDIT='+(typeof PWEdit==='function'?1:0)+' | PW['+pwv.join('; ')+'] | PaintMan='+((document.getElementById('pwm_man0')||{}).innerText||'?')+' custom='+(g.manCustom||'')+' consum='+(g.csmb||0);});
 console.log(PLATE+' VERIFY '+vr);
 {const pm=vr.match(/PaintMan=(.*) custom=(\S*)/)||[];if(/PWEDIT=1/.test(vr)&&(!pm[1]||pm[1].trim()==='?'||pm[2]!=='anything'))console.log(PLATE+' PAINT NOT SET ('+paintRes+', page: '+(pm[1]||'?').trim()+'/'+(pm[2]||'')+'): Paint Manufacturer not saved as Other/anything, check by hand');} // review r15/r16: judged only from the page after the reload // review r14: playbook 08 - first on the check-before-submit list, never silent
+// review 2026-12-22: the misc prices were written and never compared. Read twice (a box may be filled late), then said: apply_plan.py runs this script once more, then a note
+{const off=()=>page.evaluate(({miscSrc,wantSrc})=>{var misc=eval('('+miscSrc+')');eval(wantSrc);return miscOff(misc);},SRC).catch(()=>[]);
+ let mo=await off();if(mo.length){await page.waitForTimeout(2000);mo=await off();}if(mo.length)console.log(PLATE+' MISC PRICE NOT SET: '+JSON.stringify(mo));}
 await page.close().catch(()=>{});await b.close();
