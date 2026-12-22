@@ -254,22 +254,27 @@ def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(
 
 
 
-def test_a_model_merimen_does_not_list_is_told_until_the_run_that_makes_the_case_and_kept_from_then_on(tmp_path):
-    """Owner 2026-12-22: the closest option of the make is used and the case goes on. Step 1 picks again until the case is made; after
-    that the case keeps its model and the script does not say it again, so the note stays for the ready event."""
-    say = "   BNN6055 MODEL NOT IN MERIMEN'S LIST: the RC says \"{}\", the closest TOYOTA was used (Vios 2019): check the model in Merimen before submitting\n"
+@pytest.mark.parametrize("say", [
+    "BNN6055 MODEL NOT IN MERIMEN'S LIST: the RC says \"{}\", the closest TOYOTA was used (Vios 2019): check the model in Merimen before submitting",
+    "NOTE BNN6055: the at-fault insurer '{}' was entered as Lonpac Insurance Bhd, a second check reads AIG Malaysia: check it in Merimen before submitting",
+    "NOTE BNN6055: the Liberty branch for '{}' was entered as Johor, a second check reads Klang Valley: check it in Merimen before submitting"])
+def test_what_step_1_doubts_is_told_until_the_run_that_makes_the_case_and_kept_from_then_on(tmp_path, say):
+    """Owner 2026-12-22: the closest option of the make is used and the case goes on. Step 1 picks again until the case is made; after that the case
+    keeps its model, insurer and branch and the script does not say it again, so the note stays for the ready event."""
     notes = tmp_path / "c1" / "phase_a_notes_BNN6055.json"
 
     def go(out, code=0, made=True):
         run = lambda batch, plate, **k: mac_run.parse("A", plate, code, out, _batch_ids(batch) if made else batch)  # noqa: E731
-        return mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=run)
+        return mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=run), json.loads(notes.read_text())
 
-    o = go(say.format("FORTUNER X") + "STOP: BNN6055 not created: Merimen did not accept the form: x\n", code=1, made=False)
-    assert o.job_state == "failed" and "FORTUNER X" in notes.read_text()
-    o = go(say.format("FORTUNER") + A_OUT)       # the RC was replaced: the first pick's note is gone with it
-    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.script_lines[-1] and "FORTUNER X" not in notes.read_text()
-    o = go(A_OUT)
-    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.script_lines[-1] and 'the RC says \\"FORTUNER\\"' in notes.read_text()
+    line = lambda x: f"   {say.format(x)}\n"  # noqa: E731
+    row = "" if say.startswith("NOTE ") else "NOTE "
+    o, kept = go(line("FIRST") + "STOP: BNN6055 not created: Merimen did not accept the form: x\n", code=1, made=False)
+    assert o.job_state == "failed" and kept == [say.format("FIRST")]
+    o, kept = go(line("SECOND") + A_OUT)       # the paper was replaced: the first pick's note is gone with it
+    assert o.job_state == "done" and o.script_lines[-1] == row + say.format("SECOND") and kept == [say.format("SECOND")]
+    o, kept = go(A_OUT)
+    assert o.job_state == "done" and o.script_lines[-1] == row + say.format("SECOND") and kept == [say.format("SECOND")]
 
 
 def test_a_make_merimen_does_not_offer_is_said_at_once_as_ours(tmp_path):
@@ -427,7 +432,8 @@ def test_rates_that_merimen_did_not_keep_are_a_note_without_a_third_try(tmp_path
     ("PDF rows in Merimen = 0 of 1, missing DOC   [not blocking, carrying on]", "only 0 of 1 PDF documents are in Merimen (missing DOC)"),
     ("PDF rows in Merimen = ? of 3   [not blocking, carrying on]", "Merimen's list of documents could not be read"),
     ("the second upload ran over 2400 s", "Merimen's list of documents could not be read"),  # no count: the check did not run
-    ("PDF rows in Merimen = 4 of 3", ""),
+    ("PDF rows in Merimen = 3 of 3", ""),
+    ("PDF rows in Merimen = 4 of 3", "4 PDF documents are in Merimen, this case has 3: one may be there twice"),
 ])
 def test_a_document_that_did_not_arrive_is_a_note_without_a_third_try(tmp_path, line, words):
     """Owner 2026-12-14 (a short list never stops a case) and 2026-11-30 (never skip silently). phase_a.py sends what is missing once more by itself."""
@@ -1712,7 +1718,8 @@ def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
 
 def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     """The website shows every timeline row `NOTE …` of a finished case to the person who submits (web/src/lib/case-notes.ts): a script
-    prints the tag only for them (labour_table.py), and then it is counted and carried over like the other notes."""
+    prints the tag only for them (labour_table.py, the second check of phase_a.py step 1), and then it is counted and carried over like the other
+    notes."""
     line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
     run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
     assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)
@@ -1721,7 +1728,7 @@ def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     tagged = [f.name for d in ("batch", "step2", "naming-desk", "mrm-bot") for f in sorted((tools / d).iterdir())
               if f.suffix in (".py", ".mjs") and not f.name.startswith("test_")
               for l in f.read_text(encoding="utf-8").splitlines() if re.search(r"""(print|console\.log|return|=>)\s*\(?\s*f?["'`]\s*NOTE """, l)]
-    assert tagged == ["apply_plan.py"]
+    assert tagged == ["phase_a.py", "apply_plan.py"]
 
 
 def test_a_photo_name_our_rules_never_use_is_kept_and_noted_never_a_stop(tmp_path):

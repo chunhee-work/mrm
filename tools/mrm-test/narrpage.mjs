@@ -20,6 +20,7 @@ export function newNarrCase(o = {}) {
     stored: {}, checked: new Set(), titles: {},   // what Merimen holds
     saves: 0, posts: [], loads: 0,                // posts: every form a SaveReport sent, as {checked:[...], para:{slot:text}, title:{...}}
     tabInit: 500, gap: 250, lat: 80, answer: 'page',
+    late: 0,                                      // ms from a slot's box to its text
     drop: 0,                                      // the first n saves are answered "saved" but not stored (a save that does not stick)
     tickOnly: 0,                                  // the first n saves keep the ticks and lose the texts and titles
     upper: false,
@@ -39,7 +40,7 @@ function mseClick(w){if(!INIT||w!=='narr'||SHOWN)return;SHOWN=true;document.getE
 function draw(s){var d=document.createElement('div');
   d.innerHTML='<input type=checkbox name=cbxNarr value="'+s+'"'+(CHK.indexOf(String(s))>=0?' checked':'')+'> <textarea name=mlePara'+s+'></textarea>'+
     '<input type=text name=AWTitle'+s+' value="">';
-  document.getElementById('panel').appendChild(d);d.querySelector('textarea').value=STORED[s]||'Template text of slot '+s+': xxx ...';d.querySelector('[name=AWTitle'+s+']').value=TIT[s];}
+  document.getElementById('panel').appendChild(d);var t=STORED[s]||'Template text of slot '+s+': xxx ...',a=d.querySelector('textarea');if(${c.late})setTimeout(function(){if(!a.value)a.value=t;},${c.late});else a.value=t;d.querySelector('[name=AWTitle'+s+']').value=TIT[s];}
 function SaveReport(n){var p=new URLSearchParams();
   document.querySelectorAll('input[name=cbxNarr]').forEach(function(e){if(e.checked)p.append('cbxNarr',e.value);});
   document.querySelectorAll('textarea,input[name^=AWTitle]').forEach(function(e){p.append(e.name,e.value);});

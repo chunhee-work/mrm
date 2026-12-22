@@ -23,7 +23,7 @@ session from `session_base.txt` (written by the user's `relogin.mjs`).
 | `node relogin.mjs <USER_ID>` | **The user runs it, never an agent.** Logs in in the 9222 Chrome and writes `session_base.txt`. Template: `relogin.example.mjs` (reads the password from Keychain). |
 | `nohup node keepalive.mjs >> keepalive.log 2>&1 &` | Clicks "Continue Session" in every Merimen tab every 15 s. Must always run. Check with `pgrep -f "node keepalive.mjs"`. |
 | `bash doctor.sh` (from the repo) | Read-only health check: tools, scripts in step, session file, Chrome 9222, keepalive, photo model. |
-| `node wl.mjs` | Worklist: prints `plate caseid extid` for open cases of this account. |
+| `node wl.mjs` | Worklist: prints `plate caseid extid` for open cases of this account, or `EMPTY: …` when the list page itself says it has none. No line at all = the list was not read. |
 | `node getext_one.mjs <cid> <sess>` | Prints the extid of one case (from the worklist). |
 | `node listphotos.mjs <cid> <ext>` | Lists the case's documents/photos (`docid caption`). |
 | `node cmts.mjs <cid> <ext> <sess>` | Shows comment fields of Sensor/Hinge rows on dsp_details. |

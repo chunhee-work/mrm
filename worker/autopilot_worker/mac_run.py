@@ -596,6 +596,8 @@ def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
     elif int(docs[-1][0]) < int(docs[-1][1]):
         n, m, miss = docs[-1]
         left["documents"] = f"only {n} of {m} PDF documents are in Merimen" + (f" (missing {miss})" if miss else "")
+    elif int(docs[-1][0]) > int(docs[-1][1]):
+        left["documents"] = "{} PDF documents are in Merimen, this case has {}: one may be there twice".format(*docs[-1][:2])
     return stops, left
 
 

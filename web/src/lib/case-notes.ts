@@ -45,6 +45,7 @@ const RULES: Rule[] = [
   // the documents in Merimen (mac_run.py _checks_a)
   [/^only \d+ of \d+ PDF documents are in Merimen \(missing (.+?)\)/, "note.docsMissing", (m) => ({ vars: { list: m[1] } })],
   [/^only (\d+) of (\d+) PDF documents are in Merimen/, "note.docsShort", (m) => ({ vars: { n: m[1], m: m[2] } })],
+  [/^(\d+) PDF documents are in Merimen, this case has (\d+)/, "note.docsTwice", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^Merimen's list of documents could not be read/, "note.docsUnread"],
   [/NEEDS A NAME \(banned\): (.+)$/, "note.nameBanned", (m) => ({ vars: { list: m[1] } })],
   // the Adjuster Report and the car (mac_run.py _checks_a, reportpar.mjs, mac_phase.py, phase_a.py)
@@ -56,6 +57,10 @@ const RULES: Rule[] = [
   [/^REPORT FIELD GUESSED: (.+?)(?: \(left empty.*)?$/, "note.reportGuessed", (m) => ({ vars: { what: m[1] } })],
   [/^the car's colour could not be read from the photos/, "note.colour"],
   [/^MODEL NOT IN MERIMEN'S LIST: the RC says "(.*?)", the closest .+? was used \((.+)\): check the model/, "note.model", (m) => ({ vars: { rc: m[1], used: m[2] } })],
+  // the second look at the insurers and the Liberty branch: the website's own words for the same finding (case-text.ts)
+  [/^the at-fault insurer '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevAt", (m) => ({ vars: { text: m[1], mine: m[2], jev: m[3] } })],
+  [/^the client insurer '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevCli", (m) => ({ vars: { text: m[1], mine: m[2], jev: m[3] } })],
+  [/^the Liberty branch for '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevBranch", (m) => ({ vars: { place: m[1], mine: m[2], jev: m[3] } })],
   [/^the discount and labour rates were not confirmed/, "note.rates"],
   [/^the narratives \(500-540\) were not/, "note.narratives"],
   // Select Parts, manual rows, estimate details (mac_run.py, apply_plan.py, tick_check.py, estfill.mjs)

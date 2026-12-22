@@ -62,20 +62,22 @@ const inOrder=async(page,s,B)=>{
  const k=d?d.filter(x=>x[0]).length:0,base=(x)=>String(x[0]).split('/').pop();
  if(!d||!B.slice(0,k).every((x,i)=>d[i]&&d[i][0]&&new RegExp('(^|\\s)'+base(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\s|$)').test(d[i][1]))){order=false;return false;}
  if(k===B.length)return false;
- order=false;console.error(`uploadphotos: ${PLATE} finished in order: ${FROM*1+s+k}`);return true;
+ upTo(FROM*1+s+k);return true;
 };
+// said once: every photo before `at` is in, in the plan's order. FROM itself is such a count: photos.py starts only behind photos Merimen holds
+const upTo=(at)=>{if(order&&at)console.error(`uploadphotos: ${PLATE} finished in order: ${at}`);order=false;};
 for(const [s,B] of GROUPS){
  const at=FROM*1+s,tw=Date.now();let page,r;
  for(let first=true;;first=false){
   page=await ctx.newPage();OPEN.add(page);
   try{r=await prepare(page,s,B);break;}
-  catch(e){await page.close().catch(()=>{});console.error(`uploadphotos: window ${at}: the upload page failed before anything was sent, ${first?'once more':'the run ends here'}: `+String(e).split('\n')[0].slice(0,160));if(!first)throw e;}
+  catch(e){await page.close().catch(()=>{});console.error(`uploadphotos: window ${at}: the upload page failed before anything was sent, ${first?'once more':'the run ends here'}: `+String(e).split('\n')[0].slice(0,160));if(!first){upTo(at);throw e;}}
  }
- if(!r){if(STARTED&&order)console.error(`uploadphotos: ${PLATE} finished in order: ${at}`);   // every window before this one went in whole
+ if(!r){upTo(at);   // every window before this one went in whole
   console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
  console.log(PLATE,'batch',at,JSON.stringify(r));
  // review r12: only a form closed before any Start upload of this call sent nothing
- if(r.rows!==B.length||r.bad.length){console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close().catch(()=>{});await b.close();process.exit(0);}
+ if(r.rows!==B.length||r.bad.length){upTo(at);console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close().catch(()=>{});await b.close();process.exit(0);}
  try{
   STARTED=true;
   await page.locator('button.start,button:has-text("Start upload")').first().click({force:true});

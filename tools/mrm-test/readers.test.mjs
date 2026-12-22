@@ -37,6 +37,7 @@ test('worklist: an empty list ends after the old 5 s with no line', async () => 
   const r = await wl([]);
   assert.equal(r.out.trim(), '', r.err); assert.equal(r.code, 0, r.err);
   assert.ok(r.seconds > 5, `took ${r.seconds} s`); soon(r, 7);
+  assert.ok(r.slept >= 4.5, `${r.slept} s: the waits of a script are not counted, so no speed test can fail`);
 });
 
 test('worklist: a firm with no open case: EMPTY, but only from the worklist page itself with an empty list in it', async () => {
@@ -66,4 +67,13 @@ test('catalogue: boxes that come in two steps are all read', async () => {
 test('catalogue: a page with no part boxes still gets the old 5 s', async () => {
   const r = await cat([[4000, 2]]);
   assert.equal(r.cat.cat.length, 2, r.out + r.err);
+});
+
+test('the counter behind the speed tests: a wait over half a second is a fixed one, two at once count once, a cleared one does not count', async () => {
+  const r = await serve([], (f) => {
+    f.file('waits.mjs', 'const w = (ms) => new Promise((r) => setTimeout(r, ms)); await w(100); await Promise.all([w(700), w(650)]); clearTimeout(setTimeout(() => {}, 9000));');
+    return f.run('waits.mjs');
+  });
+  assert.equal(r.code, 0, r.err); assert.equal(r.fixed, 0.7); assert.ok(r.slept >= 0.8 && r.slept < 0.85, String(r.slept));
+  assert.throws(() => quick(r, 5), /longer than half a second/); assert.throws(() => soon(r, 0.5), /of waits/);
 });

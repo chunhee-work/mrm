@@ -24,7 +24,7 @@ NAMES = [f"Photo {i}" for i in range(5)]
 def run_main(c, sub_run, safe, run, wait_login=lambda *a, **k: None, worker=False):
     """phase_b.main() with everything it starts replaced; what it prints goes to c.out."""
     new = {"safe": safe, "run": run, "wait_login": wait_login, "subprocess": types.SimpleNamespace(run=sub_run, CompletedProcess=CompletedProcess, TimeoutExpired=TimeoutError),
-           "time": types.SimpleNamespace(sleep=lambda s: None, time=lambda: 1.0)}
+           "time": types.SimpleNamespace(sleep=c.sleeps.append, time=lambda: 1.0)}
     keep = {k: getattr(phase_b, k) for k in new}; old = {k: os.environ.get(k) for k in ("MRM_WORKER", "PHOTOPLAN", VAR)}
     for k in old: os.environ.pop(k, None)
     if worker: os.environ["MRM_WORKER"] = "1"
@@ -65,7 +65,7 @@ class Case:
         self.stop = stop; self.marker_at_photos = None; self.said = {}   # said[tool] = what was printed when it started
         if cat: open(self.cat, "w").write("{}")
         if before: write(os.path.join(self.b, f"oldplan_{P}.json"), {"plans": [self.plan]})   # a Phase B before this one started an upload
-        self.reads = list(reads); self.log = []; self.worker = worker
+        self.reads = list(reads); self.log = []; self.worker = worker; self.sleeps = []
 
     def safe(self, script, *a, **k):
         self.log.append(("safe", script)); self.said.setdefault(script, self.out.getvalue())
@@ -109,6 +109,10 @@ class HandOver(unittest.TestCase):
     def test_a_first_read_of_0_that_the_second_read_contradicts_is_not_an_upload_and_not_handed_over(self):
         c = Case([0, 3]).run()
         self.assertIsNone(c.photos_call(), c.log)             # 3 of 5 photos there: never "upload"
+
+    def test_the_second_read_comes_10_s_after_a_first_0_and_at_once_is_no_read_wasted(self):
+        """playbook 06: two reads 10 s apart decide "no photos" (the page draws its frame before the rows)"""
+        self.assertEqual(Case([0, 0]).run().sleeps[:1], [10]); self.assertEqual(Case([0, 5]).run().sleeps[:1], [10]); self.assertEqual(Case([5]).run().sleeps, [])
 
     def test_an_upload_that_was_cut_off_is_never_handed_over_as_empty(self):
         c = Case([0, 0], worker=True, before=True).run(); call = c.photos_call()   # photos were sent before: two reads of 0 are doubtful
@@ -191,6 +195,9 @@ class Merimen:
         self.refuse = set()     # files Merimen never stores, and nobody says so
         self.logout = {}        # {n-th write: "before" | "after" | k}: Merimen logs out before / after it landed, or after k of its photos
         self.nw = 0; self.log = []; self.said = {}; self.saved = True; self.counts = True   # counts: the upload page says how many it finished
+        self.blank = 0          # so many reads draw the page without its photos
+        self.late = False       # an upload runs over its time limit: nothing of it is seen yet
+        self.sleeps = []
 
     def path(self, f): return os.path.join(self.b, P, f)
     def plan(self): return json.load(open(os.path.join(phase_b.H, "photoplan.json")))[P]
@@ -209,6 +216,7 @@ class Merimen:
         L = [n for f, n in self.list]
         if script == "chkorder.mjs":
             want = [x[2] for x in self.plan()]; self.log.append(script)
+            if self.blank: self.blank -= 1; L = []
             write(env["LABELS_OUT"], L)
             return f"{P} photos {len(L)} plan {len(want)} mismatch {sum(1 for i, n in enumerate(want) if i >= len(L) or L[i] != n)} x\n(node:1) Warning: noise\n"
         if script == "selcat2.mjs": open(self.cat, "w").write("{}"); return ""
@@ -228,14 +236,16 @@ class Merimen:
 
     def run_(self, script, p, cid, ext, frm, to, win, timeout=0):
         assert (script, p, cid, ext) == ("uploadphotos.mjs", P, "11", "12")
+        if self.late: self.log.append(script); raise TimeoutError
         self.write_(script, [[os.path.basename(f), n] for f, t, n in self.plan()[int(frm):int(to)]]); return f"docs now {len(self.list)}\n"
 
     def sub_run(self, args, **kw):
         tool = os.path.basename(str(args[1])); out = ""
         if tool == "naming.py" and args[2] == "final": write(os.path.join(self.b, "report", f"final_{P}.json"), [{"src": f, "name": n} for f, n in self.desk])
         if tool == "naming.py" and args[2] == "plan": write(os.path.join(phase_b.H, "photoplan.json"), {P: [[self.path(f), "T", n] for f, n in self.desk]})
+        if tool == "photos.py" and self.list:   # its own read shows photos: nothing is sent
+            self.log.append("photos.py read"); return CompletedProcess(args, 0, stdout="", stderr="")
         if tool == "photos.py":   # the whole plan from 0; its exit 75 ends only itself, and it keeps the upload page's own count
-            assert not self.list, self.list
             try: self.write_(tool, [[os.path.basename(f), n] for f, t, n in self.plan()])
             except SystemExit:
                 self.out_ = True
@@ -325,6 +335,58 @@ class PhotoWork(unittest.TestCase):
             m.run()
             if counts: self.check(m); continue
             self.check(m, up[:6] + up[-1:], "photos 7 plan 11")                           # which Tailgates are missing is a guess: none is sent
+
+    def test_photos_of_a_name_merimen_does_not_have_at_all_are_sent_although_they_share_it(self):
+        """review round 2 (2026-12-22): only the group at the cut stays open; before, everything after it was given up when names repeat"""
+        up = [["a.jpg", "a"]] + [[f"b{i}.jpg", "Bumper"] for i in range(4)] + [[f"t{i}.jpg", "Tailgate"] for i in range(4)]
+        m = Merimen(up, held=["a.jpg", "b0.jpg", "b1.jpg"]); m.desk[7][1] = "Tailgate inside"
+        for _ in range(3): m.run()
+        self.check(m, m.desk[:3] + m.desk[5:], "photos 7 plan 9"); self.assertEqual(m.log.count("uploadphotos.mjs"), 1)
+
+    def test_two_reads_of_0_although_photos_are_there_lose_no_name(self):
+        """review round 2: the record then knew only the new names, so every renamed photo stayed unknown for good"""
+        m = Merimen(self.ABC); m.desk = [["b.jpg", "B"], ["a.jpg", "A"], *m.desk[2:]]; m.blank = 2; m.run()
+        self.assertIn("photos.py read", m.log); self.check(m); self.assertNotIn("uploadphotos.mjs", m.log)
+        m.desk[3][1] = "D"; m.blank = 2; m.run(); self.check(m)               # 完成 again
+
+    def test_an_upload_that_ran_over_its_time_is_never_sent_again(self):
+        m = Merimen(self.ABC, held=["a.jpg", "c.jpg", "d.jpg", "e.jpg"]); m.desk[0][1] = "A"; m.late = True; m.run(); m.late = False      # its tab may go on sending
+        for _ in range(3): m.run()
+        self.assertEqual(m.log.count("uploadphotos.mjs"), 1); self.check(m, [["a.jpg", "A"], ["c.jpg", "c"], ["d.jpg", "d"], ["e.jpg", "e"]], "photos 4 plan 5")
+        m.list.append(["b.jpg", "b"]); m.run()                                                   # it lands after all: with its final name, and it stays at the end
+        self.check(m, [["a.jpg", "A"], ["c.jpg", "c"], ["d.jpg", "d"], ["e.jpg", "e"], ["b.jpg", "b"]], "photos 5 plan 5"); self.assertIn("cannot be told by name, left as they are: ['b']", m.out.getvalue())
+
+    def test_a_batch_folder_that_was_moved_sends_no_photo_twice(self):
+        m = Merimen(self.ABC); m.run()
+        f = os.path.join(m.b, f"oldplan_{P}.json"); r = json.load(open(f)); self.assertEqual([x[0] for x in r["plans"][0]], ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"])
+        new = m.b + " moved"; os.rename(m.b, new); m.b = new; m.desk[1][1] = "B"; m.run(); self.check(m); self.assertNotIn("uploadphotos.mjs", m.log)
+        # the record of a version before 2026-12-22 has whole paths, here of the folder's old place
+        write(os.path.join(m.b, f"oldplan_{P}.json"), [["/old/place/" + P + "/" + n, "T", x] for n, x in m.desk]); m.desk[2][1] = "C"; m.run()
+        self.check(m); self.assertNotIn("uploadphotos.mjs", m.log)
+
+    def test_names_written_before_the_first_real_run_are_not_taken_for_the_ones_in_merimen(self):
+        """a TEST run, or naming.py final (and plan) by hand, has put the user's names into final_<P>.json (and photoplan.json) already"""
+        revise = lambda m: json.load(open(os.path.join(m.b, f"revise_{P}.json")))
+        m = Merimen(self.ABC); m.desk[0][1] = "A"; phase_b.TEST = True
+        try: m.run()
+        finally: phase_b.TEST = False
+        self.assertEqual(revise(m), {"new": ["A"], "removed": ["a"]}); m.run(); self.check(m)
+        self.assertEqual(revise(m), {"new": ["A"], "removed": ["a"]})                             # the plan was made on "a": it still has to be revised
+        self.assertFalse(os.path.exists(os.path.join(m.b, "report", f"before_{P}.json")))         # this run reached its end
+        m.desk[1][1] = "B"; m.run(); self.assertEqual(revise(m), {"new": ["B"], "removed": ["b"]}); self.check(m)
+        m = Merimen(self.ABC); m.desk[0][1] = "A"; m.sub_run([0, "naming.py", "final"]); m.run(); self.check(m)
+
+    def test_what_changed_is_still_known_after_a_run_that_was_cut_off(self):
+        m = Merimen(self.ABC); m.desk[0][1] = "A"; m.logout = {0: "before"}; self.assertEqual(m.once(), 75); m.run(); self.check(m)
+        self.assertEqual(json.load(open(os.path.join(m.b, f"revise_{P}.json"))), {"new": ["A"], "removed": ["a"]})
+
+    def test_photos_that_could_be_each_other_are_judged_with_the_names_of_the_run_that_uses_them(self):
+        """review round 2: both were to get one name, so either stood for the other; the relabel did not land, and then they got different names"""
+        up = [["b1.jpg", "b"], ["b2.jpg", "b"], ["b3.jpg", "b"], ["c.jpg", "c"]]
+        m = Merimen(up, held=["b1.jpg", "b3.jpg", "c.jpg"]); m.saved = False
+        for x in m.desk[:3]: x[1] = "Bonnet"
+        m.run(); m.saved = True; m.desk[0][1], m.desk[1][1], m.desk[2][1] = "one", "two", "three"; m.desk[3][1] = "C"; m.run()
+        self.check(m, [["b1.jpg", "b"], ["b3.jpg", "b"], ["c.jpg", "C"]], "photos 3 plan 4")
 
     def test_a_photo_stored_twice_gets_the_same_name_beside_the_first(self):
         m = Merimen(self.ABC, held=["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg", "b.jpg"]); m.desk[1][1] = "B"; m.desk[3][1] = "D"; m.run()

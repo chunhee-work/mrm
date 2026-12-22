@@ -17,7 +17,7 @@ Steps per case, in the order they run (the numbers are the ones in the printed l
     Merimen's own list decides at every step (class Photos), so a run that was cut off is simply run again
 Then Claude: REVISE agent (only if something changed) -> apply_plan.py for these plates (ends with finish.py).
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import H, safe, count_line, ids, wait_login, run, LOGOUT
 
@@ -63,7 +63,7 @@ def fit(M, labels):
 def match(M, old, new, own=None):
     """Which photo is which in Merimen: M = the names in its list, old = the plan it was given -> (rows, gone).
     rows: for each photo, in Merimen's order, its plan row [file, type, name]. One that cannot be told is [None, "", name], and with a 4th field when
-    that makes no difference: every photo it can be gets the same final name (the field is one of these files, for the name and the place).
+    that makes no difference: the files it can be, which all get the same final name (the first one stands for it, for the name and the place).
     gone: the plan rows that are certainly not in Merimen; None = nothing is certain (a name the plan does not have, or has less often).
     A name was set per file at the upload, so a photo that was sent again and landed at the end (2026-11-12 batch 11, TCG9645, VGL7278) is found
     by its name: in-order blocks first (difflib), then the moved ones. A photo that is there twice: the copy goes with it.
@@ -72,8 +72,10 @@ def match(M, old, new, own=None):
     own: the upload page's own count (photos.py keep_own): exactly so many photos are there = the first ones of the plan, although names repeat."""
     import difflib
     from collections import Counter
+    final = {x[0]: x[2] for x in new}
+    def told(x): return x if len(x) < 4 or (len({final.get(f) for f in x[3]}) == 1 and x[3][0] in final) else x[:3]   # a row of an earlier run: these names may differ now
     labels = [x[2] for x in old]; at = list(range(len(M))) if own == len(M) and M == labels[:own] else fit(M, labels)
-    if at is not None: return [old[i] for i in at], [x for i, x in enumerate(old) if i not in at]
+    if at is not None: return [told(old[i]) for i in at], [x for i, x in enumerate(old) if i not in at]
     name = [v[0] for v in maps(old, new)[1].values()]; who = {}   # the final name of every plan row, and the plan places of every name
     for i, l in enumerate(labels): who.setdefault(l, []).append(i)
     got = {}
@@ -84,17 +86,18 @@ def match(M, old, new, own=None):
     for m, l in enumerate(M):
         w = who.get(l, [])
         if m not in got and w: got[m] = ([i for i in w if i not in got.values()] or w)[0]
-        if len(w) == 1 or (w and l not in odd): rows.append(old[got[m]]); continue
-        guess = old[got[m]][0] if len({name[i] for i in w}) == 1 else None
-        rows.append([None, "", l] + ([guess] if guess else []))
+        if len(w) == 1 or (w and l not in odd): rows.append(told(old[got[m]])); continue
+        can = [f for i in sorted(w, key=lambda i: i != got[m]) for f in (old[i][3] if len(old[i]) > 3 else [old[i][0]])]   # the paired one first
+        rows.append(told([None, "", l, can]) if can and None not in can else [None, "", l])
     if Counter(M) - Counter(labels): return rows, None
-    return rows, [x for i, x in enumerate(old) if len(who[x[2]]) == 1 and i not in got.values()]
+    # certainly gone: the only photo of its name, and every photo of a name the list does not have at all (an upload cut off before them)
+    return rows, [x for i, x in enumerate(old) if (len(who[x[2]]) == 1 or x[2] not in M) and i not in got.values()]
 
 
 def moves(rows, new):
     """For the photos Merimen holds (rows, in its order): the relabel map, the reorder map (new places 1..n without a hole: a photo that is
     not in Merimen has none), and the rows as they stand after the relabel and after the reorder."""
-    lab, ordm = maps([[x[3] if len(x) > 3 else x[0], x[1], x[2]] for x in rows], new)
+    lab, ordm = maps([[x[3][0] if len(x) > 3 else x[0], x[1], x[2]] for x in rows], new)
     order = sorted(range(len(rows)), key=lambda i: ordm[str(i + 1)][1])
     for k, i in enumerate(order, 1): ordm[str(i + 1)][1] = k
     named = [[x[0], x[1], ordm[str(i + 1)][0]] for i, x in enumerate(rows)]
@@ -111,31 +114,42 @@ def holds(M, plans):
     return [r if all(x[i][0] == r[0] for x in same) else [None, "", r[2]] for i, r in enumerate(best)], {r[0] for r in best} - {None}
 
 
-def before_plan(b, p, ppf):
-    """The photo plan Phase A uploaded, from this batch's own report/final_<P>.json. photoplan.json is keyed by plate, so another case of the same
-    car may have written it since: it is used only when it names this batch's photos."""
-    d = os.path.join(b, p)
-    try: return [[os.path.join(d, r["src"]), "", r["name"]] for r in json.load(open(os.path.join(b, "report", f"final_{p}.json")))]
-    except (OSError, ValueError, KeyError): pass
+def rel(plan, b, p):
+    """The plan with every photo as its path inside the case folder: the same photo when the batch folder was moved or is reached by another path."""
+    d = os.path.join(b, p) + os.sep
+    def cut(f): return f if not f or not os.path.isabs(f) else f[len(d):] if f.startswith(d) else f.rsplit(f"/{p}/", 1)[-1]
+    return [[cut(x[0]), *x[1:]] for x in plan]
+
+
+def before_plans(b, p, ppf):
+    """The photo plans Phase A can have uploaded, the likeliest first (Merimen's list says which: holds): report/before_<P>.json (kept by a run that
+    did not reach its end, or a TEST), report/final_<P>.json (naming.py final, run by hand, writes the user's names there), and photoplan.json. That
+    one is keyed by plate, so another case of the same car may have written it since: only when it names this batch's photos."""
+    out = []
+    for x in ("before", "final"):
+        try: out.append([[r["src"], "", r["name"]] for r in json.load(open(os.path.join(b, "report", f"{x}_{p}.json")))])
+        except (OSError, ValueError, KeyError): pass
     try: rows = json.load(open(ppf)).get(p, [])
     except (OSError, ValueError): rows = []
-    return rows if all(os.path.dirname(x[0]) == d for x in rows) else []
+    if all(x[0].startswith(os.path.join(b, p) + os.sep) for x in rows): out.append(rel(rows, b, p))
+    return out
 
 
 SENDS = 2   # how often Phase B sends one photo that Merimen does not have
+RAN_OVER = "ABORT batch (ran over)"
 
 
 class Photos:
     """What Merimen holds for one case. <batch>/oldplan_<P>.json = {"plans": what the list can be, the newest first (holds() tells which), "sent":
     {file: times}}. It is written BEFORE every write to Merimen, so the next run (after a logout, a restart, a crash) goes on from Merimen's own
     list: no photo is sent twice and no name lands on another photo."""
-    def __init__(self, p, ids, b, plan, keep):
+    def __init__(self, p, ids, b, plans, keep):
         self.p, self.ids, self.b, self.keep = p, ids, b, keep
         self.f = os.path.join(b, f"oldplan_{p}.json"); self.own = os.path.join(b, f"photos_own_{p}"); self.M = None; self.count = None; self.line = ""; self.unsure = ()
         try: r = json.load(open(self.f))
         except (OSError, ValueError): r = None
         self.first = r is None   # no Phase B of this case ran before
-        if self.first or isinstance(r, list): r = {"plans": [x for x in (r, plan) if x]}   # a list = the file of a run before 2026-12-22, which may have written `plan` since
+        if self.first or isinstance(r, list): r = {"plans": [x for x in (r and rel(r, b, p), *plans) if x]}   # a list = the file of a run before 2026-12-22, which may have written a plan since
         self.sent = r.get("sent") or {}; self.note(r.get("plans") or [[]])
 
     def note(self, plans):
@@ -169,8 +183,8 @@ class Photos:
 
     def send(self, frm, to):
         """photoplan.json [frm, to) = photos of the final plan with their final names, in windows of 30. "" when the script says it ended, else why not."""
-        try: o = run("uploadphotos.mjs", self.p, *self.ids, str(frm), str(to), "30", timeout=1200 * -(-(to - frm) // 30))   # above the script's own 900 s wait
-        except subprocess.TimeoutExpired: o = "ABORT batch (ran over)"   # review r14: a run over its limit is a cut upload, never a crash of Phase B
+        try: o = run("uploadphotos.mjs", self.p, *self.ids, str(frm), str(to), "30", timeout=3600 * -(-(to - frm) // 30))   # as photos.py: the script gives up 900 s after the LAST photo that landed
+        except subprocess.TimeoutExpired: o = RAN_OVER   # review r14: a run over its limit is a cut upload, never a crash of Phase B
         if any(x in o for x in LOGOUT): wait_login(); return "Merimen logged out"   # the worker's run ends here (exit 75): the next one goes on from the list
         why = [l for l in o.splitlines() if "ABORT batch" in l or "reading 'value'" in l] or ([] if "docs now" in o else ["it did not end"])
         return why[0][:150] if why else ""
@@ -196,6 +210,7 @@ class Photos:
             part = new[frm:to]; self.note([rows + part, rows])
             print(f"   {self.p}: {to - frm} photo(s) not in Merimen, sent with the final name: {[x[2] for x in part][:6]}", flush=True)
             why = self.send(frm, to)
+            if why == RAN_OVER: self.sent.update({x[0]: SENDS for x in part}); self.note(self.plans)   # its tab may go on sending: never sent again (photos.py)
             if why: print(f"   {self.p}: that upload stopped before its end: {why}", flush=True); break
             for x in part: self.sent[x[0]] = self.sent.get(x[0], 0) + 1   # sent to the end: when Merimen still does not have it, once more, then never again
             rows = rows + part; self.note([rows])
@@ -230,10 +245,16 @@ def main():
     b, db, plates = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]   # the node scripts run in ~/mrm-bot
     rep = os.path.join(b, "report")
     data = {p: json.load(open(os.path.join(b, "data", p + ".json"))) for p in plates}
-    before = {p: names(os.path.join(rep, f"final_{p}.json")) for p in plates}       # Phase A = the model's names
+    # the names the head start was made with (Phase A = the model's names). naming.py final writes over final_<P>.json at once, so they are kept
+    # beside it until a run of this plate reaches its end: a run that broke and is started again, or a TEST, still finds what changed since
+    bef = {p: os.path.join(rep, f"before_{p}.json") for p in plates}
+    for p in plates:
+        fin = os.path.join(rep, f"final_{p}.json")
+        if not os.path.exists(bef[p]) and os.path.exists(fin): shutil.copyfile(fin, bef[p] + ".tmp"); os.replace(bef[p] + ".tmp", bef[p])
+    before = {p: names(bef[p]) for p in plates}
     PPF = os.environ.get("PHOTOPLAN") or os.path.join(H, "photoplan.json")
     I = ids(os.path.join(b, "ids.txt"))
-    C = {p: Photos(p, I.get(p, ()), b, before_plan(b, p, PPF), not TEST) for p in plates}
+    C = {p: Photos(p, I.get(p, ()), b, before_plans(b, p, PPF), not TEST) for p in plates}
     zero = []   # plates whose list THIS run read as 0 twice (both reads readable)
     if not TEST:   # a marker from an earlier run says nothing about this one (names_ready_<P> = final names, photo plan and draft of this run are written)
         for p in plates:
@@ -241,7 +262,8 @@ def main():
             except OSError: pass
         wait_login(start=True)
         for p in plates:   # what Merimen holds, before anything changes
-            for _ in range(2):   # 2026-11-12: a flaky page load reads 0 photos -> read once more before deciding "upload"
+            for again in range(2):   # 2026-11-12: a flaky page load reads 0 photos -> read once more, 10 s later (playbook 06), before deciding "upload"
+                if again: time.sleep(10)
                 if C[p].look() is None:   # no count line (a logged-out or broken page): unreadable, never "0 photos" (a second upload, review r4).
                     # Raised with a clear reason: the worker puts a crashed run back by itself, nothing was changed yet
                     raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
@@ -259,7 +281,7 @@ def main():
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
     if o.returncode != 0:
         print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
-    newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
+    newplan = {p: rel(json.load(open(PPF)).get(p, []), b, p) for p in plates}
     # 2026-12-22 speed job: the Step 2 draft needs only the final names, never the photos in Merimen, so it is built BEFORE the photo work
     # (it used to wait for the whole upload / relabel). Then names_ready_<P> says: final names, extras, photoplan and draft are written.
     # Nothing the planner or apply_plan reads is written after this point (photo work only talks to Merimen and writes relabel_/reorder_/oldplan_ files).
@@ -292,7 +314,7 @@ def main():
     print("3 photos: start", flush=True)   # read by the worker (mac_run.PHOTO_START): the first write to Merimen of this run comes after this line
     if zero:   # PHOTOS_ZERO_READ (2026-12-22): photos.py need not read these lists a third and fourth time. Never for a case a Phase B before this
         # one worked on (it may have sent photos): photos.py keeps its own full check there
-        for p in zero: C[p].note([newplan[p]])
+        for p in zero: C[p].note([newplan[p], *C[p].plans])   # the plan before stays: when photos are there after all, the list says whose names they have
         subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *zero],
                        env={**os.environ, "PHOTOS_ZERO_READ": ",".join(p for p in zero if C[p].first)})
     for p in plates:
@@ -301,6 +323,7 @@ def main():
         if p in zero: print(f"3 {p}: upload with final names"); C[p].look()
         else: C[p].now = False   # read against the plan file before this run changed it: the check line is read again
         C[p].finish(newplan[p])
+        if os.path.exists(bef[p]): os.remove(bef[p])
 
 
 if __name__ == "__main__":

@@ -90,6 +90,7 @@ describe('uploadphotos', { concurrency: 4 }, () => {
   test('WIN 30, a photo type the page does not know in the second window: the run stops there, nothing is sent behind the gap and "docs now" is not said (website behaviour)', async () => {
     const k = mk(70, {}, 35), r = await go(k, 0, 999, 30);
     assert.ok(r.out.includes('"bad":["type5"]') && r.out.includes('ABORT batch'), r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 30$/m, r.note);
     assert.ok(!/docs now/.test(r.out), r.note);
     assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, 30), r.note);
   });
@@ -102,6 +103,7 @@ describe('uploadphotos', { concurrency: 4 }, () => {
   test('WIN 30, the upload page does not load twice: the run ends with an error and without "docs now", the third window is not sent', async () => {
     const k = mk(70, { failUpload: [2, 3] }), r = await go(k, 0, 999, 30);
     assert.notEqual(r.code, 0, r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 30$/m, r.note);
     assert.ok(!/docs now/.test(r.out), r.note);
     assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, 30), r.note);
   });
@@ -179,8 +181,12 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     const k = mk(45), r = await go(k, 0, 999, 30);
     assert.deepEqual([...r.err.matchAll(/window (\d+): (\d+) photos in [\d.]+ s/g)].map((m) => [m[1], m[2]]), [['0', '30'], ['30', '15']], r.note);
   });
-  test('session lapsed before the upload: LOGGEDOUT line, nothing sent', async () => {
+  test('session lapsed before the upload: LOGGEDOUT line, nothing sent; a run that goes on from 30 says that those 30 are in', async () => {
     const k = mk(5, { loggedOut: true }), r = await go(k);
+    assert.ok(!/finished in order/.test(r.err), r.note);
+    const m = mk(40, { loggedOut: true }), q = await go(m, 30, 40);
+    assert.ok(q.out.includes(`${m.plate} LOGGEDOUT`), q.note);
+    assert.equal(q.err.match(/^uploadphotos: \S+ finished in order: 30$/gm)?.length, 1, q.note);
     assert.ok(r.out.includes(`${k.plate} LOGGEDOUT: the upload page shows the Merimen login`), r.note);
     assert.equal(k.c.posts.length, 0, r.note);
     assert.equal(r.code, 0, r.note);

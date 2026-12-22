@@ -303,20 +303,23 @@ class Model(unittest.TestCase):
     """Step 1 on the website worker: a car whose name is not in Merimen's list takes the closest option and the case goes on (owner 2026-12-22)."""
     LIST = {"TOYOTA": [{"v": "11", "t": "Vios 2019 To 2023 4 Dr Sal 1.5 G (A) [01/19-12/23]"}, {"v": "12", "t": "Hilux 2016 On 4 Dr Pickup 2.4 G (A) [05/16-]"}], "SUZUKI": [{"v": "", "t": "--"}]}
 
-    def main(self, make, name, dump="", **veh):
-        """-> how main() ended: the script it asked for after step 1, or its exit code. `dump` = what dumpmodels_sinar.mjs prints"""
+    INSURERS = ["34=Lonpac Insurance Bhd", "61=Liberty General Insurance", "18=AIG Malaysia"]
+
+    def main(self, make, name, dump="", case=None, place="", votes=None, worker=True, **veh):
+        """-> how main() ended: the script it asked for after step 1, or its exit code. `dump` = what dumpmodels_sinar.mjs prints; case = more of
+        the case data, place = the accident place; votes = {question: (answer, how sure)} of the second check on the insurers"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); b = os.path.join(d, "batch"); H = os.path.join(d, "h"); asked = []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), H): os.makedirs(x)
-        with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump(self.LIST, f)
-        with open(os.path.join(b, "data", "AAA1.json"), "w") as f: json.dump({"case": {"veh": {"make": make, "rcModel": name, **veh}}, "report": {"veh": {}}}, f)
+        with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump({**self.LIST, "__ins3": self.INSURERS}, f)
+        with open(os.path.join(b, "data", "AAA1.json"), "w") as f: json.dump({"case": {"veh": {"make": make, "rcModel": name, **veh}, **(case or {})}, "report": {"veh": {}, "accPlace": place}}, f)
         open(os.path.join(b, "report", "rows_AAA1.json"), "w").close()
         def safe(script, *a, **k):
             asked.append(script)
             if script != "dumpmodels_sinar.mjs": raise Step3.Reached(script)
             return dump
-        jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
+        jev = types.ModuleType("judgments"); jev.ask = (lambda state, qs: votes) if votes else None; jev.answer = lambda r, k: r[k]      # never the outside service
         with contextlib.ExitStack() as st:
-            for k, v in {"H": H, "safe": safe, "run": safe, "wait_login": lambda *a, **k: None, "WORKER": True, "T": {}, "LANES": False}.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
+            for k, v in {"H": H, "safe": safe, "run": safe, "wait_login": lambda *a, **k: None, "WORKER": worker, "T": {}, "LANES": False}.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
             st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
             st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, "AAA1"])); out = io.StringIO(); st.enter_context(contextlib.redirect_stdout(out))
             try: A.main(); end = "ended"
@@ -337,6 +340,23 @@ class Model(unittest.TestCase):
         self.assertEqual(self.veh["modelValue"], "12"); self.assertEqual(self.veh["modelText"], "TOYOTA " + self.LIST["TOYOTA"][1]["t"])
         self.assertIn('   AAA1 MODEL NOT IN MERIMEN\'S LIST: the RC says "TOYOTA / FORTUNER 2.4 VRZ", the closest TOYOTA was used (Hilux 2016', self.out); self.assertNotIn("STOP", self.out)
 
+    def test_a_second_check_that_reads_another_insurer_or_branch_is_a_note_and_the_case_goes_on(self):
+        """review round 2 (2026-12-22): on the worker the line reached nobody, and Merimen locks both after the save"""
+        case = {"insName": "LONPAC INS", "insCOID": "34", "client": {"insName": "TUNE", "insCOID": "18"}}; car = ("TOYOTA", "VIOS 1.5G")
+        votes = {"ins": ("Liberty General Insurance", 0.93), "cli": ("__none__", 0.81)}
+        self.assertEqual(self.main(*car, case=case, votes=votes), "wl.mjs"); self.assertNotIn("Jev", self.out)
+        self.assertIn("   NOTE AAA1: the at-fault insurer 'LONPAC INS' was entered as Lonpac Insurance Bhd, a second check reads Liberty General Insurance: check it in Merimen before submitting\n", self.out)
+        self.assertIn("   NOTE AAA1: the client insurer 'TUNE' was entered as AIG Malaysia, a second check reads none of Merimen's insurers: check it in Merimen before submitting\n", self.out)
+        self.main(*car, case=case, votes=votes, worker=False)                 # the owner's Mac: re-read before the create
+        self.assertNotIn("NOTE", self.out); self.assertIn("AAA1: ⚠️ Jev at-fault insurer 'LONPAC INS' = Liberty General Insurance (0.93), ours Lonpac", self.out)
+        self.main(*car, case=case, votes={"ins": ("Lonpac Insurance Bhd", 0.99), "cli": ("Liberty General Insurance", 0.79)})      # agrees / is not sure
+        self.assertNotIn("NOTE", self.out); self.assertIn("   AAA1: Jev agrees on insurer\n", self.out)
+        case = {"insName": "LIBERTY", "insCOID": "61", "branchMatch": "Johor"}; yes = ("Liberty General Insurance", 0.99)
+        self.main(*car, case=case, place="JALAN AMPANG", votes={"ins": yes, "br": ("Klang Valley", 0.95)})
+        self.assertIn("   NOTE AAA1: the Liberty branch for 'JALAN AMPANG' was entered as Johor, a second check reads Klang Valley: check it in", self.out)
+        self.main(*car, case={**case, "branchMatch": "Klang"}, place="JALAN AMPANG", votes={"ins": yes, "br": ("Klang Valley", 0.95)}); self.assertNotIn("NOTE", self.out)
+        self.main(*car, case=case); self.assertIn("   AAA1: Jev option check skipped: ", self.out)      # no answer: nothing is said about the insurer
+
     def test_a_make_without_options_is_said_as_what_it_is(self):
         self.assertEqual(self.main("BUGATTI", "VEYRON", dump="NOOPTION BUGATTI\n"), "exit 1"); self.assertEqual(self.dumps, 1)
         self.assertIn("   STOP: AAA1 not created: the car make BUGATTI is not in Merimen's list of makes\n", self.out)
@@ -348,22 +368,30 @@ class Redo(unittest.TestCase):
     """The website worker's second try (REDO=5,6,7 ...): steps 1-4 find the case and make none, then only the steps named run."""
     GOOD = "AAA1: PD=10.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%"
 
-    def main(self, redo, out=None, lanes=True, safe=None, files=()):
-        """out = {script: its output}; safe(name, ...) answers before it (None = it does not); files = PDFs in the case folder -> how main() ended"""
+    def main(self, redo, out=None, lanes=True, safe=None, files=(), made=True, before=None, plan=None, typed=lambda b: b):
+        """out = {script: its output}; safe(name, ...) answers before it (None = it does not); files = PDFs in the case folder; made = an earlier
+        run made the case (its ids.txt line is there from the start); before = {name: text} of files an earlier run left in the batch folder;
+        plan = the photo plan of the case [[file, type, name]]; typed(b) = the batch folder as it stands on the command line -> how main() ended"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); self.ran = ran = []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(b, "AAA1"), os.path.join(H, "s2")): os.makedirs(x)
         for path, what in ((os.path.join(H, "model_opts_sinar.json"), {"TOYOTA": [{"v": "1", "t": "VIOS"}]}), (os.path.join(b, "report", "rows_AAA1.json"), []),
                            (os.path.join(H, "report_batch.json"), {"AAA1": {"veh": {}}}),      # step 5 of the first run wrote it
                            (os.path.join(b, "data", "AAA1.json"), {"case": {"veh": {"make": "TOYOTA", "modelValue": "1"}, "acc": {}}, "report": {"veh": {}}})):
             with open(path, "w") as f: json.dump(what, f)
-        with open(os.path.join(b, "ids.txt"), "w") as f: f.write("AAA1 7000001 e1\n")
-        for x in files:
-            with open(os.path.join(b, "AAA1", x), "w") as f: f.write("%PDF-1.4")
+        def write(name, text):
+            with open(os.path.join(b, name), "w") as f: f.write(text)
+        def pick(*a):      # step 1: after main() has read which cases an earlier run made
+            write("ids.txt", "AAA1 7000001 e1\n"); return {"pick": "1", "status": "OK", "text": "VIOS", "top": []}
+        if made: pick()
+        for x in files: write(os.path.join("AAA1", x), "%PDF-1.4")
+        for x, text in (before or {}).items(): write(x, text)
+        if plan:
+            with open(os.path.join(H, "photoplan.json"), "w") as f: json.dump({"AAA1": plan}, f)
         said = {"wl.mjs": "AAA1 7000001 e1\n", "disclabourpar.mjs": self.GOOD, "reportpar.mjs": "AAA1: dsp_selection ✅\nAAA1: names mgr=1 adj=1", **(out or {})}
         first = safe
         def safe(name, *a, **k):
             ran.append(name); r = first and first(name, *a, **k); return said.get(name, "") if r is None else r
-        stubs = {"H": H, "safe": safe, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
+        stubs = {"H": H, "safe": safe, "wait_login": lambda *a, **k: None, "pick": pick,
                  "WORKER": True, "REDO": redo, "LANES": lanes, "T": {}}
         jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
         done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -371,10 +399,33 @@ class Redo(unittest.TestCase):
             for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
             st.enter_context(mock.patch.object(A.subprocess, "run", lambda *a, **k: ran.append("python") or done))
             st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
-            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, "AAA1"])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
+            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", typed(b), "AAA1"])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
             try: A.main(); end = "ended"
             except SystemExit as e: end = f"exit {e.code}"
         self.out = o.getvalue(); return end
+
+    def test_photos_without_a_name_are_left_for_phase_b(self):
+        """review round 2 (2026-12-22): sent without a name, a photo cannot be told apart in Merimen later, so the user's name never reached it"""
+        for worker in ("1", ""):
+            with mock.patch.dict(os.environ, {"MRM_WORKER": worker, "DONE_PLATES": ""}):
+                self.assertEqual(self.main(["10"], plan=[["/x/1.jpg", "T", "Hood"], ["/x/2.jpg", "T", ""], ["/x/3.jpg", "T", None]]), "ended")
+                self.assertEqual(self.ran, ["wl.mjs"]); self.assertIn("   AAA1: 2 photo(s) have no name yet — left for phase_b.py (all go up with the final names)\n", self.out)
+                self.main(["10"], plan=[["/x/1.jpg", "T", "Hood"], ["/x/2.jpg", "T", "Hood 2"]]); self.assertEqual(self.ran, ["wl.mjs", "chkorder.mjs", "python"])
+
+    def test_the_names_phase_b_kept_go_when_phase_a_writes_its_own_again(self):
+        self.assertEqual(self.main([], lanes=False, before={os.path.join("report", "before_AAA1.json"): "[]"}), "ended", self.out)
+        self.assertFalse(os.path.exists(os.path.join(self.b, "report", "before_AAA1.json")))
+        self.main(["10"], before={os.path.join("report", "before_AAA1.json"): "[]"}); self.assertTrue(os.path.exists(os.path.join(self.b, "report", "before_AAA1.json")))      # step 9 did not run
+
+    def test_a_batch_folder_typed_as_a_relative_path_is_given_whole_to_the_page_scripts(self):
+        """they run in ~/mrm-bot: photos, PDFs and lists under a relative path are not found there"""
+        given = []
+        def safe(name, *a, **k):
+            given.extend(x for x in a if isinstance(x, str) and "_ids_ok" in x)
+            if name == "uploadpar.mjs":
+                with open(a[2]) as f: given.extend(x["path"] for x in json.load(f)["AAA1"]["files"])
+        self.assertEqual(self.main([], lanes=False, safe=safe, files=["AAA1 GERAN.pdf"], typed=os.path.relpath), "ended", self.out)
+        self.assertTrue(len(given) >= 2 and all(os.path.isabs(x) for x in given), given)
 
     def test_only_the_steps_named_run_in_the_order_of_lane_1(self):
         for redo, want in ((["7"], ["wl.mjs", "narrpar.mjs"]), (["6", "7"], ["wl.mjs", "disclabourpar.mjs", "narrpar.mjs"]),
@@ -398,23 +449,24 @@ class Redo(unittest.TestCase):
 class Documents(unittest.TestCase):
     """step 8 on the website worker: only what Merimen's list lacks is sent, what is still missing is sent once more, and the last line of
     every case says what its list holds (the worker makes a short or unread list a note: worker/autopilot_worker/mac_run.py _checks_a)."""
-    FILES = ("AAA1 GERAN.pdf", "AAA1 POLICE REPORT.pdf", "JPJ SEARCH AAA1.pdf")      # sent as DOC, P.REPORT, JPJ SEARCH
+    FILES = ("AAA1 GERAN.pdf", "AAA1 POLICE REPORT.pdf", "JPJ SEARCH AAA1.pdf")      # sent as RC, P.REPORT, JPJ SEARCH
 
-    def step8(self, lists, uploads=("",), files=FILES):
+    def step8(self, lists, uploads=("",), files=FILES, made=False, before=None):
         """lists = what each read of the document list prints (the last one repeats), uploads = what each uploadpar.mjs run prints (an
-        exception is raised) -> [the names each upload sent]"""
-        t = Redo(); self.addCleanup(t.doCleanups); lists, uploads, self.sent, self.reads = list(lists), list(uploads), [], 0
+        exception is raised) -> [the names each upload sent] (self.paths: the files); made / before: see Redo.main"""
+        t = Redo(); self.addCleanup(t.doCleanups); lists, uploads, self.sent, self.paths, self.reads = list(lists), list(uploads), [], [], 0
         def safe(name, *a, **k):
             if name == "listdocs_pdf.mjs":
                 self.reads += 1; return lists.pop(0) if len(lists) > 1 else lists[0]
             if name == "uploadpar.mjs":
-                with open(a[2]) as f: self.sent.append([x["fdesc"] for x in json.load(f)[a[0]]["files"]])
+                with open(a[2]) as f: up = json.load(f)[a[0]]["files"]
+                self.sent.append([x["fdesc"] for x in up]); self.paths.append([os.path.basename(x["path"]) for x in up])
                 r = uploads.pop(0) if len(uploads) > 1 else uploads[0]
                 if isinstance(r, Exception): raise r
                 return r
             return None
         with mock.patch.dict(os.environ, {"MRM_WORKER": "1", "TEST": ""}):
-            self.assertEqual(t.main([], lanes=False, safe=safe, files=files), "ended", t.out)
+            self.assertEqual(t.main([], lanes=False, safe=safe, files=files, made=made, before=before), "ended", t.out)
         said = [l.strip() for l in t.out.splitlines() if "PDF rows in Merimen = " in l]
         self.assertEqual(len(said), 1, t.out); self.last = said[0].split("AAA1: PDF rows in Merimen = ")[1]; self.out = t.out
         return self.sent
@@ -424,32 +476,73 @@ class Documents(unittest.TestCase):
         return "".join(f"ROW: {i} 22/12/2026 {n} Load PDF\n" for i, n in enumerate(names, 1)) + f"{len(names)}\n"
 
     def test_a_complete_list_sends_nothing(self):
-        self.assertEqual(self.step8([self.rows("DOC", "P.REPORT", "JPJ SEARCH")]), []); self.assertEqual((self.last, self.reads), ("3 of 3", 1))
+        self.assertEqual(self.step8([self.rows("RC", "P.REPORT", "JPJ SEARCH")]), []); self.assertEqual((self.last, self.reads), ("3 of 3", 1))
 
     def test_a_new_case_sends_all_and_the_list_after_it_is_said(self):
-        self.assertEqual(self.step8(["0\n", self.rows("DOC", "P.REPORT", "JPJ SEARCH")]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")
+        self.assertEqual(self.step8(["0\n", self.rows("RC", "P.REPORT", "JPJ SEARCH")]), [["RC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")
 
     def test_only_the_missing_one_is_sent_and_once_more_when_it_does_not_arrive(self):
-        short = self.rows("DOC", "JPJ SEARCH")
-        self.assertEqual(self.step8([short, short, self.rows("DOC", "JPJ SEARCH", "P.REPORT")]), [["P.REPORT"], ["P.REPORT"]]); self.assertEqual(self.last, "3 of 3")
+        short = self.rows("RC", "JPJ SEARCH")
+        self.assertEqual(self.step8([short, short, self.rows("RC", "JPJ SEARCH", "P.REPORT")]), [["P.REPORT"], ["P.REPORT"]]); self.assertEqual(self.last, "3 of 3")
         self.assertEqual(self.step8([short]), [["P.REPORT"], ["P.REPORT"]]); self.assertEqual(self.last, "2 of 3, missing P.REPORT   [not blocking, carrying on]")
 
     def test_an_upload_that_left_nothing_is_sent_again_only_after_a_second_read(self):
-        full = self.rows("DOC", "P.REPORT", "JPJ SEARCH")
-        self.assertEqual(self.step8(["0\n", "0\n", "0\n", full]), [["DOC", "P.REPORT", "JPJ SEARCH"]] * 2); self.assertEqual(self.last, "3 of 3")
-        self.assertEqual(self.step8(["0\n", "0\n", full]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")   # the second read shows them
-        self.step8(["0\n"]); self.assertEqual((len(self.sent), self.last), (2, "0 of 3, missing DOC, P.REPORT, JPJ SEARCH   [not blocking, carrying on]"))
+        full = self.rows("RC", "P.REPORT", "JPJ SEARCH")
+        self.assertEqual(self.step8(["0\n", "0\n", "0\n", full]), [["RC", "P.REPORT", "JPJ SEARCH"]] * 2); self.assertEqual(self.last, "3 of 3")
+        self.assertEqual(self.step8(["0\n", "0\n", full]), [["RC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")   # the second read shows them
+        self.step8(["0\n"]); self.assertEqual((len(self.sent), self.last), (2, "0 of 3, missing RC, P.REPORT, JPJ SEARCH   [not blocking, carrying on]"))
 
     def test_an_upload_that_ran_over_is_never_sent_again(self):
         for up in (subprocess.TimeoutExpired("uploadpar.mjs", 2400), "AAA1 RANOVER: the upload run passed its 2200 s limit"):
-            self.assertEqual(len(self.step8(["0\n", self.rows("DOC")], [up])), 1); self.assertEqual(self.last, "1 of 3, missing P.REPORT, JPJ SEARCH   [not blocking, carrying on]")
+            self.assertEqual(len(self.step8(["0\n", self.rows("RC")], [up])), 1); self.assertEqual(self.last, "1 of 3, missing P.REPORT, JPJ SEARCH   [not blocking, carrying on]")
 
     def test_a_list_nobody_could_read_sends_nothing_and_says_so(self):
         self.assertEqual(self.step8(["-1\n"]), []); self.assertEqual((self.last, self.reads), ("? of 3   [not blocking, carrying on]", 2))
-        self.assertEqual(self.step8(["0\n", "-1\n"]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "? of 3   [not blocking, carrying on]")
+        self.assertEqual(self.step8(["0\n", "-1\n"]), [["RC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "? of 3   [not blocking, carrying on]")
 
     def test_rows_that_match_no_file_leave_it_open_which_one_is_missing(self):
         self.assertEqual(self.step8([self.rows("SCAN")]), []); self.assertEqual(self.last, "1 of 3   [not blocking, carrying on]")
+        # a row under another name can be either of the two: a wrong guess puts a document there twice
+        self.assertEqual(self.step8([self.rows("JPJ SEARCH", "SCAN")]), []); self.assertEqual(self.last, "2 of 3   [not blocking, carrying on]")
+
+    # --- review round 2 (2026-12-22): two PDFs under one name, and the names themselves
+    TWO = ("AAA1 GERAN.pdf", "AAA1 part 1.pdf", "AAA1 part 2.pdf")      # RC, DOC (AAA1_DOC.pdf), DOC (AAA1_DOC_2.pdf)
+
+    def step8_two(self, *a, **k):
+        self.step8(*a, files=self.TWO, **k); return self.sent
+
+    def test_of_two_files_with_one_name_the_one_that_did_not_land_is_sent_again(self):
+        said = "AAA1: uploaded 2/3 docsInList=2 UNCONFIRMED DOC\nAAA1 NOT CONFIRMED FILES {}\n"
+        for lost in ("AAA1_DOC.pdf", "AAA1_DOC_2.pdf"):
+            self.assertEqual(self.step8_two(["0\n", self.rows("RC", "DOC"), self.rows("RC", "DOC", "DOC")], [said.format(lost), "AAA1: uploaded 1/1 docsInList=3\n"]),
+                             [["RC", "DOC", "DOC"], ["DOC"]])
+            self.assertEqual((self.last, self.paths[-1]), ("3 of 3", [lost]))
+        # both came in the end (one landed late): nothing is sent a second time
+        self.assertEqual(len(self.step8_two(["0\n", self.rows("RC", "DOC", "DOC")], [said.format("AAA1_DOC.pdf")])), 1); self.assertEqual(self.last, "3 of 3")
+
+    def test_of_two_files_with_one_name_nobody_knows_which_is_missing(self):
+        self.assertEqual(self.step8_two([self.rows("RC", "DOC")]), []); self.assertEqual(self.last, "2 of 3   [not blocking, carrying on]")
+        # what is known to be missing beside them still goes up
+        self.assertEqual(self.step8_two([self.rows("DOC"), self.rows("DOC", "RC")]), [["RC"]]); self.assertEqual(self.last, "2 of 3   [not blocking, carrying on]")
+
+    def test_the_run_after_a_logout_knows_which_file_did_not_land(self):
+        self.assertEqual(self.step8_two([self.rows("RC", "DOC"), self.rows("RC", "DOC", "DOC")], before={"docs_lost_AAA1.txt": "AAA1_DOC_2.pdf"}), [["DOC"]])
+        self.assertEqual((self.last, self.paths), ("3 of 3", [["AAA1_DOC_2.pdf"]]))
+
+    def test_a_list_with_a_row_too_many_is_said(self):
+        self.assertEqual(self.step8([self.rows("RC", "P.REPORT", "JPJ SEARCH", "DOC")]), []); self.assertEqual(self.last, "4 of 3")
+
+    def test_an_empty_list_of_a_case_an_earlier_run_worked_on_is_read_twice(self):
+        full = self.rows("RC", "P.REPORT", "JPJ SEARCH")
+        self.assertEqual(self.step8(["0\n", full], made=True), []); self.assertEqual((self.last, self.reads), ("3 of 3", 2))
+        self.assertEqual(len(self.step8(["0\n", "0\n", full], made=True)), 1); self.assertEqual((self.last, self.reads), ("3 of 3", 3))
+
+    def test_the_document_names_are_the_ones_of_playbook_06(self):
+        for f, name in (("BNN6055 GERAN.pdf", "RC"), ("bnn6055 rc.pdf", "RC"), ("BNN6055 POLICY.pdf", "INS"), ("BNN6055 INS.pdf", "INS"), ("POLIS INSURANS BNN6055.pdf", "INS"),
+                        ("BNN6055 POLICE REPORT.pdf", "P.REPORT"), ("BNN6055 P.REPORT.pdf", "P.REPORT"), ("LAPORAN POLIS.pdf", "P.REPORT"), ("AMENDED KEPUTUSAN KES BNN6055.pdf", "P.REPORT"),
+                        ("JPJ SEARCH WXY1234.pdf", "JPJ SEARCH"), ("BNN6055 TP INS.pdf", "JPJ SEARCH"), ("BNN6055 TP INSURANCE.pdf", "JPJ SEARCH"),
+                        ("BNN6055.pdf", "DOC"), ("BNN6055 COVER NOTE.pdf", "DOC"), ("TOPINS scan.pdf", "DOC"), ("MARCH.pdf", "DOC")):
+            self.assertEqual(A.doc_name(f), name, f)
 
 
 if __name__ == "__main__":

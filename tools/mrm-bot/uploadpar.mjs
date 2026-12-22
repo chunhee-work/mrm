@@ -33,16 +33,16 @@ async function pdfRows(pg,D,wait,hold=300){
   return pg.evaluate(()=>[...document.querySelectorAll('tr')].filter(tr=>(/^\s*\d+\s/.test(tr.innerText)&&/Load PDF/.test(tr.innerText))).length).catch(()=>-1);
 }
 async function uploadOne(ctx,PLATE){
-  const D=U[PLATE]; let done=0; const unconf=[];
+  const D=U[PLATE]; let done=0; const unconf=[], lost=[];   // the names of the files not confirmed, and which files they are (two may share a name)
   const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000,1000);
   for(const [fi,file] of D.files.entries()){
     // review r10: past the run's own limit no new upload is started (one closed after Start upload could still land): the rest are
     // left unconfirmed and RANOVER tells phase_a not to send any of them a second time
-    if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)) unconf.push(f.fdesc); console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
+    if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)){ unconf.push(f.fdesc); lost.push(f.path.split('/').pop()); } console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
     if(before<0) before=await pdfRows(chk,D,8000,1000);   // the first read did not load: read again before every file, never guess
     const page=await ctx.newPage();
-    let pop=null, counted=false; page.on('popup',p=>{pop=p;});
-    const note=()=>{counted=true; unconf.push(file.fdesc);};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
+    let pop=null, counted=false, sent=false; page.on('popup',p=>{pop=p;});   // sent: Start upload was pressed
+    const note=()=>{counted=true; unconf.push(file.fdesc); lost.push(file.path.split('/').pop());};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
     try{
       await page.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'});
       // the old 2.5 s + the click's own 6 s wait for the button: ends at once when the button is there or the login form shows
@@ -59,14 +59,16 @@ async function uploadOne(ctx,PLATE){
       // the file box is in the page before the script that listens for the chosen file: a file set too early is never seen (no row; review 2026-12-22)
       if(!await pollUntil(pop,()=>document.readyState==='complete',{timeout:3000,settle:0}))ceil('the script of the upload popup',3000);
       await pop.locator('input[type=file]').first().setInputFiles(file.path,{timeout:2000});
-      // the old 2.5 s: the popup draws the type and name boxes after the file is chosen; filling them before they exist loses the values
-      if(!await pollUntil(pop,()=>!!document.querySelector('select[name=FTYPE]')&&!!document.querySelector('[name=FDESC]'),{timeout:2500,settle:300}))ceil('the type and name boxes',2500);
-      await pop.evaluate((fdesc)=>{var ft=document.querySelector('select[name=FTYPE]');if(ft)for(var i=0;i<ft.options.length;i++){if(/^Other$/i.test(ft.options[i].text.trim())){ft.value=ft.options[i].value;ft.dispatchEvent(new Event('change',{bubbles:true}));break;}}var fd=document.querySelector('[name=FDESC]');if(fd){fd.value=fdesc;fd.dispatchEvent(new Event('change',{bubbles:true}));}},file.fdesc);
-      // 2026-12-22: a row's own Start button is disabled while the page still reads the file, and "Start upload" skips such a row for good
-      if(!await pollUntil(pop,()=>{const b=document.querySelector('.template-upload .start');return !!b&&!b.disabled;},{timeout:10000,settle:200}))ceil('the Start button of the file',10000);
-      // no row for the file: nothing would be sent, so Start is not pressed and the long confirm wait is skipped (UNCONFIRMED, phase_a reads the list)
-      if(!await pop.evaluate(()=>!!document.querySelector('.template-upload')).catch(()=>true)){ console.error('uploadpar: the popup shows no row for the file, not sent'); throw new Error('no row'); }
-      let st=false;
+      // 2026-12-22 (review round 2): the row of the file first, its boxes after it, Start last. The row comes some time after the file is chosen, and its
+      // own Start button is disabled while the page still reads the file ("Start upload" skips such a row for good). The type and the name were filled
+      // before the row was there: with a row later than 2.5 s the document went up under the list's first type and without a name.
+      const canGo=()=>{const b=document.querySelector('.template-upload .start');return !!b&&!b.disabled&&!!document.querySelector('select[name=FTYPE]')&&!!document.querySelector('[name=FDESC]');};
+      if(!await pollUntil(pop,canGo,{timeout:12500,settle:200})){ ceil('the row of the file',12500); throw new Error('no row'); }   // nothing was sent and nothing is on its way: said as UNCONFIRMED, phase_a reads the list
+      const as=await pop.evaluate((fdesc)=>{const t=document.querySelector('select[name=FTYPE]'),d=document.querySelector('[name=FDESC]'),o=[...t.options].find(x=>/^Other$/i.test(x.text.trim()));
+        if(o){t.value=o.value;t.dispatchEvent(new Event('change',{bubbles:true}));} d.value=fdesc;d.dispatchEvent(new Event('change',{bubbles:true}));
+        return [(t.options[t.selectedIndex]||{text:''}).text.trim(),d.value];},file.fdesc);
+      if(!/^Other$/i.test(as[0])||as[1]!==file.fdesc){ console.error('uploadpar: type and name of the file are not set, not sent'); throw new Error('no type'); }
+      let st=false; sent=true;
       try{ await pop.getByRole('button',{name:/Start upload/i}).first().click({force:true,timeout:3000}); st=true;}catch(e){}
       if(!st) await pop.evaluate(()=>{var b=[...document.querySelectorAll('button,a,input')].find(e=>/Start upload/i.test((e.innerText||e.value||'')));if(b)b.click();});
       // r9: the confirm wait shares the run budget too (2200 s of phase_a's 2400 s), so the run ends itself and closes its popups
@@ -80,15 +82,16 @@ async function uploadOne(ctx,PLATE){
     // review r7: an unconfirmed file may still be uploading (XHR in the popup): closing now would cut it off. Wait while the
     // popup still shows an upload in progress (as uploadphotos), at most UPLOAD_DRAIN_S (default 240 s), then close it.
     // r8: one budget for the whole run, so the drains of many slow files never push the run past phase_a's 2400 s limit
-    if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=Math.min(1000*(Number(process.env.UPLOAD_DRAIN_S)||240), RUN_T0+2200000-Date.now());
+    const open=lost.includes(file.path.split('/').pop());   // this file is not confirmed (its name alone would also hold for an earlier file of the same name)
+    if(pop&&!pop.isClosed()&&sent&&open){ const t1=Date.now(), dl=Math.min(1000*(Number(process.env.UPLOAD_DRAIN_S)||240), RUN_T0+2200000-Date.now());
       while(Date.now()-t1<dl){ const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0); if(!left) break; await pop.waitForTimeout(2000).catch(()=>{}); } }
     // review r11: an unconfirmed file closed at or past the run's limit (its wait was cut short) may still land: say RANOVER, so
     // phase_a never sends it a second time (also when it is the plate's last file)
-    if(unconf.includes(file.fdesc)&&Date.now()-RUN_T0>2195000) console.log(PLATE,'RANOVER: the upload run reached its 2200 s limit');
+    if(open&&Date.now()-RUN_T0>2195000) console.log(PLATE,'RANOVER: the upload run reached its 2200 s limit');
     if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});
     // r9: an unconfirmed file may have landed during the drain: count again, or the next file would be "confirmed" by its row
-    if(unconf.includes(file.fdesc)) before=await pdfRows(chk,D,8000,1000);
+    if(open) before=await pdfRows(chk,D,8000,1000);
   }
   await chk.close().catch(()=>{});
   const page2=await ctx.newPage();
@@ -96,7 +99,7 @@ async function uploadOne(ctx,PLATE){
   if(!await pollUntil(page2,()=>!!document.querySelector('input[type=password]')||/Documentation 1 per page/.test(document.body.innerText)||document.querySelectorAll('a[href*=SVCDOCAttView]').length>0,{timeout:2500,settle:300}))ceil('the document list',2500);
   const n=await page2.evaluate(()=>document.querySelectorAll('a[href*=SVCDOCAttView]').length).catch(()=>'?');
   await page2.close().catch(()=>{});
-  return PLATE+': uploaded '+done+'/'+D.files.length+' docsInList='+n+(unconf.length?' UNCONFIRMED '+unconf.join(','):'');
+  return PLATE+': uploaded '+done+'/'+D.files.length+' docsInList='+n+(unconf.length?' UNCONFIRMED '+unconf.join(',')+'\n'+PLATE+' NOT CONFIRMED FILES '+lost.join(','):'');   // which files: two can carry one name (phase_a.py)
 }
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const ctx=b.contexts()[0];

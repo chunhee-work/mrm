@@ -32,6 +32,26 @@ describe('uploadpar', { concurrency: 4 }, () => {
     assert.equal(r.c[p].posts.length, 1, 'sent more than once' + r.note);
     soon(r, 9, r.note);
   });
+  // review round 2 (2026-12-22): type and name were filled 2.5 s after the file was chosen, row or no row
+  test('the row of the file comes 4 s after it was chosen: the document still goes up with its type and its name', async () => {
+    const p = plate(), r = await upload([[p, ['DOC'], { formMs: 4000 }]]);
+    assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);
+    assert.deepEqual(r.c[p].pdfs.map((x) => [x.desc, x.type]), [['DOC', 'Other']], r.note);
+    assert.equal(r.c[p].posts.length, 1, r.note);
+  });
+  test('the Start button of the row never works: nothing is sent, said at once as not confirmed (not after the 90 s of a file on its way)', async () => {
+    const p = plate(), r = await upload([[p, ['DOC', 'RC'], { neverReady: [1, 0] }]]);
+    assert.equal(r.line(p), `${p}: uploaded 1/2 docsInList=1 UNCONFIRMED DOC`, r.note);
+    assert.deepEqual(r.c[p].pdfs.map((x) => x.desc), ['RC'], r.note);
+    assert.equal(r.c[p].posts.length, 1, r.note);
+    soon(r, 26, r.note);
+  });
+  test('two files with one name, the first is dropped: the run says which of them it did not see land', async () => {
+    const p = plate(), r = await upload([[p, ['DOC', 'DOC'], { dropFiles: new Set([`${p}_0.pdf`]) }]], { UPLOAD_WAIT_S: '5' });
+    assert.equal(r.line(p), `${p}: uploaded 1/2 docsInList=1 UNCONFIRMED DOC`, r.note);
+    assert.match(r.out, new RegExp(`^${p} NOT CONFIRMED FILES ${p}_0\\.pdf$`, 'm'), r.note);
+    assert.deepEqual(r.c[p].posts.map((x) => x.file), [`${p}_0.pdf`, `${p}_1.pdf`], r.note);
+  });
   test('two files: each confirmed before the next goes, none sent twice, in order', async () => {
     const p = plate(), r = await upload([[p, ['DOC', 'RC']]]);
     assert.equal(r.line(p), `${p}: uploaded 2/2 docsInList=2`, r.note);

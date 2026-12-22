@@ -37,9 +37,11 @@ async function one(ctx,PLATE){
     let chk='';
     // What stands there before our save: every slot ships with a template text ("... xxx ..."), and an earlier run may have left its own. After the
     // save a slot counts as saved ("T") when it holds our text, or a text that is new since then (Merimen may store it a little differently);
-    // the old text again = the save did not stick (review 2026-12-22: "more than 5 characters" also passed the template)
-    const before={}; for(const r of await read())before[r.s]=r.text;
-    const saved=r=>r.text===sp(N[r.s])||r.text.length>5&&r.text!==before[r.s];
+    // the old text again = the save did not stick (review 2026-12-22: "more than 5 characters" also passed the template). A text can be drawn after
+    // its box: waited for 1 s; a slot that is still empty then has no text to compare with, so there only our own text counts
+    const before={},t0=Date.now();
+    for(;;){for(const r of await read())before[r.s]=r.text; if(slots.every(s=>before[s])||Date.now()-t0>1000)break; await page.waitForTimeout(150);}
+    const saved=r=>r.text===sp(N[r.s])||!!before[r.s]&&r.text.length>5&&r.text!==before[r.s];
     for(let attempt=0;attempt<2;attempt++){
       // save once; save again only when the reload check below says it did not stick
       const FILL=(N)=>{var isTL=!N[540];Object.keys(N).forEach(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');if(cb&&!cb.checked)cb.click();var para=document.querySelector('[name=mlePara'+slot+']');if(para){para.value=N[slot];para.dispatchEvent(new Event('change',{bubbles:true}));}if(slot==='530'){var tt=document.querySelector('[name=AWTitle530]');if(tt){tt.value='WITHOUT PREJUDICE';tt.dispatchEvent(new Event('change',{bubbles:true}));}}if(slot==='550'){var t5=document.querySelector('[name=AWTitle550]');if(t5){t5.value='TOTAL LOSS';t5.dispatchEvent(new Event('change',{bubbles:true}));}}});};

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from autopilot_worker import mac_run
+from autopilot_worker import mac_phase, mac_run
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PLATE = "BNN6055"
@@ -20,13 +20,21 @@ def _read(rel: str) -> str:
         return f.read()
 
 
+def _docstrings(source: str) -> set[int]:
+    """The line numbers of the texts that only explain the code (a string that stands alone): nobody prints them."""
+    return {i for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+            for i in range(n.lineno, n.end_lineno + 1)}
+
+
 def _script_lines() -> list[str]:
-    """Every line of the scripts the worker runs, without the comment lines."""
+    """Every line of the scripts the worker runs, without the comment lines and docstrings."""
     out = []
     for g in ("tools/batch/*.py", "tools/step2/*.py", "tools/naming-desk/*.py", "tools/mrm-bot/*.mjs"):
         for f in sorted(glob.glob(os.path.join(ROOT, g))):
             if not os.path.basename(f).startswith("test_"):
-                out += [x.strip() for x in _read(os.path.relpath(f, ROOT)).splitlines() if not x.strip().startswith(("#", "//"))]
+                source = _read(os.path.relpath(f, ROOT))
+                skip = _docstrings(source) if f.endswith(".py") else ()
+                out += [x.strip() for i, x in enumerate(source.splitlines(), 1) if i not in skip and not x.strip().startswith(("#", "//"))]
     return out
 
 
@@ -48,9 +56,11 @@ def _alternatives(rx: re.Pattern) -> list[str]:
     return out + [cur]
 
 
-# texts no script prints as they stand here: Python's own crash header, and what the worker writes itself (mac_run.phase_b, _PLAIN)
+# texts no script prints: Python's own crash header, and what the worker writes itself (mac_run.py)
 NOT_FROM_A_SCRIPT = {
     r"Traceback \(most recent call last\)",
+    "Merimen's list has no ",
+    "did not fully land",
     "not confirmed twice",
     "Select Parts ticking printed nothing",
     "the manual rows printed nothing",
@@ -60,13 +70,19 @@ NOT_FROM_A_SCRIPT = {
 FIRST_WORD = {r"^manual \[\]$": "print('  manual',", r"^est \[\]$": "print('  est',", r"^\S+ tick \[\]$": "print(p,'tick',"}
 
 
-@pytest.mark.parametrize("name", ["_STOP", "_PHOTO_OFF", "_NOTE", "_APPLY_NOTE", "_CHECK", "_SOFT_A", "_SOFT_PHOTOS", "_SOFT", "_ERR"])
+@pytest.mark.parametrize("name", ["_STOP", "_PHOTO_OFF", "_NOTE", "_APPLY_NOTE", "_CHECK", "_SOFT_A", "_SOFT_PHOTOS", "_SOFT", "_ERR",
+                                  "_USER", "_UNCLEAR", "_NEVER"])  # the last three decide who is asked (mac_phase.py)
 def test_every_text_the_worker_looks_for_is_still_printed_by_a_script(name):
     lines = _script_lines()
-    found = getattr(mac_run, name)
+    source = _read("worker/autopilot_worker/mac_run.py")
+    tree, doc = ast.parse(source), _docstrings(source)
+    pattern = {id(x) for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "compile" for x in ast.walk(n)}
+    own = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in pattern and n.lineno not in doc]
+    found = getattr(mac_run, name, None) or getattr(mac_phase, name)
     for rx in found if isinstance(found, list) else [found]:
         for alt in _alternatives(rx):
             if alt in NOT_FROM_A_SCRIPT:
+                assert "Traceback" in alt or any(re.search(alt, x) for x in own), f"{name}: the worker does not write {alt!r} any more"
                 continue
             if alt in FIRST_WORD:
                 assert any(FIRST_WORD[alt] in x for x in lines), f"{name}: no script prints {alt!r}"

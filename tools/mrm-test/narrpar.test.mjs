@@ -89,6 +89,14 @@ describe('narrpar', { concurrency: 8 }, () => {
     for (const s of [500, 510, 520, 530, 540]) assert.equal(r.c.stored[s], TEXT[s], r.note);
     assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
   });
+  test('the texts of an earlier run are drawn after their boxes and the first save does not stick: still not taken for ours', async () => {
+    const o = { stored: { ...OTHER }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'WITHOUT PREJUDICE' }, drop: 1 };
+    const [soonEnough, tooLate] = await Promise.all([run({ ...o, late: 700 }), run({ ...o, late: 1900 })]);
+    for (const r of [soonEnough, tooLate]) {
+      assert.equal(r.c.saves, 2, r.note); assertFull(r);
+      assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+    }
+  });
   test('the texts never land and other texts stand there: the VERIFY line says so', async () => {
     const r = await run({ stored: { ...OTHER }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'MARKET VALUE' }, drop: 99 });
     assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: 500:✓0 510:✓0 520:✓0 530:✓0 540:✓0`), r.note);

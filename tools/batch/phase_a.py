@@ -394,6 +394,35 @@ T = {}
 CREATE_NOTE = {}   # plate -> why this run's submit shows no case (s3 fills it, s4 prints it when the case is not in the worklist)
 
 
+DOC_NAMES = ((r"GERAN|\bRC\b|OWNERSHIP", "RC"), (r"JPJ|SEARCH|\bTP\s*INS", "JPJ SEARCH"), (r"POLICY|\bINS\b|\bINSURAN", "INS"),
+             (r"\bP\.?\s*REPORT|POLICE|POLIS|LAPORAN|KEPUTUSAN", "P.REPORT"))
+
+
+def doc_name(f):
+    """The Document Name (FDESC) of a PDF of the case, by what it is (playbook 06 "Documents"), read from its file name; DOC = one bundle, or not known.
+    The third party's insurance comes before the client's own (TP INS), and "polis insurans" is a policy, not the police."""
+    return next((n for rx, n in DOC_NAMES if re.search(rx, f, re.I)), "DOC")
+
+
+def docs_missing(files, n, rows, lost=()):
+    """Which of the case's PDFs Merimen's list lacks -> [files]. n = its PDF rows, rows = their texts, lost = the file names an upload run did not
+    see land. Judged name by name: no row of a name = all its files; fewer rows than files (two DOC, one row) = the lost ones when they are
+    exactly as many as are short, else it is not known which: none. A row under a name that is none of ours can be any of them, and so can a
+    name that is there twice: [] = send nothing (a duplicate is worse than a gap; the case carries on with a note)."""
+    if n == 0:
+        return list(files)
+    def says(row, word):   # whole words: AAA1_DOC is not AAA1_DOC_2
+        return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", row, re.I)
+    out, known = [], 0
+    for name in dict.fromkeys(f["fdesc"] for f in files):
+        mine = [f for f in files if f["fdesc"] == name]
+        stems = [os.path.splitext(os.path.basename(f["path"]))[0] for f in mine]
+        have = sum(1 for r in rows if any(says(r, w) for w in (name, *stems))); known += have
+        gone = [f for f in mine if os.path.basename(f["path"]) in lost]
+        out += mine if not have else gone if len(gone) == len(mine) - have else []
+    return out if known == n and len(out) <= len(files) - n else []
+
+
 def step(name):
     def deco(fn):
         def w(*a, **k):
@@ -458,6 +487,7 @@ def run_lanes(s5, s6, s9, s12, headstart, s7, s8, s10, s11):
 
 
 def main():
+    sys.argv[1] = os.path.abspath(sys.argv[1])   # the page scripts run in ~/mrm-bot: a path as typed is not found there (as phase_b.py)
     if os.environ.get("MRM_WORKER") == "1":   # the worker reads this run's timing: never the file of an earlier run that ended early
         try: os.remove(os.path.join(sys.argv[1], "phase_a_timing.json"))
         except OSError: pass
@@ -497,10 +527,15 @@ def main():
 
     # 2026-11-10 user: 'marginal ones, don't add' -> Jev model-variant + loss-description votes removed (pick_model was 16/16 already;
     # loss desc had no proven catch). Kept: insurer + Liberty branch (a wrong branch fails the create, VDV9302).
-    def jev_options(case, rep):
+    def jev_options(p, case, rep):
         """2026-11-10 (Jev test 2, 55 insurers: 94.5%, 43/43 at conf >= 0.9; Liberty branch 98%): second vote on the at-fault
         insurer, our client's insurer and the Liberty branch. Only a confident disagreement is flagged; Claude re-reads the
-        I-SEARCH / policy before the create. State, city and police station stay with the code rules (they were better)."""
+        I-SEARCH / policy before the create. State, city and police station stay with the code rules (they were better).
+        -> the lines to print. Website worker (2026-12-22): nobody re-reads there and the case is never held back, so each difference is a
+        note that stays with the finished case: Merimen locks the insurer and the branch after the save."""
+        def note(what, ours, other):
+            other = "none of Merimen's insurers" if other == "__none__" else other
+            return f"NOTE {p}: the {what} was entered as {ours}, a second check reads {other}: check it in Merimen before submitting"
         try:
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "typesafe"))
             from judgments import ask, answer
@@ -516,18 +551,19 @@ def main():
             if str(case.get("insCOID")) == "61" and rep.get("accPlace"):
                 qs["br"] = {"type": "choice", "instructions": "This claim is against Liberty General Insurance. Which Liberty branch handles an accident at `place`?",
                             "criteria": {k: "Liberty branch for " + v for k, v in REG.items()}}
-            if not qs: return ""
+            if not qs: return []
             r = ask({"ins": want.get("ins", ("", ""))[0], "cli": want.get("cli", ("", ""))[0], "place": rep.get("accPlace", "")}, qs)
             out = []
             for k, (txt, mine) in want.items():
-                v, c = answer(r, k)
-                if v != mine and c >= 0.80: out.append("⚠️ Jev %s '%s' = %s (%.2f), ours %s -> re-read I-SEARCH/policy" % ("at-fault insurer" if k == "ins" else "client insurer", txt, v, c, mine))
+                v, c = answer(r, k); who = "at-fault insurer" if k == "ins" else "client insurer"
+                if v != mine and c >= 0.80: out.append(note(f"{who} '{txt}'", mine, v) if WORKER else "⚠️ Jev %s '%s' = %s (%.2f), ours %s -> re-read I-SEARCH/policy" % (who, txt, v, c, mine))
             if "br" in qs:
                 v, c = answer(r, "br"); bm = case.get("branchMatch", "")
-                if c >= 0.80 and v.split()[0].lower() not in bm.lower(): out.append("⚠️ Jev Liberty branch = %s (%.2f), ours branchMatch '%s' (HQ fails the create)" % (v, c, bm))
-            return " · ".join(out) or "Jev agrees on insurer" + (" + Liberty branch" if "br" in qs else "")
+                if c >= 0.80 and v.split()[0].lower() not in bm.lower(): out.append(note(f"Liberty branch for '{rep.get('accPlace')}'", bm or "HQ", v) if WORKER else "⚠️ Jev Liberty branch = %s (%.2f), ours branchMatch '%s' (HQ fails the create)" % (v, c, bm))
+            if WORKER and out: return out
+            return [f"{p}: " + (" · ".join(out) or "Jev agrees on insurer" + (" + Liberty branch" if "br" in qs else ""))]
         except Exception as e:
-            return "Jev option check skipped: %s" % str(e)[:80]
+            return [f"{p}: Jev option check skipped: {str(e)[:80]}"]
 
     made_ids = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
 
@@ -576,8 +612,7 @@ def main():
                 v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
-            jo = jev_options(data[p]["case"], data[p]["report"])
-            if jo: print("   " + p + ": " + jo)
+            for l in jev_options(p, data[p]["case"], data[p]["report"]): print("   " + l)
             if WORKER and not v.get("modelValue") and v.get("make", "").upper() in unloaded:   # review r22: not a missing option
                 print(f"   STOP: {p} the Merimen model list of {v.get('make', '')} did not load (tried twice)")
                 sys.exit(1)
@@ -901,6 +936,9 @@ def main():
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
         # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
         if not TEST and ok:   # Mac 2026-12-16 (review): on the owner's runs too, no plate left = never naming.py for EVERY case
+            for p in ok:   # what phase_b.py kept of the names of an earlier Phase A
+                try: os.remove(os.path.join(b, "report", f"before_{p}.json"))
+                except OSError: pass
             for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
                 o = subprocess.run([sys.executable, nd, what, *args, *ok], capture_output=True, text=True)
                 if o.returncode != 0:   # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
@@ -973,8 +1011,7 @@ def main():
             for f in sorted(os.listdir(os.path.join(b, p))):
                 if not f.lower().endswith(".pdf"):
                     continue
-                # user 2026-12-14 (web DBB1830): "AMENDED KEPUTUSAN KES <plate>.pdf" (police Keputusan Penyiasatan Kes) = P.REPORT, not DOC
-                desc = "P.REPORT" if re.search(r"POLICE|POLIS|KEPUTUSAN", f, re.I) else ("JPJ SEARCH" if re.search(r"JPJ|SEARCH", f, re.I) else "DOC")
+                desc = doc_name(f)
                 src = os.path.join(b, p, f); dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}.pdf")
                 k = 1
                 while any(x["path"] == dst for x in files):  # 2026-11-29: two police reports / two DOCs must not overwrite each other
@@ -1003,24 +1040,24 @@ def main():
             last[p] = n, [l[5:] for l in o if l.startswith("ROW: ")]
             return last[p]
 
-        def _missing_files(files, n, rows):
-            """files not yet in the list of n PDF rows, matched by description or by the uploaded file name. An empty list lacks all of
-            them. When no row can be matched to any file it is not known which one is missing: [] (upload nothing, a duplicate is worse;
-            the case carries on with a note)"""
-            if n == 0:
-                return list(files)
-            low = [r.lower() for r in rows]
-            def key(f):
-                return {f["fdesc"].lower(), os.path.splitext(os.path.basename(f["path"]))[0].lower()}
-            out = []; seen = {}
-            if not any(any(k in r for k in key(f)) for f in files for r in low):
-                return []
-            for f in files:
-                d = f["fdesc"].lower(); have = sum(1 for r in low if any(k in r for k in key(f)))
-                seen[d] = seen.get(d, 0) + 1
-                if seen[d] > have:
-                    out.append(f)
-            return out
+        # which files the last upload run of a case did not see land: kept in the batch folder, so a run after a logout knows them too
+        lostf = {p: os.path.join(b, f"docs_lost_{p}.txt") for p in ok}
+        def _lost(p):
+            try:
+                return set(open(lostf[p]).read().split())
+            except OSError:
+                return set()
+        def _upload(ps):
+            """uploadpar.mjs for these cases -> (its output, True = it ran over its time: what it sent may still land)"""
+            try:
+                out = safe("uploadpar.mjs", ",".join(ps), "session_base.txt", uf, timeout=2400)
+            except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
+                return "uploadpar ran over 2400 s: files unconfirmed", True
+            for p in ps:
+                if f"{p}: uploaded " in out:   # a run that broke before its last line says nothing about any file
+                    m = re.search(rf"^{re.escape(p)} NOT CONFIRMED FILES (\S+)$", out, re.M)
+                    open(lostf[p], "w").write("\n".join(m[1].split(",")) if m else "")
+            return out, "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
 
         send = list(ok); full = {p: list(U[p]["files"]) for p in ok}
         if True:
@@ -1028,7 +1065,9 @@ def main():
             # Mac 2026-12-15: the owner's runs too (b18: a stopped phase_a re-run uploaded BRT3706/CCC2817/CDT2000's first PDF a second time)
             for p in ok:
                 n, rows = _pdf_rows(p)
-                if n < 0:  # owner 2026-12-14 (DBB1830): the list did not read -> read it once more, then go on without uploading (never a stop)
+                # owner 2026-12-14 (DBB1830): the list did not read -> read it once more, then go on without uploading (never a stop). An empty list of a
+                # case an earlier run already worked on is read twice as well (playbook 06: the whole set goes again only when two reads show none)
+                if n < 0 or (n == 0 and p in made_ids):
                     n, rows = _pdf_rows(p)
                 if n >= len(U[p]["files"]):
                     print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
@@ -1036,19 +1075,14 @@ def main():
                     print(f"   {p}: the Merimen document list did not read twice: not uploaded again (a duplicate is worse), carrying on"); send.remove(p)
                 elif n > 0:
                     # owner 2026-12-14 (DBB1830 had 1 of 2): upload ONLY the missing PDFs, never the ones already there
-                    miss = _missing_files(U[p]["files"], n, rows)
+                    miss = docs_missing(U[p]["files"], n, rows, _lost(p))
                     if not miss:
                         print(f"   {p}: {n} of {len(U[p]['files'])} PDF rows in Merimen and it is not clear which is missing: not uploaded again (a duplicate is worse), carrying on"); send.remove(p); continue
                     print(f"   {p}: {n} of {len(U[p]['files'])} PDF rows in Merimen: uploading only the missing {len(miss)} ({', '.join(x['fdesc'] for x in miss)})")
                     U[p]["files"] = miss
                     json.dump(U, open(uf, "w"), indent=1)
         if send:
-            over = False
-            try:
-                out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
-            except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
-                out, over = "uploadpar ran over 2400 s: files unconfirmed", True
-            over = over or "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
+            out, over = _upload(send)
             print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
             # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
             # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
@@ -1060,20 +1094,18 @@ def main():
                     continue
                 if over:   # r9: the killed run's popup may still be uploading: a second try could send the same PDF twice
                     print(f"   {p}: upload ran over 2400 s: unconfirmed, not sent again"); continue
-                miss = _missing_files(full[p], n, rows)
+                miss = docs_missing(full[p], n, rows, _lost(p))
                 if not miss:
                     print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload and it is not clear which is missing: not sent again"); continue
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
-                try:
-                    safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
-                except subprocess.TimeoutExpired:
+                if _upload([p])[1]:
                     print(f"   {p}: the second upload ran over 2400 s")
                 _pdf_rows(p)
-        # what each case's list holds in the end. Short or not read never stops the case; the website worker makes this line a note on the
-        # finished case (mac_run.py _checks_a; playbook 06 "carries on with a note")
+        # what each case's list holds in the end. Short, not read or one too many never stops the case; the website worker makes this line a note
+        # on the finished case (mac_run.py _checks_a; playbook 06 "carries on with a note")
         for p in ok:
-            n, rows = last[p]; want = len(full[p]); miss = _missing_files(full[p], n, rows) if 0 <= n < want else []
+            n, rows = last[p]; want = len(full[p]); miss = docs_missing(full[p], n, rows, _lost(p)) if 0 <= n < want else []
             print(f"   {p}: PDF rows in Merimen = {'?' if n < 0 else n} of {want}" + (f", missing {', '.join(x['fdesc'] for x in miss)}" if miss else "")
                   + ("" if n >= want else "   [not blocking, carrying on]"))
 
@@ -1084,9 +1116,15 @@ def main():
         done = set(filter(None, os.environ.get("DONE_PLATES", "").split(",")))
         todo, resume = [], []
         worker = os.environ.get("MRM_WORKER") == "1"
+        try:
+            with open(os.path.join(H, "photoplan.json")) as f: plan = json.load(f)
+        except (OSError, ValueError): plan = {}
         # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
         # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
         for p in [x for x in ok if worker or x not in done]:
+            bare = sum(1 for x in plan.get(p) or [] if not str(x[2] or "").strip())
+            if bare and not TEST:   # 2026-12-22: a photo goes up with a name or not at all: Phase B tells the photos in Merimen apart by their names
+                print(f"   {p}: {bare} photo(s) have no name yet — left for phase_b.py (all go up with the final names)"); continue
             have = count_line(safe("chkorder.mjs", p, *I[p]))
             m = re.search(r"photos (\d+) plan (\d+)", have)
             if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
