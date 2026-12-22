@@ -168,6 +168,30 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
 
 
 
+@pytest.mark.parametrize("text, why", [
+    ('{"CP": ["100@A1",], "manual": []}', "no valid JSON ("),                     # one comma too many
+    ('{"CP": ["100@A1"], "manual": [["70", "Wheel [16"X6JJ]", "0"]]}', "no valid JSON ("),   # the inch mark of a catalogue label
+    ("[]", "no JSON object"),
+    ('{"CP": ["100@A1"], "manual": [{"name": "Bumper Clips"}]}', '"manual" has another form than the brief asks for'),
+    ('{"CP": "100@A1"}', '"CP" has another form than the brief asks for'),
+    ('{"CP": [], "qty": [["Bumper Clips", 15]]}', '"qty" has another form than the brief asks for'),
+    ('{"CP": ["100@A1"], "N": null, "CM": null, "manual": null, "qty": null, "cmt": null, "delete": null}', ""),   # null = empty
+])
+def test_a_plan_file_step_2_cannot_work_with_is_no_plan(tmp_path, monkeypatch, text, why):
+    """review round 2 (2026-12-22): such a file broke apply_plan.py the same way in every try over 12 hours; now the plan is made again."""
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+    (tmp_path / "s2").mkdir()
+    out = tmp_path / "s2" / "final_plan_BNN6055.json"
+    out.write_text('{"old": 1}')
+
+    class R:
+        returncode, stdout, stderr = 0, "BNN6055 ok CP 1 N 0 R 0 CM 0 manual 0\n", ""
+
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: open(mac_plan.private_path(str(out)), "w").write(text) and R())
+    assert (ok, out.read_text()) == ((False, '{"old": 1}') if why else (True, text)), note
+    assert note.startswith(f"the planning agent's plan file cannot be used: {why}" if why else "BNN6055 ok")
+
+
 def test_planner_failure_says_why_from_stdout(tmp_path, monkeypatch):
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
 
@@ -594,6 +618,58 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     assert made == [1, 1] and not any("apply_plan" in " ".join(c) for c in calls) and any("finish.py" in " ".join(c) for c in calls)
 
 
+def test_names_changed_there_and_back_apply_the_plan_again_when_the_run_in_between_was_cut_off(tmp_path):
+    """review round 2 (2026-12-22): H1 done, a name changed (H2), that run was cut off after it ticked, the name changed back: the done
+    mark still said H1, so only the final checks ran and the case kept the parts of H2."""
+    b = _batch(tmp_path)
+    name = lambda n: open(os.path.join(b, "report", "final_BNN6055.json"), "w").write(json.dumps([{"name": n}]))  # noqa: E731
+
+    def go(code=0):
+        calls = []
+        run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                              runner=lambda c, e, t: (calls.append(os.path.basename(c[1])), (code if "apply_plan" in " ".join(c) else 0, B_OK))[1])
+        return run, calls
+
+    name("Bonnet")
+    assert go()[1] == ["phase_b.py", "apply_plan.py"] and go()[1] == ["phase_b.py", "finish.py"]
+    name("Bumper Front")
+    run, calls = go(mac_run.LOGGED_OUT)
+    assert run.logged_out and calls == ["phase_b.py", "apply_plan.py"]
+    name("Bonnet")
+    assert go()[1] == ["phase_b.py", "apply_plan.py"] and go()[1] == ["phase_b.py", "finish.py"]
+
+
+def test_a_case_ticked_before_there_was_a_record_says_what_may_be_left(tmp_path):
+    """review round 2 (2026-12-22): a version before that day kept no record of what it ticked, so nothing of the earlier names can be
+    taken off. The timeline said "is taken off"; now every run that finishes the case says that it may still be there."""
+    b = _nc_batch(tmp_path)
+    ticked, said = os.path.join(b, "ticked_BNN6055.json"), "may still be on the estimate (no record of what was ticked for them)"
+    go = lambda code=0: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                        runner=lambda c, e, t: (code if "apply_plan" in " ".join(c) else 0, B_OK))
+    name = lambda n: open(os.path.join(b, "report", "final_BNN6055.json"), "w").write(json.dumps([{"name": n}]))  # noqa: E731
+    taken = lambda run: any(x.endswith("what only the earlier names needed is taken off") for x in run.lines)  # noqa: E731
+    # nothing was ticked before: an empty record, also when that first run was cut off before it ticked
+    assert go(mac_run.LOGGED_OUT).logged_out and json.load(open(ticked)) == {}
+    name("Bumper Front")
+    run = go()
+    assert run.ok and run.notes == [] and taken(run)
+    # the same case, ticked by a version without the record
+    os.remove(ticked)
+    name("Fender LH")
+    assert go(mac_run.LOGGED_OUT).logged_out
+    for _ in range(2):   # also after the cut-off run, and when only the final checks run
+        run = go()
+        assert run.ok and len(run.notes) == 1 and said in run.notes[0] and not taken(run)
+
+
+def test_labour_that_was_not_ticked_is_told_again_when_only_the_final_checks_run(tmp_path):
+    """review round 2 (2026-12-22): the website reads the lines of the run that finished the case, and that run did not tick."""
+    b, line = _nc_batch(tmp_path), 'BNN6055 LABOUR NOT TICKED (Merimen took it off again): ["N Bonnet"]'
+    go = lambda out: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, out if "apply_plan" in " ".join(c) else B_OK))  # noqa: E731
+    for _ in range(3):
+        assert [x for x in go(line + "\n" + B_OK).lines if "LABOUR" in x] == [line]
+
+
 def test_what_is_left_of_the_earlier_photo_names_is_a_note_that_stays_until_the_next_apply(tmp_path):
     """apply_plan.py could not take a row off (tried twice): the case goes on and says so, also when 完成 is pressed again for the same names."""
     b = _batch(tmp_path)
@@ -687,6 +763,18 @@ def test_a_create_whose_answer_is_not_known_is_looked_for_again_and_never_made_t
             o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "u"), runner=lambda *a, **k: mac_run.MacRun(phase="A", code=1, stops=[line]))
             assert o.job_state == want and line[6:60] in o.event, (d.attempts, o.event)
         assert o.case_status == "waiting_user" and o.event.startswith("Phase A stopped. STOP: BNN6055")
+
+
+def test_a_create_without_an_answer_late_in_the_job_is_looked_for_as_often(tmp_path):
+    """review round 2 (2026-12-22): the tries were counted from the job's first one, so from try 4 on nobody looked for the case again."""
+    line = "STOP: BNN6055 not created again: an earlier submit of this batch did not report its result"
+    d = FakeDriver()
+    go = lambda name: mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / name),  # noqa: E731
+                                        runner=lambda *a, **k: mac_run.MacRun(phase="A", code=1, plate="BNN6055", stops=[line])).job_state
+    for d.attempts, want in ((5, "requeue"), (6, "requeue"), (7, "requeue"), (8, "failed")):
+        assert go("late") == want, d.attempts
+    for d.attempts, want in ((8, "requeue"), (9, "failed")):   # never past the job's last try
+        assert go("last") == want, d.attempts
 
 
 def test_what_only_the_user_can_answer_shows_at_once_and_before_anything_else(tmp_path):
@@ -880,7 +968,7 @@ def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     ok = lambda *a, **k: (True, "ok")  # noqa: E731
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("mismatch 0", "mismatch 2")))
     assert run.ok and "2 of 3 photos in Merimen differ" in run.notes[0]   # owner 2026-12-22: done once more, then a note, no stop
-    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n")))
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\nBNN6055: OK\n")))
     assert run.ok and "EMPTY COND" in run.notes[-1]   # owner 2026-12-06: a final check is a note on the ready event, no stop
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
     assert run.ok and "did not run" in run.notes[-1]
@@ -1023,6 +1111,9 @@ def test_apply_counts_must_show_the_steps_landed():
     long = "Bumper Front Lower Grille Moulding Chrome LH and RH"  # its 45th character is a space: rows.mjs keeps "...LH"
     assert mac_run._apply_clean("BNN6055", B_OK, {"CP": ["a", "b", "c"], "manual": [["130", long, "1"]]}, [[long[:44], "1", "1", ""]])
     assert mac_run._apply_clean("BNN6055", B_OK.replace("empty=0", "empty=1"), plan, rows)  # estfill's count is before fillempty
+    twice = B_OK.replace("  fillempty ['empty left 0']\n", "  fillempty ['empty left 4']\n  fillempty ['empty left 0']\n")
+    assert mac_run._apply_clean("BNN6055", twice, plan, rows)   # a row filled in between: only the last look counts
+    assert not mac_run._apply_clean("BNN6055", twice.replace("empty left 0", "?"), plan, rows)
     labour = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0").replace("PDC filled=3", "PDC filled=0")
     assert mac_run._apply_clean("BNN6055", labour, {"CP": [], "N": ["x"]}, None)
 
@@ -1075,6 +1166,30 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     assert run.ok and "did not fully land" in run.notes[0]
 
 
+def test_an_estimate_details_page_that_never_loaded_is_filled_once_more_then_it_is_a_note(tmp_path):
+    """review round 2 (2026-12-22): conditions, misc prices and paint were not written and the done mark kept it so: every later run did only
+    the final checks. Owner 2026-12-06 ("try for 1 time only"): once more by itself, then a note."""
+    shut = B_OK.replace("  est ['PDC filled=3 empty=0 | PW[] | PaintMan=? custom= consum=0']\n",
+                        "  est []\nBNN6055 ESTIMATE DETAILS NOT SET: STOP the estimate details page did not load\n")
+    ok = lambda *a, **k: (True, "ok")  # noqa: E731
+    go = lambda b, out, code=0: mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (code, out) if "apply_plan" in " ".join(c) else (0, B_OK))  # noqa: E731
+    b = _nc_batch(tmp_path, "d")
+    done = os.path.join(b, "plan_done_BNN6055.txt")
+    cut = go(b, shut, mac_run.LOGGED_OUT)   # a logout on the way does not use the second try up
+    assert cut.logged_out and not cut.again
+    run = go(b, shut)
+    assert run.ok and run.again and not run.stops and not os.path.exists(done)
+    assert run.again_why == "the estimate details page did not load (conditions, misc prices and paint are not written)"
+    run = go(b, shut)
+    assert run.ok and not run.again and "did not fully land" in run.notes[0] and os.path.exists(done)
+    assert any("ESTIMATE DETAILS NOT SET" in x for x in run.notes)
+    # the second try went through: nothing to say
+    b = _nc_batch(tmp_path, "e")
+    assert go(b, shut).again
+    run = go(b, B_OK)
+    assert run.ok and not run.again and run.notes == [] and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
 def test_no_final_names_never_starts_step2(tmp_path):
     b = _batch(tmp_path)
     os.remove(os.path.join(b, "report", "final_BNN6055.json"))
@@ -1120,8 +1235,11 @@ def test_every_finding_of_the_final_checks_is_a_note_of_its_own():
            "XX1: 13 to check\n" + "\n".join(many) + "\n  REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet']\n\n" + end)
     said = mac_run._checks_b_finish("XX1", out)
     assert said[:2] == ["XX1: final check: NO PRICE Bonnet, Fender LH", "XX1: final check: DUP ROW Grille x2 at 90.00 (node dedup_rows.mjs)"]
-    assert said[2] == "XX1: final check: ADD?    'Part 0' has a photo but no estimate row" and len(said) == 2 + 13
-    assert said[-1] == "XX1: final check: REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet']"
+    # the ADD? lines are not told here: parse() has made a note of each (told twice until review round 2, 2026-12-22)
+    assert said[2:] == ["XX1: final check: REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet']"]
+    assert len([x for x in mac_run.parse("B", "XX1", 0, out, "", script="finish.py").stops if "ADD?" in x]) == 12
+    # one of the two checks printed nothing (it broke): said beside what the other one found
+    assert mac_run._checks_b_finish("XX1", "XX1:   EMPTY COND Bonnet\n" + end) == ["XX1: final check: EMPTY COND Bonnet", "XX1: the final checks did not run (finish.py)"]
     # a total under RM6,000 is a finding, the plain total is not; a line that says only the number of findings is kept as it is
     assert mac_run._checks_b_finish("XX1", "XX1:   TOTAL RM5,100.00  < 6000 !\nXX1: OK\n" + end) == ["XX1: final check: TOTAL RM5,100.00  < 6000 !"]
     assert mac_run._checks_b_finish("XX1", "XX1: OK  TOTAL RM9,000.00\nXX1: 1 to check\n" + end) == ["XX1: final check: 1 to check"]
@@ -1467,6 +1585,7 @@ def test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step
                 open(os.path.join(s2, "apply_BNN6055.json"), "w").write(json.dumps({"CP": ["a", "b", "c", "x"]}))
                 open(os.path.join(s2, "automan_BNN6055.json"), "w").write(json.dumps(
                     {"items": ["CP x"], "manual": [["100", "Door Mirror RH", "300.00", "1", ""]], "gone": ["x"]}))
+                open(os.path.join(s2, "man_BNN6055.json"), "w").write(json.dumps([["100", "Door Mirror RH", "300.00", "1", ""]]))
                 open(os.path.join(state, "rows_BNN6055_now.json"), "w").write(json.dumps(rows))
                 return 0, B_OK + 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP x"] -> ["Door Mirror RH"]\n'
             return 0, B_OK
@@ -1479,6 +1598,42 @@ def test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step
     b2 = _batch(tmp_path / "d")
     run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner([["Bonnet", "1", "900.00", "A"]]))
     assert run.ok and "did not fully land" in run.notes[0]   # the auto row is not on the estimate: not landed, a note (owner 2026-12-06)
+
+
+def _rows_now(rows):
+    state = os.path.join(os.environ["HOME"], "mrm-bot", "state")
+    os.makedirs(state, exist_ok=True)
+    open(os.path.join(state, "rows_BNN6055_now.json"), "w").write(json.dumps(rows))
+
+
+def test_the_manual_rows_the_run_worked_with_must_be_on_the_page_not_the_plans(tmp_path):
+    """review round 2 (2026-12-22): apply_plan.py leaves a manual row out when no photo supports it or a person deleted it in Merimen;
+    the landing check still wanted it, and the case said "did not fully land" for nothing. What counts is man_<P>.json of this run."""
+    s2 = os.path.join(os.environ["HOME"], "mrm-bot", "s2")
+    man = os.path.join(s2, "man_BNN6055.json")
+    plan = {"CP": ["a", "b", "c"], "manual": [["130", "Bumper Clip", "10", "1", ""], ["100", "Mirror Bracket LH", "20", "1", ""]]}
+    clip, both = [["Bumper Clip", "1", "10", "A"]], [["Bumper Clip", "1", "10", "A"], ["Mirror Bracket LH", "1", "20", "A"]]
+
+    def go(name, sent, rows, old=False):
+        (tmp_path / name).mkdir()
+        open(os.path.join(s2, "final_plan_BNN6055.json"), "w").write(json.dumps(plan))
+        if os.path.exists(man):
+            os.remove(man)
+
+        def runner(cmd, env, t):
+            if "apply_plan" in " ".join(cmd):
+                _rows_now(rows)
+                if sent is not None:
+                    open(man, "w").write(json.dumps(sent))
+                if old:   # the file of an earlier run of the plate says nothing about this one
+                    os.utime(man, (time.time() - 60,) * 2)
+            return 0, B_OK
+        return mac_run.phase_b(_nc_batch(tmp_path / name), "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner)
+
+    assert go("left", plan["manual"][:1], clip).notes == []                                  # the bracket was left out: nothing is missing
+    assert "did not fully land" in go("miss", plan["manual"], clip).notes[0]                 # sent and not on the page
+    assert go("all", plan["manual"], both).notes == []
+    assert go("none", None, []).notes == [] and go("old", plan["manual"], [], old=True).notes == []   # no manual row was sent in this run
 
 
 def test_parse_keeps_the_thatcham_delete_line_on_the_timeline(tmp_path):
@@ -1494,6 +1649,11 @@ def test_phase_b_puts_a_not_confirmed_run_back_once_and_says_each_note_beside_th
     again = mac_run.MacRun(phase="B", code=0, plate="BNN6055", again=True)
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=lambda *a, **k: again)
     assert o.job_state == "requeue" and "runs once more by itself" in o.event
+    drv = FakeDriver()   # the job's last try: a stop on our side with the reason, no promise of another run
+    drv.attempts = mac_phase.MAX_TRIES
+    o = mac_phase.phase_b(case, writes=True, driver=drv, base=str(tmp_path / "last"), runner=lambda *a, **k: again)
+    assert o.job_state == "failed" and "once more" not in o.event
+    assert o.event.startswith("Phase B stopped on our side after 9 tries over about 12 hours. Select Parts did not go through")
     nd = "BNN6055 NOT DELETED after the automatic second delete: [\"Door Rear RH\"]"
     noted = mac_run.MacRun(phase="B", code=0, plate="BNN6055", lines=["== 9 finish", nd, "BNN6055: OK"], notes=["BNN6055: only 2 of 3 photos are in Merimen", nd])
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=lambda *a, **k: noted)

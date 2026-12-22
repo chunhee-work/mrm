@@ -184,6 +184,12 @@ class ApplyPlan(Case):
         d = self.js("s2/applyall_TST1234.json"); self.assertEqual(d["cmt"], {"Bumper Clips": "Upper", "Headlamp": "LH"}); self.assertEqual(d["qty"], {"Bumper Clips#2": "4"})
         self.assertEqual(self.js("s2/cmt_TST1234.json"), {"Bumper Clips#1": "Upper", "Bumper Clips#2": "Lower", "Headlamp": "LH"})
         self.assertEqual(d["manual"][0][1], "Bumper Clips"); self.assertEqual(self.js("s2/man_TST1234.json")[0][1], "Bumper Clips")
+    def test_null_in_the_plan_file_is_empty(self):   # review 2026-12-22 (M8): the run broke, the same way in every try
+        nothing = dict.fromkeys(("N", "R", "CM", "manual", "delete", "qty", "cmt")); cat = [["10@1", "Bumper Front Sensor (1)", ""]]   # a sensor row gets its quantity
+        for env in ({}, {"APPLYALL": ""}, {"APPLYALL": "", "MANUAL_PRICES": "on"}):
+            with self.subTest(env=env):
+                _, _, out = self.go({"ok": True}, {**nothing, "CP": ["10@1"]}, env=env, cat=cat); self.assertIn("sensor Bumper Front Sensor qty 2", out)
+                self.assertEqual(self.js("s2/apply_TST1234.json"), {"CP": ["10@1"], "N": [], "R": [], "CM": []})
     def test_old_chain_does_not_overwrite_the_applyall_log(self):
         self.go({"why": ["no rows after save"]}, head="added 3")
         log = lambda f: open(f"{self.t}/mrm-bot/s2/{f}_TST1234.log").read()

@@ -50,7 +50,7 @@ def root(env=None) -> str:
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*), the "same estimate on a re-run" guards (plan_* marks, final_plan_ copy, egm-mac r5) and what the worker ticked
 # (ticked_: a later change of the photo names takes only that off)
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json|ticked_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|nodetails|notconfirmed|cpcat|norecord)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json|ticked_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -300,7 +300,8 @@ _photo_cost: dict[str, str] = {}  # case id -> the cost line of its second photo
 
 def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, runner=None) -> str:
     """One more look at a case's desk photos by the planner's `claude -p` (Read tool only, these photos only). `ask(paths)` is the
-    question, `answer(last line)` its reading; "" when it gave none (no such photo, a photo that did not load, a run that failed)."""
+    question, `answer(last line)` its reading; "" when it gave none (no such photo, a photo that did not load, a run that failed).
+    `answer` gives None for a line that does not answer the question: not kept, so the job's next try asks again."""
     key = (what, *[d["blob_path"] for d in photos])
     if key in _photo_seen:
         return _photo_seen[key]
@@ -328,8 +329,10 @@ def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, r
     if r.code != 0:
         return ""
     lines = r.text.strip().splitlines()
-    _photo_seen[key] = got = answer(lines[-1]) if lines else ""
-    return got
+    got = answer(lines[-1]) if lines else None
+    if got is not None:
+        _photo_seen[key] = got
+    return got or ""
 
 
 def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
@@ -361,9 +364,9 @@ def _colour_by_claude(case: dict, fetch, *, runner=None) -> str:
         return NO_COLOUR if case.get("desk") else ""
     words = re.compile(r"\b(" + "|".join([*jev_colour.COLOURS, "Gray", NO_COLOUR]) + r")\b", re.I)
 
-    def answer(line: str) -> str:
+    def answer(line: str) -> str | None:
         m = words.search(line)
-        return "" if not m else "Grey" if m.group(1).lower() == "gray" else m.group(1).capitalize()
+        return None if not m else "Grey" if m.group(1).lower() == "gray" else m.group(1).capitalize()
 
     return _look_again(case, fetch, photos, "Colour photos", lambda paths: (
         f"Read the image{'s' if len(paths) > 1 else ''} {', '.join(paths)}. They show one car from a motor claim. What is the main body colour of "
@@ -632,7 +635,7 @@ _USER = re.compile(_NAMES + r"|another website case already made|new open cases 
 # Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
-UNCLEAR_TRIES = 4  # 30 s, 2 min and 10 min apart
+UNCLEAR_TRIES = 4  # the first such answer included; 30 s, 2 min and 10 min apart when it is the job's first try
 # ours to look at, and said at once: trying again finds the same (phase_a.py step 1)
 _NEVER = re.compile(r"is not in Merimen's list of makes")
 WHY_MAX = 200
@@ -822,7 +825,23 @@ def _restart_outcome(phase: str):
                    event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX])
 
 
-def _failed(run: mac_run.MacRun, phase: str, driver, common: dict):
+def _unclear_until(batch: str, plate: str, n: int) -> int:
+    """The last try that looks for a case whose create gave no answer: UNCLEAR_TRIES counted from the first such answer, which a mark in the
+    batch folder keeps. It can come late in the job's life; from try 4 on nobody looked again (review round 2, 2026-12-22)."""
+    mark = os.path.join(batch, f"create_unclear_{plate}.txt")
+    try:
+        with open(mark, encoding="utf-8") as f:
+            first = int(f.read())
+    except (OSError, ValueError):
+        first = 0
+    if not 0 < first <= n:
+        first = n
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write(str(n))
+    return min(first + UNCLEAR_TRIES - 1, MAX_TRIES)
+
+
+def _failed(run: mac_run.MacRun, phase: str, driver, common: dict, batch: str):
     """A run that did not end clean (owner 2026-12-22: "it all should be automatic, should never stop and ask user"). Only what the
     firm's user alone can answer stops the case at once (_USER); a script that was killed, crashed, ran out of time or met a step that
     did not go through runs again by itself. Every script skips what Merimen already has and a made case is never made again (ids.txt,
@@ -844,7 +863,8 @@ def _failed(run: mac_run.MacRun, phase: str, driver, common: dict):
     if (never := next((s for s in run.stops if _NEVER.search(s)), None)):
         return stop(never, " on our side")
     if (unclear := next((s for s in run.stops if _UNCLEAR.search(s)), None)):
-        return _again(phase, unclear, driver, common, tries=UNCLEAR_TRIES) or stop(unclear)
+        until = _unclear_until(batch, run.plate, getattr(driver, "attempts", None) or 1)
+        return _again(phase, unclear, driver, common, tries=until) or stop(unclear)
     why = "a script was stopped from outside" if killed else run.stops[0] if run.stops else f"phase_{phase.lower()}.py ended with code {run.code}"
     return _ours(phase, why, driver, error, common)
 
@@ -1017,7 +1037,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if (gone := _chrome_gone(driver, case, port, run, "A", common)):
         return gone
     if not run.ok:
-        return _failed(run, "A", driver, common)
+        return _failed(run, "A", driver, common, batch)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
     try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
@@ -1080,11 +1100,13 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return gone
     if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
         why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
+        if (getattr(driver, "attempts", None) or 0) >= MAX_TRIES:   # no try is left: the stop says why, nothing promises another run
+            return _ours("B", why, driver, "mac_phase_b", common)
         return Outcome("requeue", event=f"Phase B interrupted ({why}). It runs once more by itself.", **common)
     if not run.ok:
         # review round 12: a stop never carries the notes (the next run of these names says them again): the web reads the stop kind
         # from the event's words (case-stop.ts), and a note's words ("check the estimate", ADD?) would change that kind
-        return _failed(run, "B", driver, common)
+        return _failed(run, "B", driver, common, batch)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
     # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop

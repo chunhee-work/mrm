@@ -9,6 +9,7 @@ WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT sec
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -190,10 +191,28 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
             return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
         if not os.path.exists(own) or os.path.getmtime(own) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
             return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
+        if bad := _unusable(own):
+            return False, f"the planning agent's plan file cannot be used: {bad}" + agent.cost_note(res)
         os.replace(own, out)
         return True, (last or "plan written") + agent.cost_note(res)
     finally:
         shutil.rmtree(os.path.dirname(own), ignore_errors=True)   # review r13: no copy of a plan is left behind in s2_runs
+
+
+def _unusable(path: str) -> str:
+    """What keeps apply_plan.py from working with the plan file ("" = nothing; null counts as empty there). The agent has no tool to check
+    what it wrote: one comma too many broke Step 2 the same way in every try, and nothing made a new plan (review 2026-12-22)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+    except (OSError, ValueError) as e:
+        return f"no valid JSON ({e})"
+    if not isinstance(plan, dict):
+        return "no JSON object"
+    of = lambda kind: lambda v: isinstance(v, list) and all(isinstance(x, kind) for x in v)  # noqa: E731
+    fits = {**dict.fromkeys(("CP", "N", "R", "CM", "delete"), of(str)), "manual": of(list),
+            **dict.fromkeys(("qty", "cmt"), lambda v: isinstance(v, dict))}
+    return next((f'"{k}" has another form than the brief asks for' for k, ok in fits.items() if plan.get(k) is not None and not ok(plan[k])), "")
 
 
 def private_path(out: str) -> str:

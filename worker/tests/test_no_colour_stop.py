@@ -58,6 +58,15 @@ def test_a_real_answer_is_paid_for_once_and_a_run_that_failed_is_asked_again():
                     "Odometer photo read a second time (agent cost US$0.03)")
 
 
+def test_an_answer_that_names_no_colour_is_asked_again_on_the_next_try():
+    """review round 2 (2026-12-22): it was kept as the answer, so the two tries after it asked nobody. An odometer nobody can read is one."""
+    case, vague, says = {"id": "c1", "desk": DESK}, Says("I cannot tell from these images"), Says("White")
+    assert [mac_phase._colour_by_claude(case, lambda p: b"jpg", runner=vague) for _ in range(2)] == ["", ""] and len(vague.asked) == 2
+    assert mac_phase._colour_by_claude(case, lambda p: b"jpg", runner=says) == "White"
+    dark = Says("0")
+    assert [mac_phase._odo_by_claude(case, lambda p: b"jpg", runner=dark) for _ in range(2)] == ["", ""] and len(dark.asked) == 1
+
+
 def test_photos_that_do_not_load_are_no_answer_and_a_desk_without_a_body_photo_is_a_final_one():
     says = Says("White")
     assert mac_phase._colour_by_claude({"id": "c1", "desk": DESK}, lambda p: None, runner=says) == ""
