@@ -1,0 +1,33 @@
+# The tools/mrm-bot scripts against the fake Merimen pages of tools/mrm-test, in the runner's own Chrome (review 2026-12-22: these tests ran
+# only where someone thought of them; ci.yml cannot run them, it has no browser). Its own workflow, so it runs only when one of these files
+# changed and costs nothing on every other PR. Nothing here can reach the real Merimen: fake.mjs sends every host name to a local server.
+name: Merimen form tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", ".github/workflows/merimen-forms.yml"]
+  pull_request:
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", ".github/workflows/merimen-forms.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  forms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: playwright-core where the scripts look for it (~/mrm-bot, as on the Mac)
+        run: |
+          mkdir -p ~/mrm-bot && cp tools/mrm-bot/package.json ~/mrm-bot/
+          cd ~/mrm-bot && npm install --no-audit --no-fund
+      - name: scripts on the fake pages
+        run: |
+          FAKE_BROWSER="$(command -v google-chrome)" || { echo "no Google Chrome on this runner"; exit 1; }
+          export FAKE_BROWSER
+          node --test --test-concurrency=3 tools/mrm-test/*.test.mjs
