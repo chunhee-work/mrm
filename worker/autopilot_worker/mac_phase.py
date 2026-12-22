@@ -624,10 +624,11 @@ class NoDocuments(Exception):
     """The case has no PDF: Phase A would end clean with no documents in Merimen (the worker's own run_docs stops: no_documents)."""
 
 
-# What a run printed that waits for the firm's user: only they can answer it, so it shows at once and first (owner 2026-11-29,
-# 2026-11-30, 2026-12-18). The Manager / Adjuster / workshop name saved on the website is not in Merimen, or Merimen may already hold
-# this claim.
-_USER = re.compile(r"Merimen's list has no |workshop not matched|another website case already made|new open cases of this plate")
+# What a run printed that trying again cannot change, so it shows at once and first (owner 2026-11-29, 2026-11-30, 2026-12-18): the
+# Manager / Adjuster / workshop name saved on the website is not in Merimen (the firm's user corrects it), or Merimen may already hold
+# this claim (we look).
+_NAMES = r"Merimen's list has no |workshop not matched"
+_USER = re.compile(_NAMES + r"|another website case already made|new open cases of this plate")
 # Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
@@ -771,6 +772,14 @@ def _guesses(batch: str, plate: str) -> list[str]:
 
 
 _USER_CODES = ("profile_incomplete", "workshop_missing")  # the Manager / Adjuster names on the Details page, the case's workshop
+_USER_MENDS = re.compile("|".join((_NAMES, *_USER_CODES)))
+_OUR_STOP = re.compile(r"^(Phase [AB] stopped on our side|Stopped after [0-9]+ tries over )")  # OUR_STOP of web/src/lib/case-stop.ts
+
+
+def user_mends(line: str) -> bool:
+    """This stop waits for the firm's user (a name on the Details page), as the website reads it (case-stop.ts classifyStop). A stop that
+    says "on our side" is ours, whatever its reason quotes."""
+    return not _OUR_STOP.search(line) and bool(_USER_MENDS.search(line))
 
 
 def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):

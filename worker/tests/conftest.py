@@ -10,8 +10,15 @@ import pytest  # noqa: E402
 def _own_lock_dir(tmp_path, monkeypatch):
     """The per-Chrome lock files of a test go to its own folder, never the machine's temp folder (a test run on the worker machine
     must not hold or leave the live worker's lock file, egm r12)."""
-    (tmp_path / "_worker_locks").mkdir(exist_ok=True)
-    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "_worker_locks"))
+    from autopilot_worker import mac_phase, mac_plan
+
+    own = tmp_path / "_worker_locks"
+    own.mkdir(exist_ok=True)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(own))
+    # the same for the script lock in ~/mrm-bot/state: a script "running" in another test process skipped this test's rules pull.
+    # A test with an MRM_BOT of its own keeps its state in there.
+    real, home = mac_phase._state, mac_plan.MRM_BOT
+    monkeypatch.setattr(mac_phase, "_state", lambda *parts: real(*parts) if mac_plan.MRM_BOT != home else str(own.joinpath(*parts)))
 
 
 @pytest.fixture(autouse=True)

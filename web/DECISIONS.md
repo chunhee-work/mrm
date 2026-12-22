@@ -302,6 +302,12 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   and a code prompt still stop at the first try. Not "until it works", as the login after a logout does, because this password was never
   accepted and Merimen locks an account after several wrong ones. A sleeping worker wakes up for the later tries, a login saved again after
   a stop gets its Chrome, and while the check runs the website does not ask the user to save the login again.
+- **One mail for the stops that wait for us** (owner 2026-12-15: one per stop). The worker's alerts pass reads the newest stop of each case and mails
+  `WORKER_ALERT_EMAIL`; a name the firm's user corrects is left out. Stops found in the same pass share one mail, because the free mail plan has a
+  daily limit and the login codes use the same account. The mail holds the case ids only; the plate and the reason are on the admin Workflow page.
+  It is sent by the worker and not by the website, whose cron runs once a day.
+- **The worker does not start with the login user's HOME** on a Mac that has `~/apc-worker/home`: its scripts would write into the owner's own
+  `~/mrm-bot` and not see the marks of the cases it already made. `mac_host/setup.sh` refuses the same thing.
 - **The planner writes no transcript** (`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`): a transcript holds every file the planner read, and the owner's rule of
   2026-12-05 is that a case's customer files leave the host when the case is done.
 - **Merimen's narrative boxes are read back** after the save; a typed text that did not land is typed once more, then a note.

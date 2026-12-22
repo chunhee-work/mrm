@@ -586,8 +586,8 @@ def _creates_one_at_a_time() -> bool:
 def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
     """One start line that says which code will touch Merimen, and a loud line for the two host mistakes that send work the wrong
     way with no other trace (review 2026-12-18): the Mac-scripts switch off while writes are on (every case would run the old
-    in-worker steps), and a worker Chrome on the owner's own port 9222-9225 with no account mapped to it (the scripts would then
-    use the owner's hand-run window). It only prints: the host's switches stay the owner's."""
+    in-worker steps), and a worker Chrome whose port no account is mapped to (no case of that account can run; on the owner's own
+    ports 9222-9225 the scripts would use the owner's hand-run window). It only prints: the host's switches stay the owner's."""
     from . import mac_phase
 
     e = env if env is not None else os.environ
@@ -605,6 +605,9 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
                 lines.append(f"WARNING: worker Chrome '{name}' is on port {port}, the owner's own hand-run port range, and MRM_PORT_ACCOUNTS "
                              "does not map it: the scripts would use the owner's window. Give the worker its own port (9322) in "
                              "WORKER_ACCOUNTS and map it in MRM_PORT_ACCOUNTS.")
+            elif str(port) not in mapped:
+                lines.append(f"WARNING: worker Chrome '{name}' is on port {port} and MRM_PORT_ACCOUNTS does not map it: no case of that "
+                             f"account can run. Add {port}:<Merimen account> to MRM_PORT_ACCOUNTS.")
     # the plain switches count only as the exact word "on": say what each one came out as, and shout at a value that is set but
     # is not "on" (On, 1, true, yes): it silently means off
     names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI",
@@ -636,8 +639,9 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
         lines.append("WARNING: no R2_* name is set: case files would be read from Vercel Blob, which production no longer uses.")
     if r2 and str(e.get("WORKER_DOORBELL") or "").strip().lower() in ("on", "1", "true"):
         lines.append("WARNING: WORKER_DOORBELL is on but " + ", ".join(r2) + " is missing: the doorbell stays off and the worker asks the database all the time.")
-    if not str(e.get("WORKER_ALERT_EMAIL") or "").strip():  # review r18: the operator mails (no Chrome for an org, same car) need it
-        lines.append("WARNING: WORKER_ALERT_EMAIL is not set: the operator is not mailed when a firm has no Chrome of its own or a case waits for the same car.")
+    if not str(e.get("WORKER_ALERT_EMAIL") or "").strip():  # review r18: the operator mails (a stop, no Chrome for an org, same car) need it
+        lines.append("WARNING: WORKER_ALERT_EMAIL is not set: nobody is mailed when a case stops and waits for us, a firm has no Chrome of its own "
+                     "or a case waits for the same car.")
     missing = [n for n in ("RESEND_API_KEY", "EMAIL_FROM") if not str(e.get(n) or "").strip()]
     if missing:  # review r19: without these every mail (operator alerts, stuck jobs, no Chrome, same car) fails quietly
         lines.append("WARNING: " + " and ".join(missing) + " not set: the worker sends no email at all.")
@@ -1055,9 +1059,29 @@ def refuse_unsafe_start(cfg: Config) -> None:
         raise SystemExit("MERIMEN_WRITES and WORKER_SUBMIT are on but ORG_CONCURRENCY is above 1 without WORKER_SLOTS: set ORG_CONCURRENCY=1 (or use WORKER_SLOTS) and start again")
 
 
+def refuse_owner_home(env=None, *, platform: str | None = None, login_home: str | None = None) -> None:
+    """The batch scripts keep their files, marks and session links in HOME (~/mrm-bot). On a Mac that has the worker's own HOME
+    (~/apc-worker/home) the login user's HOME is the owner's hand-run set-up: a worker started there would write into the owner's files and
+    leave its own marks (a case that was already made) unread. Refused at start (owner 2026-12-15, plan N1.1b), as mac_host/setup.sh does.
+    HOME not set is the same: every "~" is then the login user's folder."""
+    from . import mac_phase
+
+    e = os.environ if env is None else env
+    if (platform or sys.platform) != "darwin" or not mac_phase.enabled(e):
+        return
+    if login_home is None:
+        import pwd
+
+        login_home = pwd.getpwuid(os.getuid()).pw_dir
+    own = os.path.join(login_home, "apc-worker", "home")
+    if os.path.isdir(own) and os.path.realpath(e.get("HOME") or login_home) == os.path.realpath(login_home):
+        raise SystemExit(f"HOME is the login user's own folder ({login_home}): the scripts would use the owner's ~/mrm-bot. Set HOME={own} for the worker and start again")
+
+
 def main() -> None:
     cfg = replace(Config.from_env(), mailer=_mail)
     refuse_unsafe_start(cfg)
+    refuse_owner_home()
     repo = PgRepo(cfg.database_url, cfg.db_transport)
     refuse_auto_start(cfg, repo)
     repo.set_ports(cfg.accounts, cfg.org_accounts, chrome_ports.auto_on())  # a portless session row counts only on the Chrome the config gives it

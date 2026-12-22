@@ -37,7 +37,7 @@ disagree with §A, §A wins.
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
 1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`, and the folders and files of other cases and the hidden files of the real home are denied for reading. Still open: that is a deny list made when the run starts, so a case folder created later is not on it, other plates' files in `~/mrm-bot/s2` are readable, and the odometer and colour reads have no such list (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a run cannot touch the owner's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead).
-1b. A start check: the worker refuses to start when its HOME is the owner's own home (`egm-mac/design.md`, Detailed Implementation Plan, phase 2).
+1b. A start check: the worker refuses to start when its HOME is the owner's own home. Built 2026-12-22 (`__main__.py` `refuse_owner_home`).
 2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it. Still to settle: a first case that has already left the worklist, and who changes `phase_a.py` (the owner's script).
 3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit.
 4. Each finished case keeps a small record without IC numbers or addresses (fields typed, parts, prices, totals), so a later dispute can be answered after the files are deleted.
@@ -45,12 +45,14 @@ disagree with §A, §A wins.
 6. Worker PRs pass the replay test (`tools/replay/replay.py`) before merge.
 7. The disk of the Mac mini was 93 % full on 2026-12-08. Find out what fills it, mail the operator from 90 % on (today only an admin page warns), and write a rule for what is cleaned.
 8. A load test with 20 cases on the Mac mini: memory, head starts, planners in Phase B. It decides whether all planner runs share one limit and whether a second host is needed.
+9. The mail settings of the worker on the Mac mini: `WORKER_ALERT_EMAIL`, `RESEND_API_KEY` and `EMAIL_FROM` (they were not set on 2026-12-19, so no mail of the worker went out). Done when one test mail arrives.
 
 **Candidates, not decided** (review of 2026-12-22):
 - One limit for all planner runs on the host. Today only head starts are limited (6); needs the numbers of item 8.
 - A plan that starts beside the photo work of Phase B also when a head start exists but the photo names changed. Saves the wait in those cases.
 - A read-only folder with the rules per commit, so that a pull never waits for a running script.
 - A result file with codes for each script instead of printed lines.
+- A mail when two or more cases have failed four times or more at the same moment: a fault of ours that hits every case would then be known hours before the stop mails.
 
 **N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note, and each case's credit is deducted.
 
@@ -62,7 +64,7 @@ Until N3: no new UI polish (bug fixes only).
 
 ### A5. Owner answers (2026-12-15) and what still waits
 - Planner web search: kept (owner, 13:21 MYT).
-- One mail to the owner for each stop only we can fix: yes, one mail per stop (owner, 13:21 MYT; to build: `egm-mac/design.md`, Detailed Implementation Plan, phase 1).
+- One mail to the owner for each stop only we can fix: yes, one mail per stop (owner, 13:21 MYT). Built 2026-12-22 (`alerts.py`); it goes out once the settings of N1.9 are there.
 - Managed service first: no (owner, 13:21 MYT); self-serve from the first firm (N3). A product that only reads the documents (no Merimen work): not now.
 - Still waiting: customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
 

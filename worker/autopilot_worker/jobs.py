@@ -333,6 +333,10 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
 # (web/src/lib/case-delete.ts FAULT_LINE; both sides have a test that pins it), so change both together or not at all.
 WORKER_ERROR = "Worker error"
 
+# The case lines that end a step for good, word for word STOP_LINE of web/src/lib/case-stop.ts (a test pins it): store.stop_lines
+STOP_LINE = ("^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$"
+             "|Phase [AB]: .*Not submitted, [0-9]+ to fix)")
+
 # A running job whose lease ran out goes back to the queue and waits like any failed try (or to failed after its last one). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).
 RECLAIM_SQL = """

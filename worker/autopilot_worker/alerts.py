@@ -3,15 +3,20 @@
 - a running job that showed no sign of life for STUCK_MIN minutes (no script line, no agent start or end: progress.py): one mail
   per job;
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
-- the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works.
+- the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works;
+- a case has waited CAR_WAIT_H hours for the same car of another firm, or a firm has no Chrome of its own: one mail each;
+- a case stopped and waits for us, not for its user (owner 2026-12-15: one mail per stop). Stops found in one pass share one mail, so a
+  fault that hits a hundred cases does not use up the mail service's day.
 A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
-else to the first member of the first org with Merimen work; with no address, nothing is marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the
-worker's lock files), so a crash-restart loop does not mail again. Fixed texts: no case data, no keys."""
+else to the first member of the first org with Merimen work; the last three go to WORKER_ALERT_EMAIL only. With no address, nothing is
+marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the worker's lock files), so a
+crash-restart loop does not mail again. Fixed texts: no case data but the case id, no keys."""
 
 from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import time
 
@@ -20,6 +25,7 @@ from . import agent, progress, rules
 STUCK_MIN = 15
 PHOTO_STUCK_MIN = 90  # review r24/r25: above predict_timeout (300 + 8 s a photo) for ~600 photos plus the weights download
 CAR_WAIT_H = 4
+STOPS_KEPT = 1000  # mailed stops remembered: far more than the 3 days store.stop_lines reads
 # review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
 NO_CHROME: dict[str, str] = {}
@@ -37,9 +43,9 @@ def _load() -> dict:
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
                 "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:],
                 "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()},
-                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:]}
+                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:], "stops": [int(x) for x in d.get("stops", [])][-STOPS_KEPT:]}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": []}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": [], "stops": []}
 
 
 def _save(st: dict) -> None:
@@ -48,7 +54,7 @@ def _save(st: dict) -> None:
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
                        "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {}),
-                       "nochrome": st.get("nochrome", [])[-200:]}, f)
+                       "nochrome": st.get("nochrome", [])[-200:], "stops": st.get("stops", [])[-STOPS_KEPT:]}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -112,6 +118,19 @@ def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
             time.sleep(every)
     _thread[0] = threading.Thread(target=loop, name="alerts", daemon=True)
     _thread[0].start()
+
+
+def _new_stops(repo, mailed: list[int]) -> list[tuple[int, str, str]]:
+    """(event id, case, step) of each stop that waits for us and was not mailed yet. A name the firm's user corrects on the Details page is
+    left out: the website asks them for it."""
+    from .mac_phase import user_mends
+
+    try:
+        rows = repo.stop_lines() if hasattr(repo, "stop_lines") else []
+    except Exception as e:  # noqa: BLE001  (the other mails go out all the same; the next pass reads again)
+        print(f"alerts: the stopped cases could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
+        return []
+    return [(i, case, step) for i, case, step, line in rows if i not in mailed and not user_mends(line)]
 
 
 _check_lock = __import__("threading").Lock()
@@ -211,6 +230,17 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                   "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
             st["nochrome"].append(org)
             done.append(f"nochrome:{org}")
+    stops = _new_stops(repo, st["stops"]) if fixed else []
+    if stops and _send(cfg, fixed, f"{len(stops)} 个案子停了，要我们处理 / {len(stops)} case(s) stopped and need us",
+                       f"停下的案子：{', '.join(f'{c} ({s})' for _, c, s in stops)}。它们不会再自己重试，用户不用做任何事，要我们来看。"
+                       "网站后台的 Workflow 页（/admin/flow?internal=1）有车牌和停下的原因，用案子编号的前 8 位找。脚本的完整输出在工作电脑上："
+                       "worker 的 HOME 里的 mrm-bot/worker_batches/案子编号/logs。"
+                       f" / Stopped: {', '.join(f'{c} ({s})' for _, c, s in stops)}. Not tried again by themselves, and the user has nothing to do: "
+                       "we have to look. The admin Workflow page (/admin/flow?internal=1) has the plate and the reason; find the case by the first "
+                       "8 characters of its id. The scripts' whole output is on the worker computer, in the worker's HOME: "
+                       "mrm-bot/worker_batches/CASE ID/logs."):
+        st["stops"] += [i for i, _, _ in stops]
+        done += [f"stop:{i}" for i, _, _ in stops]
     if done:
         _save(st)
     return done
