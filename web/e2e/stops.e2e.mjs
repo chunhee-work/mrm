@@ -36,7 +36,7 @@ async function seed(plate, status, step, message, o = {}) {
   await db.query(`INSERT INTO cases (id, org_id, plate, status, car_model, insurer, photos_done_at, created_at) VALUES ($1,$2,$3,$4,'Perodua Myvi 1.5 AV (FAKE)','Fake Insurance Bhd',${o.done ? "now() - interval '10 minutes'" : "NULL"}, now() - ($5 || ' minutes')::interval)`, [id, orgId, plate, status, String(60 - n)]);
   await db.query(`INSERT INTO case_files (case_id, kind, blob_url, original_name, size) VALUES ($1,'pdf',$2,'claim_bundle_FAKE.pdf',333000)`, [id, `local:${id}/claim.pdf`]);
   if (step) {
-    await db.query(`INSERT INTO jobs (case_id, step, state, attempts) VALUES ($1,$2,$3,3)`, [id, step, o.state ?? "failed"]);
+    await db.query(`INSERT INTO jobs (case_id, step, state, attempts, not_before) VALUES ($1,$2,$3,$4, now() + ($5 || ' minutes')::interval)`, [id, step, o.state ?? "failed", o.tries ?? 3, String(o.wait ?? 0)]);
     if (message) await db.query(`INSERT INTO case_events (case_id, step, message) VALUES ($1,$2,$3)`, [id, step, message]);
   }
   return id;
@@ -49,7 +49,9 @@ const C = {
   merimen: await seed("STP1005", "phase_b", "phase_b", "Phase B stopped. Parts and labour could not be ticked (x). Check the Select Parts page in Merimen.", { done: true }),
   late: await seed("STP1008", "phase_b", "phase_b", "Phase B stopped on our side after 9 tries over about 12 hours. STP1008: phase_b.py ended with code 1", { done: true }),
   working: await seed("STP1006", "phase_a", "phase_a", null, { state: "running" }),
+  again: await seed("STP1011", "phase_b", "phase_b", "Phase B interrupted (something broke on our side). It runs again by itself.", { done: true, state: "queued", tries: 4, wait: 9 }),
 };
+await db.query(`INSERT INTO case_photos (case_id, position, orig_n, src_name, blob_path, thumb_path, name_state, model_name, confidence, content_hash, how) VALUES ($1,0,1,'IMG_1.jpg','x','x','named','Bonnet',0.97,'h','model')`, [C.again]);
 // a finished case: its last run left notes, and Phase A worked a value out by itself (each run is one write, so its rows share their time)
 C.notes = await seed("STP1009", "done");
 C.clean = await seed("STP1010", "done");
@@ -108,6 +110,14 @@ try {
     assert.equal(await line(page, C.ours).getByTestId("home-stop").count(), 0);
     assert.match(await line(page, C.ours).getByTestId("home-stop-why").innerText(), /我们这边停下了/);
     assert.equal(await line(page, C.ours).getByTestId("home-act").count(), 1);
+  });
+
+  await step("a case our side tries again by itself says so and asks for nothing; its steps stay under the headings of the list", async () => {
+    const again = line(page, C.again);
+    assert.match(await again.innerText(), /正在自动重试/);
+    assert.equal(await again.getByTestId("home-stop").count() + await again.getByTestId("home-act").count(), 0);
+    const left = async (id) => (await line(page, id).getByTestId("dot-docs").boundingBox()).x;
+    assert.equal(await left(C.again), await left(C.late));
   });
 
   await step("a name or workshop stop is a link straight to that box on the Details page", async () => {

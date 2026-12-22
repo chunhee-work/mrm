@@ -77,7 +77,7 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
         </div>
         <p className="mb-3 flex items-start gap-2 px-1 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{tApp("closed.note")}</p>
         {checks.length > 0 && (
-          <section className="mb-4 rounded-[22px] bg-panel2 px-5 pb-3 pt-4 ring-1 ring-hairsoft" aria-labelledby="closed-check" data-testid="closed-check">
+          <section className="mb-4 rounded-[22px] bg-panel px-5 pb-3 pt-4 ring-1 ring-hairsoft" aria-labelledby="closed-check" data-testid="closed-check">
             <h2 id="closed-check" className="flex items-center gap-2 text-[14.5px] font-semibold text-fg"><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" />{tApp("closed.check")}</h2>
             <ul tabIndex={0} aria-labelledby="closed-check" className="app-scroll mt-1.5 max-h-[168px] overflow-y-auto overscroll-contain text-[14px] leading-snug text-fg [overflow-wrap:anywhere]">
               {checks.map((c, i) => <li key={i} className="border-t border-hairsoft py-1.5 first:border-t-0">{tApp(c.key, c.vars)}</li>)}
