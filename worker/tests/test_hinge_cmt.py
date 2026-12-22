@@ -50,10 +50,10 @@ DCD = [_full("Door Front RH"), _full("Door Rear RH"),
 
 
 def test_dcd4004_rows_get_the_bracket_entry_for_their_side_in_any_page_order():
-    fix, stops, _, rec = hc.hinge_rule(DCD)
+    fix, checks, _, rec = hc.hinge_rule(DCD)
     assert fix == {"Door Front Hinge [RH Lower,LH Upper]": "Lower RH", "Door Front Hinge [RH Upper,LH Lower]": "Upper RH",
                    "Door Rear Hinge [RH Upper,LH Lower]": "Upper RH", "Door Rear Hinge [RH Lower,LH Upper]": "Lower RH"}
-    assert stops == [] and rec["catalogue|Door Front Hinge [RH Lower,LH Upper]|"] == {"written": ["Lower RH"], "count": 1}
+    assert checks == [] and rec["catalogue|Door Front Hinge [RH Lower,LH Upper]|"] == {"written": ["Lower RH"], "count": 1}
     assert hc.hinge_rule(list(reversed(DCD)))[0] == fix
     assert all(len(k) > 30 for k in fix)  # keyed by the FULL text, not the 45-character cut
 
@@ -77,25 +77,25 @@ def test_perodua_cut_bracket_gives_each_row_its_own_position_wuh1984():
     # 2026-12-11 web WUH1984 (Myvi): both front hinge rows got "Upper LH & Lower LH"; 68770B1020 is the LH lower one, 68780B1020 the LH upper one
     rows = [_full("Door Front LH"), _full("Door Glass Front Window LH"),
             _full("Door Front Hinge [LH Lower RH Upper,LH Lower,RH]"), _full("Door Front Hinge [RH Lower LH Upper,RH Lower,LH]")]
-    fix, stops, _, _ = hc.hinge_rule(rows)
+    fix, checks, _, _ = hc.hinge_rule(rows)
     assert fix == {"Door Front Hinge [LH Lower RH Upper,LH Lower,RH]": "Lower LH", "Door Front Hinge [RH Lower LH Upper,RH Lower,LH]": "Upper LH"}
-    assert stops == []
+    assert checks == []
     assert hc.bracket_entries("Door Front Hinge [LH Lower RH Upper,LH Lower,RH]") == [("LH", "Lower"), ("RH", "Upper")]
     assert hc.bracket_entries("Door Hinge [LH Upper LH Lower]") is None   # one side, two positions: the count rule decides
 
 
-def test_unknown_side_is_a_stop():
+def test_unknown_side_is_a_line_to_check():
     for rows in ([_full("Door Front Hinge [RH Upper,LH Lower]")],
                  [_full("Door Front LH"), _full("Door Front RH"), _full("Door Front Hinge [RH Upper,LH Lower]")]):
-        fix, stops, lines, _ = hc.hinge_rule(rows)
-        assert fix == {} and len(stops) == 1 and any(l.startswith("HINGE SIDE UNKNOWN") for l in lines)
+        fix, checks, lines, _ = hc.hinge_rule(rows)
+        assert fix == {} and len(checks) == 1 and any(l.startswith("HINGE SIDE UNKNOWN") for l in lines)
 
 
-def test_unknown_side_with_the_comment_the_stop_asked_for_is_no_stop():
-    r = _full("Door Front Hinge [RH Upper,LH Lower]"); r[6] = "Upper RH"   # what the person wrote after the stop (review r5)
-    fix, stops, lines, _ = hc.hinge_rule([r])
-    assert fix == {} and stops == [] and any(l.startswith("HINGE CMT kept, typed in Merimen") for l in lines)
-    r[6] = "see photo"   # not an answer: still the stop
+def test_unknown_side_with_the_comment_a_person_wrote_is_not_said_again():
+    r = _full("Door Front Hinge [RH Upper,LH Lower]"); r[6] = "Upper RH"   # what the person wrote (review r5)
+    fix, checks, lines, _ = hc.hinge_rule([r])
+    assert fix == {} and checks == [] and any(l.startswith("HINGE CMT kept, typed in Merimen") for l in lines)
+    r[6] = "see photo"   # not an answer: said again
     assert len(hc.hinge_rule([r])[1]) == 1
 
 
@@ -144,7 +144,7 @@ def test_regulator_rule_writes_only_wrong_rows_with_full_keys():
 
 
 def test_review_r24_half_written_pair_is_written_again_not_kept():
-    """review r24: #1 landed, #2 did not, the record was dropped by the HINGE STOP: one comment for two rows is not the person's answer."""
+    """review r24: #1 landed, #2 did not, the record was dropped (comment NOT SET): one comment for two rows is not the person's answer."""
     rows = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH"), _full("Door Front Hinge")]
     fix, _, lines, _ = hc.hinge_rule(rows)
     assert sorted(fix.values()) == ["Lower LH", "Upper LH"]

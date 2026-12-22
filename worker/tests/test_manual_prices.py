@@ -29,27 +29,36 @@ def _row(full, price, kind="catalogue", qty="1", cmt=""):
     return [full[:45], qty, price, "", full, kind, cmt]
 
 
-def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", env=None, now=lambda: 100.0):
+def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", env=None, unread=False):
+    """-> (plan, why each row's price needs a look, printed lines, the batch file)"""
     lines = []
     plan = {"manual": [list(m) for m in manual]}
-    stops = mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id=case_id, model=MYVI, rows=rows, photo_names=names,
-                     lookup=lookup or _lookup({}), lists=[], brand="PERODUA", env=env or {}, now=now, out=lines.append)
-    return plan, stops, lines, mp.load(str(tmp_path), "TST1")
+    mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id=case_id, model=MYVI, rows=rows, photo_names=names,
+             lookup=lookup or _lookup({}), lists=[], brand="PERODUA", env=env or {}, unread=unread, out=lines.append)
+    st = mp.load(str(tmp_path), "TST1")
+    return plan, [e["check"] for e in st.get("rows", {}).values() if e.get("check") and not e.get("settled")], lines, st
+
+
+def _settle(tmp_path, rows, plate="TST1"):
+    """-> (keys still to check, the PRICE CHECK lines, the rows of the batch file)"""
+    lines = []
+    left = mp.settle(str(tmp_path), plate, rows, out=lines.append)
+    return left, [x for x in lines if x.startswith("PRICE CHECK")], mp.load(str(tmp_path), plate).get("rows", {})
 
 
 def test_fixed_comes_first_and_its_qty_replaces_the_agents(tmp_path):
     rows = [_row("Bumper Clips [FRT & RR Bumper Same]", "3.50")]  # a copy row AND a fixed row: the fixed price wins (G1 r1)
-    plan, stops, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "99.00", "5", "Front Bumper"]], rows)
+    plan, checks, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "99.00", "5", "Front Bumper"]], rows)
     assert plan["manual"][0][2] == "10.00" and plan["manual"][0][3] == "15"
-    assert stops == [] and "agent wrote 99.00, ignored" in lines[0]
+    assert checks == [] and "agent wrote 99.00, ignored" in lines[0]
     assert st["rows"]["manual|Bumper Clips|10"]["source"] == "fixed"
 
 
 def test_copy_row_takes_the_catalogue_price_even_with_a_long_name(tmp_path):
     long = "Door Striker [All Doors, Front & Rear, LH & RH Same Part]"
     assert len(long) > 45
-    plan, stops, lines, _ = _apply(tmp_path, [["50", "Door Striker", "21.90", "1", "Front RH"]], [_row(long, "384.20")])
-    assert plan["manual"][0][2] == "384.20" and stops == []
+    plan, checks, lines, _ = _apply(tmp_path, [["50", "Door Striker", "21.90", "1", "Front RH"]], [_row(long, "384.20")])
+    assert plan["manual"][0][2] == "384.20" and checks == []
     assert "(copy, 0 rows) (agent wrote 21.90, ignored)" in lines[0]
 
 
@@ -66,33 +75,46 @@ def _dirs(tmp_path):
         (tmp_path / d).mkdir()
 
 
-def test_copy_tie_writes_the_row_and_stops_once(tmp_path):
+def test_copy_tie_writes_the_row_and_says_it_once(tmp_path):
     rows = [_row("Door Hinge [Upr. RH,Lwr. LH]", "40.00"), _row("Door Hinge [Upr. LH,Lwr. RH]", "55.00")]
-    plan, stops, lines, st = _apply(tmp_path, [["50", "Door Hinge", "", "1", ""]], rows,
+    plan, checks, lines, st = _apply(tmp_path, [["50", "Door Hinge", "", "1", ""]], rows,
                                     lookup=_lookup({"Door Hinge": {"price": "47.00", "rows": 7, "label": "same model"}}))
-    assert plan["manual"][0][2] == "47.00" and len(stops) == 1 and "several catalogue rows" in stops[0]
+    assert plan["manual"][0][2] == "47.00" and checks == ["several catalogue rows have different prices"]
 
 
 def test_na_twin_gets_the_same_value_in_both_rows(tmp_path):
     rows = [_row("Door Outer Release Handle [LHF & RHR same]", "N/A")]
     lk = _lookup({"Door Outer Release Handle": {"price": "120.00", "rows": 12, "label": "same model"}})
-    plan, stops, _, st = _apply(tmp_path, [["50", "Door Outer Release Handle", "", "1", "Rear RH"]], rows, lookup=lk)
-    assert plan["manual"][0][2] == "120.00" and not stops
+    plan, checks, _, st = _apply(tmp_path, [["50", "Door Outer Release Handle", "", "1", "Rear RH"]], rows, lookup=lk)
+    assert plan["manual"][0][2] == "120.00" and not checks
     assert mp.twin_prices(str(tmp_path), "TST1") == {"Door Outer Release Handle [LHF & RHR same]": "120.00"}
 
 
-def test_nothing_found_twin_and_row_share_the_step5_value_and_one_stop(tmp_path):
+def test_nothing_found_twin_and_row_share_the_step5_value_and_one_check(tmp_path):
     rows = [_row("Door Regulator Motor [RHF & LHR same]", "0.00")]
-    plan, stops, _, _ = _apply(tmp_path, [["50", "Door Regulator Motor", "", "1", ""]], rows)
-    assert plan["manual"][0][2] == "0.00" and len(stops) == 1 and "also Door Regulator Motor" in stops[0]
+    plan, checks, _, _ = _apply(tmp_path, [["50", "Door Regulator Motor", "", "1", ""]], rows)
+    assert plan["manual"][0][2] == "0.00" and len(checks) == 1 and "also Door Regulator Motor" in checks[0]
     assert mp.twin_prices(str(tmp_path), "TST1") == {"Door Regulator Motor [RHF & LHR same]": "0.00"}
 
 
-def test_other_tier_is_never_used_without_a_stop(tmp_path):
+def test_other_tier_is_never_used_without_a_check(tmp_path):
     lk = _lookup({"Wiper Cowl": {"price": "88.00", "rows": 30, "label": "ALL models", "other_tier": True}})
-    plan, stops, _, st = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk, names={"wiper cowl"})
-    assert plan["manual"][0][2] == "88.00" and len(stops) == 1
-    assert st["rows"]["manual|Wiper Cowl|10"]["source"] == "other-tier" and st["rows"]["manual|Wiper Cowl|10"]["stop_at"] == 100.0
+    plan, checks, _, st = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk, names={"wiper cowl"})
+    assert plan["manual"][0][2] == "88.00" and len(checks) == 1
+    assert st["rows"]["manual|Wiper Cowl|10"]["source"] == "other-tier"
+
+
+def test_a_price_of_the_short_name_is_used_before_zero():
+    """owner 2026-11-19 ("put all the price i will preview it"): before 0.00 the price of the part without its side / position words is
+    written, the same model's before another tier's, and the row is still one to check."""
+    lk = _lookup({"Door Striker": {"price": "384.20", "rows": 44, "label": "same model"},
+                  "Wiper Cowl Front": {"price": "88.00", "rows": 9, "label": "ALL models", "other_tier": True},
+                  "Wiper Cowl": {"price": "70.00", "rows": 3, "label": "same model"}})
+    row = lambda n: mp.price_row(["50", n, "", "1", ""], model=MYVI, page=[], photo_names={n.lower()}, lookup=lk, lists=[], brand="PERODUA")  # noqa: E731
+    a, b, c = row("Door Striker Front RH"), row("Wiper Cowl Front"), row("Grille Net LH")
+    assert (a["price"], a["source"]) == ("384.20", "short-name") and a["check"]
+    assert (b["price"], b["source"]) == ("70.00", "short-name")
+    assert (c["price"], c["source"]) == ("0.00", "none") and c["check"]
 
 
 def test_no_model_text_skips_the_reference_step():
@@ -174,37 +196,60 @@ def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):
     assert mp.on({}) and not mp.on({"MANUAL_PRICES": "off"})
 
 
-def test_settle_typed_confirmed_zero_removed_extra_and_reordered_duplicates(tmp_path):
+def test_settle_reads_what_a_person_changed_and_says_the_rest_again(tmp_path):
+    """owner 2026-12-22 ("never stop and ask user"): a price to check is a line on the case, in every run, until a person types a price
+    over it or takes the row off. Only a row an earlier run left on the page (`seen`) can have been changed by a person."""
     b = str(tmp_path)
     mp.save(b, "TST1", {"case_id": "1", "rules_hash": "x", "rows": {
-        "manual|Wiper Cowl|10": {"written": "88.00", "count": 2, "stop": "no price", "stop_at": 100.0},
-        "manual|Grille Net|10": {"written": "0.00", "count": 1, "stop": "no price", "stop_at": 100.0},
-        "manual|Bracket X|10": {"written": "40.00", "count": 1, "stop": "no price", "stop_at": 100.0},
-        "manual|Lamp Y|10": {"written": "30.00", "count": 1, "stop": "no price", "stop_at": 100.0}}})
-    rows = [_row("Lamp Y", "30.00", "manual"), _row("Lamp Y", "30.00", "manual"),  # a person added one more: extra -> typed note
-            _row("Wiper Cowl", "95.00", "manual"),  # one of the two edited, the other deleted (page order irrelevant)
+        "manual|Wiper Cowl|10": {"written": "88.00", "count": 2, "check": "no price", "seen": True},
+        "manual|Grille Net|10": {"written": "0.00", "count": 1, "check": "no price", "seen": True},
+        "manual|Bracket X|10": {"written": "40.00", "count": 1, "check": "no price", "seen": True},
+        "manual|Lamp Y|10": {"written": "30.00", "count": 1, "check": "no price", "seen": True},
+        "manual|Fuse Z|10": {"written": "12.00", "count": 1, "check": None}}})
+    rows = [_row("Lamp Y", "30.00", "manual"), _row("Lamp Y", "30.00", "manual"),  # a person added one more
+            _row("Wiper Cowl", "95.00", "manual"),  # one of the two typed, the other deleted (page order irrelevant)
             _row("Grille Net", "0.00", "manual")]
-    left = mp.settle(b, "TST1", rows, pressed_at=200.0, out=lambda l: None)
-    st = mp.load(b, "TST1")["rows"]
-    assert left == ["manual|Grille Net|10"]
+    left, said, st = _settle(tmp_path, rows)
+    assert left == ["manual|Grille Net|10", "manual|Lamp Y|10"]
+    assert said == ["PRICE CHECK TST1 Grille Net: no price, 0.00 on the estimate: type its price before submitting",
+                    "PRICE CHECK TST1 Lamp Y: no price, 30.00 on the estimate: check it before submitting"]
     assert st["manual|Wiper Cowl|10"]["source"] == "typed in Merimen" and st["manual|Wiper Cowl|10"]["settled"]
-    assert st["manual|Bracket X|10"]["source"] == "removed in Merimen"
-    assert st["manual|Lamp Y|10"]["source"] == "confirmed by 完成"
-    # reversed page order: same result
-    mp.save(b, "TST2", {"rows": {"manual|Wiper Cowl|10": {"written": "88.00", "count": 2, "stop": "s", "stop_at": 1.0}}})
-    assert mp.settle(b, "TST2", list(reversed(rows)), out=lambda l: None) == []
+    assert st["manual|Wiper Cowl|10"]["applied"] == "95.00"
+    assert st["manual|Bracket X|10"]["source"] == "removed in Merimen" and st["manual|Bracket X|10"]["settled"]
+    assert not st["manual|Lamp Y|10"].get("settled")
+    # one of two copies typed, the other still 0.00: said again
+    mp.save(b, "TST2", {"rows": {"manual|Wiper Cowl|10": {"written": "0.00", "count": 2, "check": "s", "seen": True}}})
+    left, said, _ = _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual"), _row("Wiper Cowl", "95.00", "manual")], "TST2")
+    assert left == ["manual|Wiper Cowl|10"] and "0.00 on the estimate: type its price" in said[0]
 
 
-def test_a_press_before_the_stop_confirms_nothing(tmp_path):
-    b = str(tmp_path)
-    mp.save(b, "TST1", {"rows": {"manual|Wiper Cowl|10": {"written": "88.00", "count": 1, "stop": "s", "stop_at": 100.0}}})
-    assert mp.settle(b, "TST1", [_row("Wiper Cowl", "88.00", "manual")], pressed_at=50.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
+def test_the_first_look_after_the_write_takes_nothing_for_a_persons_answer(tmp_path):
+    """At the end of the run that wrote the row, another price or no row is Merimen's doing, not a person's."""
+    row = {"written": "88.00", "count": 1, "check": "no price"}
+    mp.save(str(tmp_path), "TST1", {"rows": {"manual|Wiper Cowl|10": dict(row), "manual|Grille Net|10": dict(row)}})
+    left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "95.00", "manual")])
+    assert left == ["manual|Grille Net|10", "manual|Wiper Cowl|10"]
+    assert said == ["PRICE CHECK TST1 Grille Net: the manual row is not on the estimate: add it before submitting",
+                    "PRICE CHECK TST1 Wiper Cowl: no price, 95.00 on the estimate: check it before submitting"]
+    assert st["manual|Wiper Cowl|10"]["seen"] and not st["manual|Grille Net|10"].get("seen")
+    # from now on a person can have changed it
+    left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "99.00", "manual")])
+    assert left == ["manual|Grille Net|10"] and st["manual|Wiper Cowl|10"]["applied"] == "99.00"
 
 
-def test_missing_manual_row_right_after_apply_is_a_stop():
+def test_a_record_from_before_the_stops_became_lines_is_still_said(tmp_path):
+    """A case that stopped on a price before 2026-12-22 keeps `stop` / `stop_at` in its file: shown to a person, so it counts as seen."""
+    mp.save(str(tmp_path), "TST1", {"rows": {"manual|Wiper Cowl|10": {"written": "88.00", "count": 1, "stop": "no price for this car", "stop_at": 1.0},
+                                             "manual|Grille Net|10": {"written": "0.00", "count": 1, "stop": "no price for this car", "stop_at": 1.0}}})
+    left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "95.00", "manual"), _row("Grille Net", "0.00", "manual")])
+    assert left == ["manual|Grille Net|10"] and st["manual|Wiper Cowl|10"]["applied"] == "95.00"
+    assert said == ["PRICE CHECK TST1 Grille Net: no price for this car, 0.00 on the estimate: type its price before submitting"]
+
+
+def test_a_manual_row_that_is_not_on_the_page_after_apply_is_said():
     lines = []
     gone = mp.missing_after_apply({"manual": [["10", "Wiper Cowl", "1", "1", ""]]}, [_row("Bonnet", "1", "catalogue")], plate="TST1", out=lines.append)
-    assert gone == ["Wiper Cowl"] and lines[0].startswith("PRICE STOP TST1 Wiper Cowl")
+    assert gone == ["Wiper Cowl"] and lines == ["PRICE CHECK TST1 Wiper Cowl: the manual row is not on the estimate: add it before submitting"]
 
 
 def test_a_second_manual_copy_of_one_name_is_counted():
@@ -256,7 +301,7 @@ def test_test_hook_needs_mrm_test_and_the_sandbox_case(tmp_path):
     assert mp.test_na("21499064", {"MRM_TEST_NA": "Door Striker"}) == (set(), set())
     assert mp.test_na("123", {"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker"}) == (set(), set())
     assert mp.test_na("21499064", {"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker"})[0] == {"Door Striker"}
-    plan, stops, lines, _ = _apply(tmp_path, [["50", "Door Striker", "", "1", ""]], [_row("Door Striker [All]", "384.20")],
+    plan, checks, lines, _ = _apply(tmp_path, [["50", "Door Striker", "", "1", ""]], [_row("Door Striker [All]", "384.20")],
                                    case_id="21499064", env={"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker [All]"},
                                    lookup=_lookup({"Door Striker": {"price": "300.00", "rows": 9, "label": "m"}}))
     assert lines[0].startswith("TEST HOOK MRM_TEST_NA active") and plan["manual"][0][2] == "300.00"
@@ -288,11 +333,12 @@ def test_rules_hash_covers_the_data_file_price_lookup_really_reads(tmp_path):
 def test_settle_matches_case_spaces_and_the_45_character_cut(tmp_path):
     b = str(tmp_path)
     long = "Bracket Front Bumper Side Upper Retainer Mounting LH"
-    mp.save(b, "TST1", {"rows": {f"manual|{long}|10": {"written": "40.00", "count": 1, "stop": "s", "stop_at": 1.0},
-                                 "manual|Wiper Cowl|10": {"written": "0.00", "count": 1, "stop": "s", "stop_at": 1.0}}})
-    rows = [[long[:45], "1", "40.00", "", "", "manual", ""], _row("WIPER  cowl", "0.00", "manual")]
-    assert mp.settle(b, "TST1", rows, out=lambda l: None) == ["manual|Wiper Cowl|10"]  # found (0.00), not "removed"
-    assert mp.load(b, "TST1")["rows"][f"manual|{long}|10"]["source"] == "confirmed by 完成"
+    mp.save(b, "TST1", {"rows": {f"manual|{long}|10": {"written": "40.00", "count": 1, "check": "s", "seen": True},
+                                 "manual|Wiper Cowl|10": {"written": "0.00", "count": 1, "check": "s", "seen": True}}})
+    rows = [[long[:45], "1", "44.00", "", "", "manual", ""], _row("WIPER  cowl", "0.00", "manual")]
+    left, _, st = _settle(tmp_path, rows)
+    assert left == ["manual|Wiper Cowl|10"]  # found (0.00), not "removed"
+    assert st[f"manual|{long}|10"]["applied"] == "44.00"
 
 
 def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
@@ -307,15 +353,18 @@ def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
     assert out == {long: ("120.00", "same value as its manual copy row (plan #246)", 99)}
 
 
-def test_no_page_rows_records_every_manual_row_as_a_stop(tmp_path):
-    plan = {"manual": [["130", "Door Striker", "50.00", "1", ""]]}
-    lines = []
-    stops = mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id="1", model=MYVI, rows=[], out=lines.append,
-                     stop_all="the estimate rows could not be read, so no price was set")
-    assert plan["manual"][0][2] == "0.00" and len(stops) == 1 and any(l.startswith("PRICE STOP TST1 Door Striker") for l in lines)
-    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Door Striker|130"]
-    assert ent["stop"] and ent["written"] == "0.00"
-    assert mp.settle(str(tmp_path), "TST1", [_row("Door Striker", "0.00", "manual")], out=lambda l: None) == ["manual|Door Striker|130"]
+def test_unread_estimate_rows_still_get_a_price_and_a_line(tmp_path):
+    """owner 2026-11-19 / 2026-12-22: the rows of the page could not be read, so no copy row is known: the reference price is written, the
+    row is one to check, and the next apply prices it again. A fixed price needs no page."""
+    lk = _lookup({"Door Striker": {"price": "50.00", "rows": 9, "label": "same model"}})
+    plan, checks, _, st = _apply(tmp_path, [["130", "Door Striker", "99.00", "1", ""], ["10", "Bumper Clips", "", "1", ""], ["10", "Grille Net", "", "1", ""]],
+                                 [], lookup=lk, unread=True)
+    assert [m[2] for m in plan["manual"]] == ["50.00", "10.00", "0.00"] and len(checks) == 2
+    assert st["rows"]["manual|Door Striker|130"]["check"] == "the catalogue rows could not be read"
+    left, said, _ = _settle(tmp_path, [_row("Door Striker", "50.00", "manual"), _row("Grille Net", "0.00", "manual")])
+    assert left == ["manual|Door Striker|130", "manual|Grille Net|10"] and len(said) == 2
+    plan, checks, _, st = _apply(tmp_path, [["130", "Door Striker", "", "1", ""]], [_row("Door Striker [All]", "384.20")], lookup=lk)
+    assert plan["manual"][0][2] == "384.20" and checks == [] and st["rows"]["manual|Door Striker|130"]["source"] == "copy"
 
 
 def test_fillprices_never_fills_a_catalogue_row_sharing_a_stopped_manual_rows_text():
@@ -329,57 +378,59 @@ def test_fillprices_never_fills_a_catalogue_row_sharing_a_stopped_manual_rows_te
     assert "Door Striker" not in out and out["Bumper Clips"][0] == "10.00"
 
 
-def test_a_rows_unread_stop_is_never_reused_and_a_recorded_price_survives_it(tmp_path):
+def test_a_recorded_price_survives_a_run_that_could_not_read_the_rows(tmp_path):
     b, rh = str(tmp_path), mp.rules_hash()
-    mp.save(b, "TST1", {"case_id": "1", "rules_hash": rh, "rows": {
-        "manual|Door Striker|130": {"written": "50.00", "count": 1, "source": "copy", "stop": None}}})
-    plan = {"manual": [["130", "Door Striker", "", "1", ""], ["130", "Bumper Clips", "", "1", ""]]}
-    mp.apply(plan, plate="TST1", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None, stop_all="rows unread")
-    assert plan["manual"][0][2] == "50.00" and plan["manual"][1][2:4] == ["10.00", "15"]
-    mp.save(b, "TST2", {"case_id": "1", "rules_hash": rh, "rows": {
-        "manual|Wiper Cowl|10": {"written": "0.00", "count": 1, "source": "rows unread", "stop": "s"}}})
-    plan = {"manual": [["10", "Wiper Cowl", "", "1", ""]]}
-    mp.apply(plan, plate="TST2", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None,
-             lookup=lambda n, m: {"price": "33.00", "rows": 9, "label": "same model", "other_tier": None})
-    assert plan["manual"][0][2] == "33.00"
+    mp.save(b, "TST1", {"case_id": "999", "rules_hash": rh, "rows": {
+        "manual|Door Striker|130": {"written": "50.00", "count": 1, "source": "copy", "check": None}}})
+    plan, checks, _, st = _apply(tmp_path, [["130", "Door Striker", "", "1", ""], ["130", "Bumper Clips", "", "1", ""]], [], unread=True)
+    assert plan["manual"][0][2] == "50.00" and plan["manual"][1][2:4] == ["10.00", "15"] and checks == []
 
 
-def test_a_price_the_person_already_settled_is_not_asked_again_on_the_next_apply(tmp_path):
-    # review 2026-12-18: a second apply of the same case (photo names changed, 完成 again) copied the old stop and wrote 0.00 again
+def test_a_price_the_person_typed_is_used_again_on_the_next_apply(tmp_path):
+    # review 2026-12-18: a second apply of the same case (photo names changed, 完成 again) wrote 0.00 again
     manual = [["10", "Wiper Cowl", "", "1", ""]]
-    plan, stops, lines, st = _apply(tmp_path, manual, [])
-    assert stops and st["rows"]["manual|Wiper Cowl|10"]["stop"]
-    assert mp.settle(str(tmp_path), "TST1", [_row("Wiper Cowl", "88.00", "manual")], pressed_at=200.0, out=lambda l: None) == []
-    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    plan, checks, lines, st = _apply(tmp_path, manual, [])
+    assert checks and _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual")])[0]   # the run that wrote it leaves it on the page
+    assert _settle(tmp_path, [_row("Wiper Cowl", "88.00", "manual")])[0] == []
+    plan, checks, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
     ent = st["rows"]["manual|Wiper Cowl|10"]
-    assert stops == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00" and not ent["stop"]
+    assert checks == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00"
     # review r6: the "forced once" mark of its twin survives the next full apply (else the person's twin price is written over again)
     d = mp.load(str(tmp_path), "TST1"); d["rows"]["manual|Wiper Cowl|10"]["twin_forced"] = "88.00"; mp.save(str(tmp_path), "TST1", d)
-    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    plan, checks, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
     assert st["rows"]["manual|Wiper Cowl|10"].get("twin_forced") == "88.00"
 
 
-def test_an_unreadable_page_settles_nothing(tmp_path):
-    # review 2026-12-18: rows.mjs gave nothing -> every open stop was recorded "removed in Merimen" and the case went to Ready
+def test_a_price_typed_before_a_full_apply_is_found_at_its_end(tmp_path):
+    """Names changed and 完成 again: the apply writes nothing over a row that stands there (addparts.mjs skips it), and the look at its end
+    knows the row was there before: another price than the recorded one is the person's."""
     manual = [["10", "Wiper Cowl", "", "1", ""]]
     _apply(tmp_path, manual, [])
-    said = []
-    left = mp.settle(str(tmp_path), "TST1", [], pressed_at=200.0, out=said.append)
-    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
-    assert left == ["manual|Wiper Cowl|10"] and not ent.get("settled") and ent["stop"]
-    assert any(l.startswith("PRICE STOP TST1 Wiper Cowl") for l in said)
+    _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual")])
+    _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "88.00", "manual")])
+    assert left == [] and said == [] and st["manual|Wiper Cowl|10"]["applied"] == "88.00"
 
 
-def test_a_row_the_person_deleted_is_not_added_or_asked_again(tmp_path):
+def test_an_unreadable_page_settles_nothing(tmp_path):
+    # review 2026-12-18: rows.mjs gave nothing -> every open row was recorded "removed in Merimen"
+    _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [])
+    _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual")])
+    left, said, st = _settle(tmp_path, [])
+    assert left == ["manual|Wiper Cowl|10"] and not st["manual|Wiper Cowl|10"].get("settled")
+    assert said == ["PRICE CHECK TST1 Wiper Cowl: no price for this car, 0.00 on the estimate: type its price before submitting"]
+
+
+def test_a_row_the_person_deleted_is_not_added_again(tmp_path):
     manual = [["10", "Wiper Cowl", "", "1", ""], ["130", "Door Striker", "", "1", ""]]
-    _apply(tmp_path, [list(m) for m in manual], [])
-    # the person answered the stop by deleting the Wiper Cowl row; another row is still on the page
-    assert "manual|Wiper Cowl|10" not in mp.settle(str(tmp_path), "TST1", [_row("Door Striker", "55.00", "manual")], pressed_at=200.0, out=lambda l: None)
-    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
-    assert ent["settled"] and ent["source"] == "removed in Merimen"
-    plan, stops, lines, st = _apply(tmp_path, [list(m) for m in manual], [_row("Door Striker", "55.00", "manual")])
+    _apply(tmp_path, manual, [])
+    _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual"), _row("Door Striker", "0.00", "manual")])
+    left, _, st = _settle(tmp_path, [_row("Door Striker", "55.00", "manual")])   # the person took the Wiper Cowl row off
+    ent = st["manual|Wiper Cowl|10"]
+    assert left == [] and ent["settled"] and ent["source"] == "removed in Merimen"
+    plan, checks, lines, st = _apply(tmp_path, manual, [_row("Door Striker", "55.00", "manual")])
     assert [m[1] for m in plan["manual"]] == ["Door Striker"]
-    assert not any("Wiper Cowl" in s for s in stops) and any("removed by the person" in l for l in lines)
+    assert checks == [] and any("removed by the person" in l for l in lines)
 
 
 def test_a_reference_price_never_comes_from_a_different_part_with_extra_words():
@@ -391,16 +442,6 @@ def test_a_reference_price_never_comes_from_a_different_part_with_extra_words():
     assert info is None or info[0] not in (40.0, 150.0, 95.0)
     lh = [{"model": "PERODUA Myvi 2011", "case": "3", "parts": [["Front Bumper Upper", "x", "200.00"]], "totals": ""}]
     assert pl.ref_info(lh, "Front Bumper", MYVI)[0] == 200.0   # a position word is still allowed
-
-
-def test_a_row_missing_before_anybody_saw_the_stop_stays_a_stop(tmp_path):
-    # review r6/r7: a 完成 pressed before the stop was shown does not turn a missing row into "removed by the person"
-    manual = [["10", "Wiper Cowl", "", "1", ""]]
-    _apply(tmp_path, manual, [], now=lambda: 300.0)
-    page = [_row("Door Striker", "55.00", "manual")]  # review r8: a readable page, so the "removed" branch itself is what runs
-    assert mp.settle(str(tmp_path), "TST1", page, pressed_at=200.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
-    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
-    assert not ent.get("settled") and ent.get("source") != "removed in Merimen"
 
 
 def test_a_twin_counts_as_written_only_when_the_read_back_shows_its_price():
@@ -434,7 +475,7 @@ def test_a_rules_change_keeps_the_persons_settled_answers_and_prices_the_rest_ag
 
 
 def test_fillprices_never_copies_a_manual_rows_price_to_the_other_side():
-    """review r22: a manual row's 88.00 may be an unconfirmed other-tier PRICE STOP value: the RH catalogue row is not filled
+    """review r22: a manual row's 88.00 may be an unconfirmed other-tier value: the RH catalogue row is not filled
     from it as "other side in this case"."""
     spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
     sys.path.insert(0, str(ROOT / "tools" / "batch"))

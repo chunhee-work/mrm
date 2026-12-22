@@ -363,8 +363,7 @@ class PgRepo:
             SELECT id, org_id, status, plate, case_data, photos_done_at, merimen_caseid, car_model,
                    (SELECT count(*) FROM case_files f WHERE f.case_id = cases.id),
                    (SELECT count(*) FROM case_photos p WHERE p.case_id = cases.id),
-                   created_by, merimen_extid,
-                   extract(epoch from GREATEST(photos_done_at, (SELECT max(e.at AT TIME ZONE 'UTC') FROM case_events e WHERE e.case_id = cases.id AND e.message LIKE 'Trying again%%')))
+                   created_by, merimen_extid
             FROM cases WHERE id = %s
             """,
             (case_id,),
@@ -399,8 +398,6 @@ class PgRepo:
             "photos_done_at": c[5].isoformat() if c[5] else None,
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
-            # when a person last asked for Phase B (完成, or Try again on a stop): a PRICE STOP shown after it is not confirmed by it
-            "seen_at": float(c[12]) if len(c) > 12 and c[12] is not None else None,
             "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4]),
                         "by_hand": bool(p[5]) if len(p) > 5 else False,  # the adjuster named it
                         "waiting": bool(p[6]) if len(p) > 6 else True} for p in photos],  # no name of any kind yet

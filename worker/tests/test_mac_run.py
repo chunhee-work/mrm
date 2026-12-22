@@ -765,7 +765,7 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     assert run.ok and not run.again and "did not fully land" in run.notes[0]
     crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
     run = mac_run.phase_b(batch("c"), "BNN6055", planner=ok, runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "ticks the plan again" in run.stops[0]
+    assert "apply_plan.py ended with code 1" in run.stops[0]
     run = mac_run.phase_b(batch("e"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")))
     assert run.ok and "did not fully land" in run.notes[0]
 
@@ -1204,8 +1204,8 @@ def test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=lambda *a, **k: noted)
     assert o.job_state == "done" and o.event.startswith("Ready to submit in Merimen by hand") and "Door Rear RH" in o.event
     assert "tried these once and went on" in o.event
-    price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"], hard=["BNN6055: Door Striker: no price"])
-    assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: price).job_state == "failed"
+    stop = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: something only a person can answer"])
+    assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: stop).job_state == "failed"
 
 
 def test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line(tmp_path):
@@ -1246,14 +1246,22 @@ def test_finish_off_does_not_fail_a_run_that_is_put_back(tmp_path, monkeypatch):
     assert run.again and run.ok
 
 
+def test_finish_off_is_a_note(tmp_path, monkeypatch):
+    # owner 2026-12-22: the switch that leaves out the final checks is said on the ready event, it does not stop the case
+    b = _nc_batch(tmp_path)
+    ok = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))  # noqa: E731
+    monkeypatch.setenv("FINISH", "0")
+    for run in (ok(), ok()):   # the apply, then the finish-only run of the same names
+        assert run.ok and any("FINISH=0" in n for n in run.notes) and any(x.startswith("NOTE ") and "FINISH=0" in x for x in run.lines)
+
+
 def test_a_stop_event_does_not_carry_the_notes(tmp_path):
     # review round 12: the web reads the stop kind from the event's words; a note ("check the estimate", ADD?) would change it
     case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
-    price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"],
-                           hard=["BNN6055: Door Striker: no price"],
-                           notes=["BNN6055: Step 2 did not fully land in Merimen, check the estimate before submitting"])
-    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: price)
-    assert o.job_state == "failed" and "Door Striker" in o.event and "did not fully land" not in o.event
+    stop = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: something only a person can answer"],
+                          notes=["BNN6055: Step 2 did not fully land in Merimen, check the estimate before submitting"])
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: stop)
+    assert o.job_state == "failed" and "only a person" in o.event and "did not fully land" not in o.event
 
 
 def test_finish_notes_do_not_come_back_on_a_clean_finish_only_run(tmp_path):
@@ -1270,30 +1278,20 @@ def test_finish_notes_do_not_come_back_on_a_clean_finish_only_run(tmp_path):
     assert not any("NOT DELETED" in n for n in third.notes)
 
 
-def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path):
-    # review round 12: a PRICE STOP stops the case; the one automatic re-run is not used up, so Try again is still the first time
+def test_a_price_to_check_does_not_keep_a_not_confirmed_save_from_its_second_try(tmp_path):
+    # owner 2026-12-22: a price to check is a note, so the run is put back once like any other
     b = _nc_batch(tmp_path)
-    out = ("BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
-           "BNN6055 STOP: Next did not reach the estimate page\n")
+    line = "PRICE CHECK BNN6055 Door Striker: no price for this car, 0.00 on the estimate: type its price before submitting\n"
+    out = "BNN6055 tick ['ticked 3|1|1|0']\n" + line + "BNN6055 STOP: Next did not reach the estimate page\n"
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.again and not run.ok and run.hard
-    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
-    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # review round 13: Try again applies the plan again
-    assert not any("did not fully land" in n for n in run.notes)
-    assert not any("runs once more by itself" in x for x in run.lines)
-
-
-def test_the_price_stop_time_moves_to_the_end_of_the_run_that_shows_it(tmp_path):
-    # review r7: parse() rewrites the "PRICE STOP" line, so the stamp keys on the money stop itself
-    import json
-    b = _nc_batch(tmp_path)
-    f = os.path.join(b, "manual_prices_BNN6055.json")
-    json.dump({"rows": {"manual|Door Striker|10": {"stop": "an auto manual row has no price", "stop_at": 1.0}}}, open(f, "w"))
-    out = "BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
+    assert run.ok and run.again and os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    # the run that goes through carries it on the ready event, and as one timeline line
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert run.hard and json.load(open(f))["rows"]["manual|Door Striker|10"]["stop_at"] > 1000
+                          runner=lambda c, e, t: (0, B_OK + line) if "apply_plan" in " ".join(c) else (0, B_OK))
+    note = "BNN6055: Door Striker: no price for this car, 0.00 on the estimate: type its price before submitting"
+    assert run.ok and not run.again and run.notes == [note] and run.lines.count("NOTE " + note) == 1
+    assert not any(x.startswith("PRICE CHECK") for x in run.lines)
 
 
 def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
@@ -1309,31 +1307,27 @@ def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
 def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
     # review round 15: the same plan would repeat the stop on every press: the plan is dropped and made again, once automatically
     b = _nc_batch(tmp_path)
-    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
+    out, seen = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n", []
     run = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+                                  runner=lambda c, e, t: (seen.append(dict(e)), (0, out))[1] if "apply_plan" in " ".join(c) else (0, B_OK))
     open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
     first = run()
+    assert "CP_LEAVE_OUT" not in seen[0]
     assert first.ok and first.again and not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
     assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))   # round 16: the next run makes a full plan
     assert "catalogue" in first.again_why
-    second = run()
-    assert not second.ok and any("CP not in catalogue" in s for s in second.stops)
-    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    # owner 2026-12-22 ("never stop and ask user"): the plan made again still names it: apply_plan.py is told to leave that part out
+    asked = []
 
+    def runner(c, e, t):
+        if "apply_plan" in " ".join(c):
+            asked.append(e.get("CP_LEAVE_OUT"))
+            return 0, B_OK + 'BNN6055 AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out): ["CP 10@9"]\n'
+        return 0, B_OK
 
-def test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again(tmp_path):
-    # review round 19 (design rev 25): with a money stop in the same run the case stops on both lines, the plan is still dropped
-    b = _nc_batch(tmp_path)
-    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\nPRICE STOP BNN6055 Bracket: no price for this car\n"
-    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.ok and not run.again
-    assert any("CP not in catalogue" in s for s in run.stops) and run.hard and any("no price" in s for s in run.stops)
-    assert not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
-    assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))
-    assert not os.path.exists(os.path.join(b, "plan_cpcat_BNN6055.txt"))
+    second = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner)
+    assert asked == ["1"] and second.ok and not second.again and any("10@9" in n for n in second.notes)
+    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
 
 
 def test_auto_manual_rows_are_a_note_on_the_ready_event(tmp_path):
@@ -1357,18 +1351,6 @@ def test_thatcham_labour_still_ticked_is_a_note(tmp_path):
     # review round 21: the line sel_lines prints for applyall's untickLeft reaches the ready event as a note
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Rear RH"]\n', _batch(tmp_path))
     assert any("THATCHAM LABOUR STILL TICKED" in n for n in run.notes) and not run.stops
-
-
-def test_a_page_that_never_loaded_in_a_run_that_stops_for_money_writes_no_done_mark(tmp_path):
-    # review 2026-12-18 (design §9 item 1): no unloaded mark, no done mark: Try again after the price applies the plan for the first time
-    b = _nc_batch(tmp_path)
-    out = ("BNN6055 tick ['ticked 0|0|0|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n")
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.again and not run.ok and run.hard
-    assert not os.path.exists(os.path.join(b, "plan_unloaded_BNN6055.txt"))
-    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
-    assert not any("did not fully land" in n for n in run.notes)
 
 
 def test_a_prices_not_written_line_is_a_note_not_a_stop(tmp_path):

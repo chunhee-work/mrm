@@ -167,31 +167,6 @@ def test_phase_a_moves_to_phase_b_only_while_done_still_stands():
     assert "photos_done_at IS NULL THEN 'waiting_user'" in upd[0]
 
 
-def test_the_case_carries_when_a_person_last_asked_for_phase_b():
-    import inspect
-
-    from autopilot_worker import mac_phase, store
-
-    assert "Trying again%%" in inspect.getsource(store.PgRepo.load) and '"seen_at"' in inspect.getsource(store.PgRepo.load)
-    assert 'pressed_at' in inspect.getsource(mac_phase._phase_b)
-
-
-def test_a_price_stop_is_stamped_when_the_run_that_shows_it_ends(tmp_path):
-    """review r6: stop_at = the end of the run (when the person can see it), not the moment apply_plan priced the row."""
-    import json
-
-    from autopilot_worker import mac_run
-
-    f = tmp_path / "manual_prices_TST1.json"
-    f.write_text(json.dumps({"rows": {"manual|A|10": {"stop": "no price", "stop_at": 10.0},
-                                      "manual|B|10": {"stop": "no price", "stop_at": 10.0, "settled": True},
-                                      "manual|C|10": {"stop": None}}}))
-    mac_run._stamp_price_stops(str(tmp_path), "TST1", now=lambda: 500.0)
-    rows = json.loads(f.read_text())["rows"]
-    assert rows["manual|A|10"]["stop_at"] == 500.0 and rows["manual|B|10"]["stop_at"] == 10.0 and "stop_at" not in rows["manual|C|10"]
-    mac_run._stamp_price_stops(str(tmp_path / "none"), "TST1")   # no record: nothing to do, no error
-
-
 def test_the_loss_postcode_is_never_taken_from_a_party_by_a_state_name_or_a_street_word():
     from autopilot_worker.report_spec import loss_postcode_pick as pick
 

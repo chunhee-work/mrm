@@ -109,13 +109,11 @@ def one(p):
         tg = [t for t in tx if t not in left] if R else []
         if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
             print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
-    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
-        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page.
-        # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price the person just settled,
-        # not once more with the stopped 0.00. Always from a rows read of this run, never from applyall's file
-        at = os.environ.get("DONE_PRESSED_AT")
-        manual_prices.settle(B, p, rows(c, e) if F and p not in DIRTY or not R else R,
-                             pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
+    if manual_prices.on() and manual_prices.load(B, p).get("rows"):
+        # plan #246 A: the manual prices a person should look at, against the page: said once per run (never a stop, owner 2026-12-22).
+        # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price a person typed on the copy row
+        R = R or rows(c, e)
+        manual_prices.settle(B, p, R, out=lambda l: print(l, flush=True))
     # R is what the page shows now (read above, or applyall's read-back with nothing changed since): fillprices takes the rows file
     # (ROWS_STATE) instead of a second read. A failed read is never written (the file is removed): fillprices then reads the page
     side_guard.save_rows(rf, R)
@@ -271,11 +269,11 @@ def one(p):
     hk, rec = set(), None
     if hinge_rule_on():
         # plan #246 E: the comment comes from the row's own bracket for the door's side, keyed by the FULL row text; what a person
-        # typed is kept (record in <batch>/manual_prices_<P>.json "hinge"); an unclear side is a stop, never a guess
+        # typed is kept (record in <batch>/manual_prices_<P>.json "hinge"); an unclear side is a line to check, never a guess
         st = manual_prices.load(B, p)
-        hfix, hstops, hlines, rec = hinge_rule(R, st.get("hinge"))
+        hfix, hchecks, hlines, rec = hinge_rule(R, st.get("hinge"))
         for l in hlines: print(f"{p} {l}", flush=True)
-        for s_ in hstops: print(f"HINGE STOP {p} {s_}", flush=True)
+        for s_ in hchecks: print(f"HINGE CHECK {p} {s_}", flush=True)
         fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
     elif cm_read:
         fix.update(door_hinge_cmts(R, cm))
@@ -300,9 +298,8 @@ def one(p):
         for k in sorted(told) + lost:
             why = "(side comment not taken off)" if k in fpu else "" if k in told else "(not on the page after Save)"
             print(f"{p} comment NOT SET {name(k)} {why}".rstrip(), flush=True)
-            if k in hk:   # review r21: a stop, and its record is not kept as written
-                print(f"HINGE STOP {p} door hinge comment could not be written: {k[1:]}. Write it in Merimen, then press 完成 again", flush=True)
-                if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k[1:])}|", None)
+            if k in hk and rec is not None:   # review r21: its record is not kept as written
+                rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k[1:])}|", None)
         if unread:
             for k in both:
                 if k not in told: print(f"{p} comment not checked {name(k)} (the page did not load after Save)", flush=True)

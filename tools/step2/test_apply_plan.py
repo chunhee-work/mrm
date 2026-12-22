@@ -27,9 +27,10 @@ CHAIN = ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "estfill.mjs", "setqty.mjs
 MODULES = ("apply_plan.py", "side_guard.py", "manual_prices.py", "hinge_cmt.py", "labour_table.py", "labour_table.json", "tick_check.py", "cmt_verify.py")
 
 class ApplyPlan(unittest.TestCase):
-    def go(self, result, plan=None, head="", sel=None, env=None, answers=None):
+    def go(self, result, plan=None, head="", sel=None, env=None, answers=None, cat=None):
         """run apply_plan.py for one plate; applyall.mjs answers RESULT {ok, sel: SEL, **sel} for its first stage and `head` + RESULT
-        <result> for its second; `answers` replaces what a script prints. -> (script names called, all calls, printed text)"""
+        <result> for its second; `answers` replaces what a script prints; `cat` = the catalogue's [value, label, ""] rows.
+        -> (script names called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         for d in ("tools/step2", "tools/batch", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
         for f in MODULES: shutil.copy(f"{HERE}/{f}", f"{t}/tools/step2/{f}")
@@ -38,6 +39,7 @@ class ApplyPlan(unittest.TestCase):
         open(f"{t}/batch/ids.txt", "w").write("TST1234 7000001 800001\n")
         P = {"CP": [], "N": [], "R": [], "CM": [], "manual": [], "qty": {"Bumper Clips": "15"}, "cmt": {"Headlamp": "LH"}, **(plan or {})}
         json.dump(P, open(f"{t}/mrm-bot/s2/final_plan_TST1234.json", "w"))
+        if cat is not None: json.dump({"cat": cat}, open(f"{t}/mrm-bot/s2/cat_TST1234.json", "w"))
         res = lambda d: "" if d is None else "RESULT " + json.dumps(d)
         det = None if result is None else {"ok": False, "why": [], "rows": ROW, "cmt": [["Bumper Front", ""]], "empty": [], "total": "TOTAL RM100", "priceOff": [], **result}
         one = None if result is None else {"ok": True, "sel": SEL, "cpStill": [], "notOnPage": [], **(sel or {})}
@@ -125,6 +127,29 @@ class ApplyPlan(unittest.TestCase):
                 self.assertIn('TST1234 MANUAL PRICE NOT SET: ["Bumper Clips 10.00"]', go(json.dumps(ROW), man("77.00")))
                 self.assertNotIn("MANUAL PRICE NOT SET", go(json.dumps(ROW), man("10.00")))
                 self.assertNotIn("MANUAL PRICE NOT SET", go(man("77.00"), man("77.00")), "it stood there before this run: a person's price wins")
+    # owner 2026-12-22 ("never stop and ask user"): a part code the catalogue does not have
+    CAT = [["10@11111AAA", "LT0001 [All] Bumper Front (11111AAA)", ""]]
+    def test_a_code_not_in_the_catalogue_applies_nothing_the_first_time(self):
+        n, _, out = self.go({"ok": True}, {"CP": ["10@11111AAA", "20@99999ZZZ"]}, cat=self.CAT, env={"APPLYALL": ""})
+        self.assertEqual(n, []); self.assertIn("TST1234 STOP: CP not in catalogue 20@99999ZZZ", out)   # the worker makes the plan again
+        self.assertFalse(os.path.exists(f"{self.t}/calls.fresh"), "finish.py must not write on an estimate the plan was never applied to")
+    def test_the_second_time_only_that_part_is_left_out_and_said(self):
+        for ap in ("", "1"):
+            with self.subTest(applyall=ap):
+                n, _, out = self.go({"ok": True}, {"CP": ["10@11111AAA", "20@99999ZZZ"]}, cat=self.CAT, env={"APPLYALL": ap, "CP_LEAVE_OUT": "1"})
+                self.assertEqual(n, TWO if ap else CHAIN, out); self.assertNotIn("STOP", out)
+                self.assertIn('TST1234 AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out): ["CP 20@99999ZZZ"]', out)
+                self.assertEqual(self.js("s2/apply_TST1234.json")["CP"], ["10@11111AAA"])
+    def test_a_manual_row_that_did_not_land_is_added_once_more_then_said(self):
+        plan = {"manual": [["40", "Bumper Clips", "0", "15", ""]], "cmt": {}, "qty": {}}
+        there = json.dumps(ROW + [["Bumper Clips", "15", "10.00", "Necessary", "Bumper Clips", "manual", ""]])
+        go = lambda *reads: self.go({"ok": True}, plan, env={"MANUAL_PRICES": "on", "APPLYALL": ""}, answers={"rows.mjs": list(reads)})
+        line = "PRICE CHECK TST1234 Bumper Clips: the manual row is not on the estimate: add it before submitting"
+        n, _, out = go(json.dumps(ROW), there); self.assertEqual(n.count("addparts.mjs"), 1); self.assertNotIn(line, out)
+        n, _, out = go(json.dumps(ROW), json.dumps(ROW), there); self.assertEqual(n[-4:], ["rows.mjs", "addparts.mjs", "fillempty.mjs", "rows.mjs"], out); self.assertNotIn(line, out)
+        self.assertEqual(self.js("state/rows_TST1234_now.json"), json.loads(there))
+        n, _, out = go(json.dumps(ROW)); self.assertEqual(n.count("addparts.mjs"), 2); self.assertEqual(out.count(line), 1)
+        n, _, out = go(json.dumps(ROW), ""); self.assertEqual(n.count("addparts.mjs"), 1, "rows that could not be read prove nothing"); self.assertNotIn(line, out)
     # review 2026-12-22 (finding B1): a delete done by its exact row is kept for every later run of the same plan
     def test_exact_deletes_are_kept_for_the_next_run(self):
         self.go({"ok": True, "deleted": ["Door Regulator Motor"]}, {"delete": ["Door Regulator Motor", "Roof Rack"]})

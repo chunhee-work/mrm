@@ -56,25 +56,6 @@ def test_an_alert_to_an_org_owner_never_names_the_vendor(monkeypatch):
 
 
 
-def test_phase_b_passes_the_time_a_person_last_asked(tmp_path, monkeypatch):
-    """A PRICE STOP is confirmed only by a 完成 or Try again pressed after it was shown: the scripts get that time."""
-    from autopilot_worker import mac_run
-
-    seen = []
-    monkeypatch.setenv("DONE_PRESSED_AT", "1")
-
-    def runner(cmd, env, *a, **k):
-        seen.append(env.get("DONE_PRESSED_AT"))
-        raise RuntimeError("stop here")
-
-    for at in (1234.5, None):
-        try:
-            mac_run.phase_b(str(tmp_path), "TST1", planner=lambda *a, **k: (True, ""), runner=runner, pressed_at=at)
-        except Exception:  # noqa: BLE001
-            pass
-    assert seen[:1] == ["1234.5"] and seen[-1] is None
-
-
 @pytest.mark.real_catalogue
 def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monkeypatch):
     import os

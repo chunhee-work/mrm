@@ -188,12 +188,12 @@ def test_a_second_readback_keeps_the_earlier_auto_rows_in_automan(tmp_path):
     assert am["manual"] == [["10", "Grille", "", "1", ""]] and am["gone"] == ["10@2"]
 
 
-def test_auto_rows_with_manual_prices_off_get_a_price_stop_line(tmp_path, capsys):
+def test_auto_rows_with_manual_prices_off_get_a_price_check_line(tmp_path, capsys):
     miss = {"sel": SEL_OK, "miss": [], "gone": ["CP 10@9"]}
     f, _, _ = _tick_readback(tmp_path, [miss], prices_on=False)
     P, C = {"CP": ["10@9"], "N": [], "manual": []}, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}
     assert f("X1", "1", "2", "ticked 1|1|0|0", P, C) is True
-    assert "PRICE STOP X1 Fog Lamp Front LH: an auto manual row has no price" in capsys.readouterr().out
+    assert "PRICE CHECK X1 Fog Lamp Front LH: no price from the plan" in capsys.readouterr().out
 
 
 def test_a_label_with_no_code_keeps_its_first_word():
@@ -425,9 +425,9 @@ def test_untick_switch_off_in_any_case(tmp_path):
     assert f.__globals__["untick_on"]({"UNTICK_THATCHAM": "OFF"}) is False and f.__globals__["untick_on"]({}) is True
 
 
-def test_an_auto_row_not_on_the_estimate_is_no_price_stop_hand_step():
-    # review round 24: missing_after_apply checks only the plan's own manual rows; an auto row that did not land is mac_run's
-    # "did not fully land" note, never "Add it in Merimen"
+def test_an_auto_row_not_on_the_estimate_is_said_once():
+    # review round 24: missing_after_apply says only the plan's own manual rows; an auto row that did not land is mac_run's
+    # "did not fully land" note
     import ast
     src = (ROOT / "tools/step2/apply_plan.py").read_text()
     fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_plan_manual")
@@ -436,4 +436,5 @@ def test_an_auto_row_not_on_the_estimate_is_no_price_stop_hand_step():
     auto = ["2", "Bumper Clips", "", "1", ""]
     P = {"manual": [["9", "Wiper Cowl", "", "1", ""], auto], "_auto": {"manual": [auto]}}
     assert g["_plan_manual"](P)["manual"] == [["9", "Wiper Cowl", "", "1", ""]] and len(P["manual"]) == 2
-    assert src.count("missing_after_apply(_plan_manual(P)") == 2 and "missing_after_apply(P," not in src
+    said = [l for l in src.splitlines() if "missing_after_apply(" in l and "out=lambda l: None" not in l]
+    assert len(said) == 2 and all("missing_after_apply(_plan_manual(P)" in l for l in said)

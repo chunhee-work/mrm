@@ -120,7 +120,7 @@ def _door_side(base, supports):
 
 def hinge_rule(rows, record=None):
     """rows: rows.mjs rows (field 4 = full text, field 6 = the row's comment). record: {"catalogue|<full>|": {"written": [...]}}.
-    -> (fix {setcmt key: comment}, stops [sentence], lines [printed], record)."""
+    -> (fix {setcmt key: comment}, checks [what a person should write before submitting], lines [printed], record)."""
     record = dict(record or {})
     # review r25: a qty-0 row (left in, not deleted) is not part of the estimate, as for checkall and side_guard: it is neither
     # counted in the group nor given a comment. Its place still counts for setcmt's "#n" (setcmt numbers every row of that text).
@@ -136,7 +136,7 @@ def hinge_rule(rows, record=None):
             if live:
                 groups.setdefault(f, []).append(c)
                 pos.setdefault(f, []).append(total[f])
-    fix, stops, lines = {}, [], []
+    fix, checks, lines = {}, [], []
     for f, cmts in groups.items():
         b, n = _base(f), len(cmts)
         side, sides = _door_side(b, supports)
@@ -155,13 +155,12 @@ def hinge_rule(rows, record=None):
                 want = ["Upper LH & Lower LH", "Upper RH & Lower RH"]
         typed = [c for c in cmts if c and re.search(r"Upper|Lower", c, re.I) and re.search(r"\b(LH|RH)\b", c)]
         if want is None and len(typed) == n:
-            # review r5: the stop asks the person to write the comment; once every row of the group has one, that is the answer
-            # (before, the same stop came back on every 完成 and the case could never reach Ready)
+            # review r5: once every row of the group has a comment a person wrote, there is nothing left to say
             lines.append(f"HINGE CMT kept, typed in Merimen: {f} {sorted(typed)}")
             continue
         if want is None:
             lines.append(f"HINGE SIDE UNKNOWN {f}")
-            stops.append(f"door hinge side unclear: {f}. Write Upper/Lower and the side in its comment in Merimen, then press 完成 again")
+            checks.append(f"{f}: the door's side is unclear: write Upper / Lower and the side in its comment before submitting")
             continue
         k = f"catalogue|{f}|"
         have = sorted(c for c in cmts if c)
@@ -184,7 +183,7 @@ def hinge_rule(rows, record=None):
             old = cmts[i - 1] if i - 1 < len(cmts) else None
             lines.append(f'HINGE CMT {kk}: "{old or ""}" -> "{w}"')
         record[k] = {"written": sorted(want), "count": n}
-    return fix, stops, lines, record
+    return fix, checks, lines, record
 
 
 # ---- 2026-12-06 (WYP5152 / DCD4004): Door Regulator Motor Front/Rear from the row's own bracket ---------------------------------------

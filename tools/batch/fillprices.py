@@ -53,7 +53,7 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
     # setprices.mjs writes a key into EVERY unpriced row of that text: a catalogue row whose text is also a manual row's text gets
     # only the recorded twin value, never its own lookup (that would fill a stopped 0.00 manual row behind the code's back)
     mtext = {str(x[4]).lower() for x in rows if len(x) > 5 and x[5] == "manual" and x[4]} if manual_prices.on() else set()
-    # review r22: with MANUAL_PRICES on, a manual row's price may be an unconfirmed PRICE STOP value (other tier, copy tie): it is
+    # review r22: with MANUAL_PRICES on, a manual row's price may be one a person still has to check (other tier, copy tie): it is
     # never copied to the other side's catalogue row; only catalogue rows give an "other side" price
     priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00") and not (manual_prices.on() and len(x) > 5 and x[5] == "manual")}
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
@@ -67,7 +67,7 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
                 out[fl] = (tw, SETTLED, 99)
             continue
         if manual_prices.on() and len(x) > 5 and x[5] == "manual":
-            continue  # plan #246 A: manual prices are set by code; a 0.00 manual row is a PRICE STOP waiting for the user, never filled here
+            continue  # plan #246 A: manual prices are set by code; a 0.00 manual row is a PRICE CHECK line for the person who submits, never filled here
         name = x[0]; b = base(name); side = re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", b)
         full = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else name
         key = full  # setprices.mjs matches the whole description; the 45-character cut never matches a longer name

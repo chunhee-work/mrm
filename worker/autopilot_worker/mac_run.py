@@ -102,8 +102,11 @@ _NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|A
 _APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
                          r"no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|APPLY comment not checked|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
+# a price / door hinge comment a person should look at before submitting (tools/step2/manual_prices.py, finish.py, apply_plan.py,
+# plan #246; a stop until 2026-12-22): a note, without the tag
+_CHECK = re.compile(r"^(?:PRICE|HINGE) CHECK (\S+) (.+)$")
+_FINISH_OFF = "the final checks were switched off (FINISH=0): check the estimate before submitting"
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
-_PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
 CHROME_CHANGED = 76  # tools/batch/mrm.py same_chrome: the account's auto Chrome went away under the run (plan #254)
@@ -133,7 +136,6 @@ class MacRun:
     again_why: str = ""   # review round 16: the requeue event's cause when it is not a Select Parts save / page (CP not in catalogue)
     notes: list[str] = field(default_factory=list)  # phase B: what Step 2 tried once and could not do (owner 2026-12-06): shown, no stop
     again: bool = False  # phase B: a Select Parts save was not confirmed the first time: the job runs once more by itself
-    hard: list[str] = field(default_factory=list)  # stops that stay stops in phase B (money: PRICE / HINGE STOP)
 
     @property
     def ok(self) -> bool:
@@ -408,6 +410,10 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
             run.lines.append(line[:400])
             run.stops.append(f"{plate}: {script or 'script'} crashed: {line}"[:400])
             continue
+        if (chk := _CHECK.match(line)):   # said as a NOTE line (phase_b), so not a second time as the script's own line
+            if chk.group(1) == plate and (note := f"{plate}: {chk.group(2)}"[:400]) not in run.notes:
+                run.notes.append(note)
+            continue
         mine = plate in line or line.startswith("==") or line.startswith("STOP") or line.startswith("Traceback")
         if mine:
             run.lines.append(line[:400])
@@ -420,13 +426,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if line.startswith("== 7 narratives"):
             narr_step = True
         worklist = "not in the worklist" in line
-        ps = _PRICE_STOP.match(line)
-        if ps and ps.group(1) == plate:
-            # plan #246 (manual price / door hinge comment a person must check): the case line shows the sentence, not the tag
-            if f"{plate}: {ps.group(2)}"[:400] not in run.stops:
-                run.stops.append(f"{plate}: {ps.group(2)}"[:400])
-                run.hard.append(f"{plate}: {ps.group(2)}"[:400])
-        elif any(rx.search(line) for rx in _NOTE) and plate in line:
+        if any(rx.search(line) for rx in _NOTE) and plate in line:
             run.notes.append(line[:400])
         elif any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
             run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
@@ -826,18 +826,11 @@ class _PlanBeside:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run, guard=lambda: True, pressed_at: float | None = None) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster, port=port)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
-    # DONE_PRESSED_AT = when a person last asked for this Phase B: the newer of 完成 and "Try again". A PRICE STOP shown after that
-    # moment is not confirmed by this run (a Phase B that started by itself must not confirm a price nobody looked at); a Try again
-    # pressed on the stop is newer than it, so it still confirms the page price (egm-mac r18).
-    if pressed_at is not None:
-        env["DONE_PRESSED_AT"] = repr(float(pressed_at))
-    else:
-        env.pop("DONE_PRESSED_AT", None)
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
     # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
@@ -937,7 +930,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # final auto-fix + checks (finish.py) - ticking the whole plan again would undo the hand fix (a removed part ticked again)
         run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
         if os.environ.get("FINISH", "1") != "1":
-            run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
+            run.notes.append(f"{plate}: {_FINISH_OFF}")
+            run.lines.append(f"NOTE {run.notes[-1]}")
             return run
         code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
@@ -951,6 +945,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
+        if names and _read(os.path.join(batch, f"plan_cpcat_{plate}.txt")) == names:
+            env["CP_LEAVE_OUT"] = "1"   # the plan was made again once for these names: a code the catalogue lacks is left out and said
         t_apply = time.time() - 1
         code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
@@ -995,7 +991,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names and code == 0 and not cut and not applied.hard and not re.search(rf"^\s*{re.escape(plate)} STOP: ", out or "", re.M):
+    elif unloaded and names and code == 0 and not cut and not re.search(rf"^\s*{re.escape(plate)} STOP: ", out or "", re.M):
         # a crash or a logout does not use up the one retry, nor a run that a STOP line puts back (review round 11)
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
@@ -1006,7 +1002,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     no_next = done_branch is False and bool(
         re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not cut:
-        say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
+        say(f"apply_plan.py ended with code {code}")
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
     stop_m = re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M)
     stop_line = stop_m.group(1)[:160] if stop_m else ""
@@ -1030,12 +1026,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if os.environ.get("FINISH", "1") == "1":
             code2, out2 = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
             fin = parse("B", plate, code2, out2, batch, test=test, script="finish.py")
-            applied.lines += fin.lines; applied.stops += fin.stops; applied.notes += fin.notes; applied.hard += fin.hard
+            applied.lines += fin.lines; applied.stops += fin.stops; applied.notes += fin.notes
             applied.code, applied.logged_out, applied.chrome_changed = fin.code, fin.logged_out, fin.chrome_changed
             out, finished = out2, True
-    elif no_next and code == 0 and not cut and not applied.hard:
-        # (a run that also stops for money - PRICE / HINGE STOP - is not put back: it stops, and the mark is not used up, so the
-        # person's Try again after the price is still the "first time"; review round 12)
+    elif no_next and code == 0 and not cut:
         # owner 2026-12-06: the first time, the job runs once more by itself (what a person did by pressing Try again)
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
@@ -1043,34 +1037,29 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         applied.again = True
         applied.stops = [x for x in applied.stops if not re.search(r"\bSTOP: ", x)]
         applied.lines.append(f"a save on Select Parts was not confirmed: Phase B runs once more by itself. Cause: {stop_line}"[:400])
-    elif no_next and applied.hard:
-        pass   # review round 13: stops for the money; no done mark and no "did not fully land": Try again applies the plan again
-    elif done_branch is False and code == 0 and not cut and not clean and unloaded and not applied.hard:
+    elif done_branch is False and code == 0 and not cut and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed. Owner 2026-12-06 ("try for 1 time
         # only"): the job runs once more by itself (unl_mark: a second time it is "did not fully land", a note below)
         applied.again = True
         applied.lines.append("the Select Parts page did not load, the parts were not ticked: Phase B runs once more by itself")
     elif done_branch is False and code == 0 and not cut and not clean and re.search(rf"^\s*{re.escape(plate)} STOP: CP not in catalogue", out or "", re.M):
         # nothing was ticked: no done mark (review round 11). Review round 15: a planner error that the same plan repeats on every
-        # press -> the plan made for these names is dropped, so the next run plans again; the first time that run is automatic
-        # (owner: try once), a second time it stays a stop (its Try again plans once more)
+        # press -> the plan made for these names is dropped and the next run plans again, by itself (owner: try once). The mark tells
+        # that run to leave such a code out (CP_LEAVE_OUT above), so a second time is a stop on our side (an apply_plan.py without it)
         # review round 16: the head start (mac_headstart.plan) would hand back the same plan: its snapshot goes too, so the next
         # run makes a full plan (mac_plan.plan)
         for f in (mark, os.path.join(batch, f"headstart_snap_{plate}.json")):
             if os.path.exists(f):
                 os.remove(f)
-        cc_mark = os.path.join(batch, f"plan_cpcat_{plate}.txt")
-        if names and _read(cc_mark) != names and not applied.hard:
-            with open(cc_mark, "w", encoding="utf-8") as f:
+        if names and "CP_LEAVE_OUT" not in env:
+            with open(os.path.join(batch, f"plan_cpcat_{plate}.txt"), "w", encoding="utf-8") as f:
                 f.write(names)
             applied.again = True
             applied.again_why = "the plan named a part code this case's catalogue does not have, so the plan is made again"
             applied.stops = [x for x in applied.stops if "CP not in catalogue" not in x]
             applied.lines.append("the plan named a part code this case's catalogue does not have: the plan is made again and "
                                  "Phase B runs once more by itself")
-    elif done_branch is False and code == 0 and not cut and not clean and not (unloaded and applied.hard):
-        # (review 2026-12-18: a page that never loaded in a run that also stops for a price writes no done mark: design §9 item 1,
-        # Try again after the price is still the first apply)
+    elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         applied.notes.insert(0, f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker "
@@ -1079,7 +1068,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             with open(done_mark, "w", encoding="utf-8") as f:
                 f.write(names)
     if done_branch is False and not applied.again and os.environ.get("FINISH", "1") != "1":
-        applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
+        applied.notes.append(f"{plate}: {_FINISH_OFF}")
     if names and code == 0 and not cut and clean and done_branch is False and not no_next:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
@@ -1090,10 +1079,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # stop read only "ended with code N"
         cause = applied.stops[0] if applied.stops else ""
         applied.stops.insert(0, f"{plate}: finish.py ended with code {applied.code}" + (f". Cause: {cause}" if cause else ""))
-    # owner 2026-12-06 14:40: everything Step 2 tried and could not do is a note on the "ready to submit" event, never a stop.
-    # Stops that stay: money a person must confirm (PRICE / HINGE STOP), a crash (put back by mac_phase._cut_off) or an exit code,
-    # FINISH=0, a plan that names a CP not in the catalogue (nothing was applied)
-    keep = lambda x: x in applied.hard or " crashed: " in x or "ended with code" in x or "FINISH=0" in x or "CP not in catalogue" in x  # noqa: E731
+    # owner 2026-12-06 14:40, 2026-12-22 ("never stop and ask user"): everything Step 2 tried and could not do is a note on the "ready
+    # to submit" event, never a stop. What stays is our own failure: a script that broke (a crash or an exit code: mac_phase puts the
+    # job back) or nothing applied because of a part code the script was told to leave out
+    keep = lambda x: " crashed: " in x or "ended with code" in x or "CP not in catalogue" in x  # noqa: E731
     # review round 11: the final checks are read whenever the run itself went through, also when a soft line (ADD?, est []) is
     # already there: those become notes too, so the check results must not be lost
     if ((finished and not (applied.logged_out or applied.chrome_changed)) or (applied.code == 0 and not cut and not applied.undone)) and not applied.again and not any(keep(x) for x in applied.stops) \
@@ -1131,29 +1120,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.notes += applied.notes
     run.again = applied.again
     run.again_why = applied.again_why
-    run.hard += applied.hard
-    if not test and applied.hard:   # review r7: parse() rewrites "PRICE STOP" lines, so the money stops (hard) are the signal
-        _stamp_price_stops(batch, plate)
     return run
-
-
-def _stamp_price_stops(batch: str, plate: str, now=time.time) -> None:
-    """The person sees a PRICE STOP only when this run ends, minutes after apply_plan priced the row: an unsettled stop's time is
-    moved to now, so a 完成 pressed during the run (an automatic next Phase B) never counts as having seen it (review r6)."""
-    f = os.path.join(batch, f"manual_prices_{plate}.json")
-    try:
-        with open(f, encoding="utf-8") as fh:
-            d = json.load(fh)
-        hit = False
-        for ent in (d.get("rows") or {}).values():
-            if isinstance(ent, dict) and ent.get("stop") and not ent.get("settled"):
-                ent["stop_at"] = now(); hit = True
-        if hit:
-            with open(f + ".tmp", "w", encoding="utf-8") as fh:
-                json.dump(d, fh, ensure_ascii=False, indent=1, sort_keys=True)
-            os.replace(f + ".tmp", f)
-    except (OSError, ValueError, AttributeError):
-        pass   # no record: settle() then has no stop to confirm either
 
 
 __all__ = ["ACCOUNT_OF_PORT", "MacRun", "parse", "phase_a", "phase_b"]

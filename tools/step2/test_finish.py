@@ -38,8 +38,9 @@ SEL = {"CP": ["Bumper Front (111)"], "CL": [], "CLR": [], "CM": [], "btns": ["Sa
 
 
 class Finish(unittest.TestCase):
-    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None):
-        """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads.
+    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, record=None):
+        """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads;
+        record = the rows of manual_prices_<P>.json.
         -> (names of the scripts called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         for d in ("tools/step2", "tools/batch", "tools/naming-desk", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
@@ -49,6 +50,7 @@ class Finish(unittest.TestCase):
         js = lambda f, d: json.dump(d, open(f"{t}/mrm-bot/{f}", "w"))
         js(f"s2/final_plan_{P1}.json", {"CP": ["1@111"], "N": [], "R": [], "CM": [], "manual": [], "qty": {}, "cmt": {}, **(plan or {})})
         cmt = [[x[0], x[6] if len(x) > 6 else ""] for x in rows]
+        if record: json.dump({"case_id": "7000001", "rows": record}, open(f"{t}/batch/manual_prices_{P1}.json", "w"))
         if fresh:
             js(f"state/rows_{P1}_now.json", rows); js(f"state/sel_{P1}_now.json", sel)
             js(f"state/fresh_{P1}.json", {"t": time.time(), "cmt": cmt, "empty": [], "total": "TOTAL RM100", **({} if off is None else {"priceOff": list(off)})})
@@ -165,5 +167,21 @@ class Finish(unittest.TestCase):
     def test_short_rows_everywhere_fall_back_to_the_comment_page(self):
         n, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]]); self.assertIn("cmtread.mjs", n, out)
 
+
+    # owner 2026-12-22 ("never stop and ask user"): a price to check is one line per run, also at the end of the run that wrote it
+    CLIPS = row("Grille Net", price="0.00", src="manual")
+    REC = {"manual|Grille Net|10": {"written": "0.00", "count": 1, "check": "no price for this car"}}
+    LINE = f"PRICE CHECK {P1} Grille Net: no price for this car, 0.00 on the estimate: type its price before submitting"
+    def test_a_price_to_check_is_said_at_the_end_of_an_apply_and_again_until_it_is_typed(self):
+        n, _, out = self.go([BUMPER, self.CLIPS], record=self.REC, env={"FINISH_FROM_APPLY": "1"})
+        self.assertEqual(out.count(self.LINE), 1, out); self.assertNotIn("rows.mjs", n, "applyall read the rows in this run"); self.assertNotIn("STOP", out)
+        self.env.pop("FINISH_FROM_APPLY"); _, _, out = self.again(); self.assertEqual(out.count(self.LINE), 1, out)
+        json.dump({**json.load(open(f"{self.t}/answers.json")), "rows.mjs": json.dumps([BUMPER, row("Grille Net", price="66.00", src="manual")])}, open(f"{self.t}/answers.json", "w"))
+        _, _, out = self.again(); self.assertNotIn("PRICE CHECK", out)
+        self.assertEqual(json.load(open(f"{self.t}/batch/manual_prices_{P1}.json"))["rows"]["manual|Grille Net|10"]["applied"], "66.00")
+    def test_an_unclear_hinge_side_is_a_line_to_check(self):
+        n, _, out = self.go([BUMPER, row("Door Front Hinge [RH Upper,LH Lower]")])
+        self.assertIn(f"HINGE CHECK {P1} Door Front Hinge [RH Upper,LH Lower]: the door's side is unclear: write Upper / Lower and the side in its comment before submitting", out)
+        self.assertNotIn("STOP", out)
 
 if __name__ == "__main__": unittest.main()

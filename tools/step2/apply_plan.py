@@ -96,7 +96,7 @@ def auto_manual(p,P,C,cp,gone):
     (tick_check.manual_rows), added to P['manual'] before the details page. Both paths call it (tick_readback, applyall between its
     stages); P['_auto'] keeps the rows of an earlier call (applyall's sel stage before the old chain's fallback), so automan_<P>.json,
     which mac_run's landing check reads, always lists every auto row of this run. A part with no catalogue name is printed, never
-    dropped silently. MANUAL_PRICES off (rollback only): an auto row has no price from anywhere -> a PRICE STOP line per row."""
+    dropped silently. MANUAL_PRICES off (rollback only): an auto row has no price from anywhere -> a PRICE CHECK line per row."""
     auto=P.setdefault('_auto',{'items':[],'manual':[],'gone':[]})
     cp=[i for i in cp if i not in auto['items']]   # review round 23: a part that is an auto row already is no second row / note
     copies,dups=[],[]
@@ -114,7 +114,7 @@ def auto_manual(p,P,C,cp,gone):
     made=[i for i in cp if i not in skipped and i not in copies and i not in dups]   # review round 24: only the parts that became rows
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(made),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
-        for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)
+        for r in rows: print(f"PRICE CHECK {p} {r[1]}: no price from the plan (MANUAL_PRICES is off): type its price before submitting",flush=True)
     if rows and P.get('_priced'): P['_priced']=False   # rows made after applyall's det stage failed: the old chain prices again
     # review round 10: also with only gone CPs (no row: already a manual row of the plan, or no name), so mac_run's landing check
     # takes them out of the box count; 'plan' ties the file to this plan for a re-apply (one(): prev_auto)
@@ -208,19 +208,18 @@ def tick_readback(p,c,e,o,P=None,C=None):
     open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
     return True
 def price_manual(p,c,e,P,C):
-    if P.get('_priced'): return   # applyall priced them before its det stage failed: the old chain keeps those prices (no second PRICE STOP)
+    if P.get('_priced'): return   # applyall priced them before its det stage failed: the old chain keeps those prices
     P['_priced']=True
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
-        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
+        # on the details page now (copy rows take their twin's price). A price a person should look at is said by finish.py (settle).
         try: model=json.load(open(B+'/meta.json')).get(p,'')
         except (OSError,ValueError): model=''
         pn=side_guard.names_for(B,p,H)
         known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
-        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        R0=_rows(c,e)   # no page rows = no copy-row prices: priced without them, one to check, and priced again by the next apply
         P['_had']={manual_prices.norm(x[4] or x[0]).lower() for x in R0 if len(x)>5 and x[5]=='manual'}
-        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
-                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,unread=not R0)
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
         if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
 FRESH=[]   # cases applyall.mjs finished cleanly: finish.py / checkall.py reuse its read-back instead of reading Merimen again
@@ -281,9 +280,8 @@ def applyall(p,c,e,P,C):
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
 def _plan_manual(P):
-    """Review round 24: the plan's own manual rows only. An auto row that is not on the estimate is no PRICE STOP with a hand step
-    ("Add it in Merimen", owner 2026-12-06 "no let user do"): mac_run's landing check reads automan_<P>.json and makes it the
-    "did not fully land" note."""
+    """Review round 24: the plan's own manual rows only, for the "not on the estimate" line: an auto row that is not there is said by
+    mac_run's landing check (automan_<P>.json, "did not fully land")."""
     am=(P.get('_auto') or {}).get('manual') or []
     return {**P,'manual':[m for m in P.get('manual') or [] if m not in am]}
 def det_lines(p,R):
@@ -348,12 +346,20 @@ def set_cmt(p,c,e,P,only=None,rows=None):
         for k in cmt_verify.missing(C,o):
             if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
 def fill_and_read(p,c,e,P,fill=True):
-    if fill:
+    def fillempty():
         o=run('fillempty.mjs',c,e,'session_base.txt')
         if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
+    if fill: fillempty()
     R=_rows(c,e)
+    if R and manual_prices.on() and P.get('manual'):
+        # owner 2026-12-06 / 12-22 (once more by itself, then a line on the case): addparts.mjs adds only the rows the page does not have.
+        # Only when the page has fewer manual rows than the plan: a row Merimen stores in other words would be billed twice
+        on_page=sum(1 for r in manual_prices.page_rows(R) if r['kind']=='manual')
+        if on_page<len(P['manual']) and manual_prices.missing_after_apply(P,R,plate=p,out=lambda l: None):
+            json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
+            run('addparts.mjs',c,e,'session_base.txt',f'{H}/s2/man_{p}.json','save'); fillempty(); R=_rows(c,e) or R
+        manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
     side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
-    if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
     price_note(p,P,R)
     return bool(R)
 SMALL=('empty conditions: ','qty not saved: ','comment not saved: ')   # each is put right by one script on the details page
@@ -384,16 +390,20 @@ def one(p):
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
-    # corrected (printed), anything else stops this case before ticking.
+    # corrected (printed). Any other unknown code: nothing is applied and the worker has the plan made again, once (mac_run). A plan made
+    # again (CP_LEAVE_OUT=1) is applied without that part, which is said on the case (owner 2026-12-22: "never stop and ask user")
+    lost=[]
     try:
         CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
         for i,v in enumerate(list(P['CP'])):
             if v in CV: continue
             g,_,pn=str(v).partition('@'); m=[x for x in CV if pn and x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
             if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
+            elif os.environ.get('CP_LEAVE_OUT')=='1': lost.append(v)
             # NO_NEXT: finish.py must not write on an estimate this plan was never applied to
             else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); NO_NEXT.add(p); return
     except (OSError, ValueError, KeyError): pass   # no / unreadable catalogue file: the check is skipped, never a crash of the whole run
+    P['CP']=[v for v in P['CP'] if v not in lost]
     # owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every line needs a photo on the SAME side / end of the car;
     # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.
     try: C=json.load(open(f'{H}/s2/cat_{p}.json'))
@@ -408,6 +418,7 @@ def one(p):
         for D in (P.get('cmt') or {},P.get('qty') or {}):   # its comment / qty key ('Name' or 'Name#n') follows the name
             for k in [k for k in D if old!=m[1] and re.fullmatch(re.escape(old)+r'(#\d+)?',k)]: D.setdefault(m[1]+k[len(old):],D.pop(k))
     prev_auto(p,P)
+    if lost: auto_manual(p,P,C,['CP '+v for v in lost],[])   # no name in the catalogue: a printed note, the photo stays an ADD? line of the final checks
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     if applyall_on() and applyall(p,c,e,P,C): return
     if (P.get('_auto') or {}).get('items'):
