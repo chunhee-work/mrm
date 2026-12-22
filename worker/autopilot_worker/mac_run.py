@@ -4,7 +4,7 @@ phase A: tools/batch/phase_a.py <batch> <PLATE>
          (model pick, create, Adjuster Report + pink check, rates + betterment, narratives, documents, photos, car-model report,
          Step 2 catalogue + draft plan)
 phase B: tools/batch/phase_b.py <batch> <batch>/db <PLATE>  (final names, photo relabel / reorder or upload, new Step 2 draft)
-         -> the Step 2 planner (tools/step2/brief.md, `planner`) writes ~/mrm-bot/s2/final_plan_<PLATE>.json
+         -> the Step 2 planner (mac_plan.py, prompt tools/step2/slim_brief.py) writes ~/mrm-bot/s2/final_plan_<PLATE>.json
          -> tools/step2/apply_plan.py <PLATE> (tick, misc, manual rows, estimate details, qty / comments; ends with finish.py)
 
 The scripts are run as they are, from the repo. Everything they print is kept for the case timeline; `stops` are the lines that

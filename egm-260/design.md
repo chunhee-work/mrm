@@ -547,8 +547,10 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
    check the estimate before submitting`, and the done mark (a later 完成 runs only the final checks, as before). Not for
    `STOP: CP not in catalogue`: nothing was ticked, so no done mark (5.).
 4. **Notes, not stops:** NOT DELETED (§3), `AUTO MANUAL ROWS (` (also prev_auto's `AUTO MANUAL ROWS (of the earlier run, ...)`
-   on a re-run, rev 23), `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`
-   (`mac_run._NOTE`), the soft lines (`ADD?`, `tick []`, `est []`, `manual []`, said in words by `mac_run._plain`) and every
+   on a re-run, rev 23), `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`, what could not be
+   written on the estimate (`MISC PRICE NOT SET`, `MANUAL PRICE NOT SET`, `PAINT NOT SET`, `QTY NOT SET`, `quantity NOT SET`,
+   `comment NOT SET`, `comment not checked`, `no row for:`, `ESTIMATE DETAILS NOT SET`; 2026-12-22), the whole list being
+   `mac_run._NOTE`; the soft lines (`ADD?`, `tick []`, `est []`, `manual []`, said in words by `mac_run._plain`) and every
    final check line (checkall / sync_check problems, "did not run"). The final checks are read whenever the run itself went
    through (exit 0, not cut off, not taken back, no stop of 5.), also next to a soft line.
 5. **What stays a stop, and why** (all unchanged by this PR except where said):
@@ -559,11 +561,11 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
      run plans again; the head start's snapshot (`headstart_snap_<P>.json`) is removed too, or `mac_headstart.plan` would hand
      back the same plan, so the next run makes a full plan (`mac_plan.plan`, rev 23). The first time for these names that run is
      automatic (`again`, mark `plan_cpcat_<P>`; the requeue event names this cause, `MacRun.again_why`), the second time it stays
-     a stop whose Try again plans once more (rev 22). With a `PRICE STOP` / `HINGE STOP` in the same run (finish.py still runs) it
-     is not put back: the plan and snapshot are dropped and the case stops on both lines, so Try again plans again (rev 25). `plan_cpcat_<P>` is never cleared, not even by a later clean run: the
+     a stop whose Try again plans once more (rev 22). With a `PRICE STOP` / `HINGE STOP` in the same run it is not put back: the
+     plan and snapshot are dropped and the case stops on both lines, so Try again plans again (rev 25). `plan_cpcat_<P>` is never cleared, not even by a later clean run: the
      automatic re-plan happens once per set of names (rev 24).
-     apply_plan does not take the plate out of the next steps for it (no `nostop`), so finish.py still runs on that case (the
-     plan's and Thatcham's deletes, prices, comments): older behaviour, kept;
+     apply_plan takes the plate out of the next steps (`NO_NEXT`, since #339), so finish.py does not run on that case: its
+     deletes, prices and comments would be written on an estimate this plan was never applied to;
    - a crash (a `crashed:` line): put back by `mac_phase._cut_off` up to 3 tries, then a stop; a killed run (worker restart) the
      same;
    - a plain non-zero exit of apply_plan.py with no traceback (a time-out, `sys.exit`): `apply_plan.py ended with code N`, a stop
@@ -578,14 +580,16 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
 The notes are `MacRun.notes`. When the run is otherwise clean, `mac_phase.phase_b` ends the case as before ("Ready to submit in
 Merimen by hand", status `checking`) and adds `The worker tried these once and went on, check them in Merimen before submitting
 (<n>): <note> | <note>` to the event. The event is cut at `EVENT_MAX` (2000 characters; a note is at most 400), so with many
-long notes the last ones are only on the timeline: every note is also a `NOTE <note>` line there. A stopped run (5.) does NOT
+long notes the last ones are only on the timeline: every note is also a `NOTE <note>` line there. What the planner was not sure of
+(`flags` in its plan file) is no note: at most 10 timeline lines `Step 2 plan to check: <doubt>` (2026-12-22). A stopped run (5.) does NOT
 add its notes to the stop event (rev 19): the website reads the stop's kind and its button from the event's words
 (`web/src/lib/case-stop.ts` `classifyStop`), and a note's words ("check the estimate", `ADD?`) would change that kind; the notes
 are on the timeline and come back on the ready event of the next run. Notes are kept per names in `plan_notes_<P>.json` (kept
 after the case is done, like the marks `plan_made / applied / done / unloaded / notconfirmed / cpcat`: `mac_phase.KEEP_AFTER_DONE`). A finish-only run of the same names carries over only the
 apply-stage notes (`mac_run._APPLY_NOTE`: "did not fully land", "not confirmed twice", `AUTO MANUAL ROWS (`, `AUTO MANUAL ROW NOT ADDED`,
-`THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`, and the soft lines `tick []` / `est []` / `manual []` in words), because it
-does not run that stage again; the notes of finish.py (NOT DELETED, `ADD?`, the final checks) come afresh from its own run, so a
+`THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`, the prices, quantities and comments that stage could not write, and the soft
+lines `tick []` / `est []` / `manual []` in words), because it does not run that stage again; the notes of finish.py (NOT DELETED,
+`quantity NOT SET`, `comment NOT SET`, `ADD?`, the final checks) come afresh from its own run, so a
 problem a person fixed in Merimen before the new 完成 clears (rev 19). A new apply run starts the file again. The worker never
 submits, so a person reads them before submitting.
 

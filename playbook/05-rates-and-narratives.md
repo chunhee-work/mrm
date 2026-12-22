@@ -19,7 +19,7 @@
 
 ## Narratives
 - Put `betterment` (the exact `X yr(s) - Y%` string) and, for a motorcycle TP, `tpKind: "m/cycle"` (default "m/car") into the JSON with `afplate`, `police`, `impact` (rear / front / right-side / left-side / rear-left / front-right / rear-right / front-left; anything else → "side"), `TL`. [merimen-batch-workflow]
-- Automatic: `phase_a.py` (lane 1) runs `narrpar.mjs` after every case's betterment is read; by hand only when it stops. By hand: run `node narrpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` → must print VERIFY 500–540 ✓. [merimen-batch-workflow]
+- Automatic: `phase_a.py` (lane 1) runs `narrpar.mjs` after every case's betterment is read; by hand only when it stops. By hand: run `node narrpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` → must print VERIFY 500–540 ✓. `✓T` = ticked, and the page gives back our text (or a text that is new since the save); the old or the template text again is `✓0` and is saved again (2026-12-22). `(reads back changed: 510)` / `(not our title: 530)` behind the line = look at that slot, never a stop. [merimen-batch-workflow]
 - Fill narratives only after a clean Save & Adjust Estimates and after the betterment is known. Route back: Claim Subfolder → "Edit Std Prt" / Edit Adj Rpt → Narratives tab (`mseClick(…,1)`, wait ~1.8 s). [merimen-adjuster-report-fields] [merimen-az-progress]
 - Exactly 5 narratives, every case: [merimen-az-progress]
   - 500 BRIEF CIRCUMSTANCES OF ACCIDENT: "The accident occurred due to the subject vehicle was said to have knocked by a third party <m/car|m/cycle> reg. no. <AT-FAULT PLATE> on the <impact> portion." [merimen-adjuster-report-fields] [merimen-batch-workflow]

@@ -13,7 +13,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 
 ## Save rules
 - Fill EVERY required field before "Save & Adjust Estimates": validation is sequential and a failed save reloads and WIPES the form → re-fill everything, not just the flagged field. [merimen-adjuster-report-fields] [merimen-session-timeout-workflow]
-- Set postcodes AFTER cities (a city change clears the postcode): states → cities → postcodes → save. [merimen-az-progress]
+- Set postcodes AFTER cities (a city change clears the postcode): states → cities → postcodes → save. `reportpar.mjs` looks at the five postcodes last of all and types an empty one again (2026-12-22). [merimen-az-progress]
 - Save & Adjust Estimates = `SaveReport(1)` → dsp_selection. [merimen-az-progress]
 - Any alert modal → OK. [merimen-adjuster-report-fields]
 
