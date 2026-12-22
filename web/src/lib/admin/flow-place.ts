@@ -61,7 +61,7 @@ export const STATION_INFO: Record<StationId, { who: Who; what: string; jobs: { i
   parts: { who: "worker", what: "The Mac mini ticks the damaged parts and the labour in Merimen.",
     jobs: [{ id: "parts", label: "Tick the damaged parts and labour" }, { id: "estimate", label: "Fill in the estimate details" }], after: "It works from the photo names the user confirmed." },
   check: { who: "worker", what: "The Mac mini checks the finished case against our rules.",
-    jobs: [{ label: "Compare the case in Merimen with the documents" }, { label: "Fix what can be fixed by itself" }], after: "A case that fails a check stops here, with the reason." },
+    jobs: [{ label: "Compare the case in Merimen with the documents" }, { label: "Fix what can be fixed by itself" }], after: "What it could not settle is listed on the finished case for the person who submits." },
   ready: { who: "person", what: "Finished. A person opens Merimen and submits it to the insurer.",
     jobs: [{ label: "The case is complete in Merimen" }, { label: "A person reviews it and presses Submit" }], after: "The system never submits by itself." },
 };

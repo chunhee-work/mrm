@@ -271,7 +271,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **One try count for every failure on our side** (`worker/autopilot_worker/jobs.py`): 9 tries over about 12 hours (30 s, 2 min, 10 min, 30 min,
   1 h, 2 h, 4 h, 4 h), whatever broke (put back, script failed, worker crash, lease ran out); the photo model keeps 3, because the user waits
   for it at the naming desk. Only the last try shows a stop, and it asks for nothing. The line says "Trying again by itself" from the third try.
-- **A report, rates or narrative step that did not go through** is run once more at once in the same job (`phase_a.py` `REDO=…`), then a note.
+- **A report, rates or narrative step that did not go through** is done once more at once in the same job (`phase_a.py` `REDO=…`; the rates by
+  `disclabourpar.mjs` itself), then a note. The exception is a report that is still not saved: Select Parts has no parts without it, so the job is put back.
 - **Documents Merimen's list does not show after the upload** are sent once more (all of them only when two reads show none), then a note
   names what is missing. A list nobody could read is a note too, and nothing is sent on it.
 - **Prices:** a manual price that differs from the reference, or a part without one, is a `PRICE CHECK` note. The planner never invents a price. A

@@ -361,14 +361,13 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     with SESSION_LOCK:
         times = [t for t in ORG_PUTBACKS.get(org, []) if now() - t < ORG_WINDOW]
         # Several jobs that find the SAME logout (WORKER_SLOTS > 1, they run side by side) count once: a logout found within
-        # SAME_LOGOUT of the last one, with no re-login that worked since, is that one. Decided BEFORE the cap, so a second job that
-        # meets the logout the first one just counted never pushes the org over the cap
+        # SAME_LOGOUT of the last one, with no re-login that worked since, is that one
         same = bool(getattr(cfg, "slots", 1) > 1 and times and now() - times[-1] < SAME_LOGOUT
                     and RELOGIN_OK.get(org, float("-inf")) < times[-1])
         # every logout counts here (only for the log); no cap: the next logout is put back again (owner 2026-12-11)
         ORG_PUTBACKS[org] = times if same else times + [now()]
-        FORCE_RELOGIN[job["org_id"]] = now()  # logged out: book a re-login, also at the cap (only the job stops there, not the login)
-    note(job["org_id"], "put_back" if got.job_state != "failed" else "cap_reached", now)  # "cap_reached" only when the job failed for its own reason
+        FORCE_RELOGIN[job["org_id"]] = now()  # logged out: book a re-login
+    note(job["org_id"], "put_back", now)
     return got
 
 

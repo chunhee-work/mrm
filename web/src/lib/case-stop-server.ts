@@ -62,7 +62,7 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
   if (kinds ? !kinds.includes(stop.kind) : !stop.retry) return "no_retry";
   const n = rowsOf<{ n: number }>(await db.execute(sql`SELECT count(*)::int AS n FROM case_events WHERE case_id = ${caseId} AND message LIKE ${AGAIN_LINE + "%"} AND at > now() - interval '1 hour'`))[0]?.n ?? 99;
   if (Number(n) >= AGAIN_PER_HOUR) return "too_many";
-  // One statement: the SAME job goes back to the queue (worker playbook 06: "queue the SAME job again (not a new one)"; attempts = 1
+  // One statement: the SAME job goes back to the queue, never a new one (attempts = 1
   // so the next run is not a first run and keeps its strict checks), only while the case is still stopped. Of two presses at the
   // same moment the second waits, sees the job is no longer failed, and changes nothing: so the two changes below, which hang on
   // that row, happen once too, and never after the worker has taken the job.

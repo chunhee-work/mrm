@@ -504,7 +504,7 @@ def followup_steps(case: dict, jobs: list[dict], *, writes: bool, photo_worker: 
     # Phase A must have got past its documents and report: a Phase A that stopped for a person there (a document set cut off, a case
     # logged out too often, a report that did not save) also leaves the case waiting_user, and Phase B on top of it could end "ready
     # to submit" with documents missing. A Phase A that stopped only on its PHOTOS (error "photos...") still lets Phase B upload or
-    # fix them with the final names, as before. To go on after a hand fix: queue that same phase_a job again (playbook 06)
+    # fix them with the final names, as before. To go on after a hand fix: put that same phase_a job back (worker/README.md, 放行)
     a_jobs = sorted((j for j in jobs if j["step"] == "phase_a"), key=lambda j: j.get("created_epoch") or 0.0)
     last_a = a_jobs[-1]["state"] if a_jobs else "done"
     # a Phase B already made after that Phase A was let through then (its own stop has since overwritten cases.error): Undo +

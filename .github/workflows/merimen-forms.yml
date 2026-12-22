@@ -6,9 +6,9 @@ name: Merimen form tests
 on:
   push:
     branches: [main]
-    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", ".github/workflows/merimen-forms.yml"]
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/naming-desk/template.html", ".github/workflows/merimen-forms.yml"]
   pull_request:
-    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", ".github/workflows/merimen-forms.yml"]
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/naming-desk/template.html", ".github/workflows/merimen-forms.yml"]
 
 permissions:
   contents: read
