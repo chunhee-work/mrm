@@ -33,6 +33,27 @@ CMT_RX = r"Sensor|Bracket|Hinge|Spring|Shock|Driveshaft|Strut|Retainer"
 PAUSE = float(os.environ.get("ROWS_PAUSE", "5"))
 
 
+def answer(out, p, rx):
+    """"<answer>" of a script's line "<PLATE> <answer>" when the answer starts with `rx`, else "": a line of an error around it does not count."""
+    return next((l.split(" ", 1)[1] for l in (out or "").splitlines() if re.match(rf"{re.escape(p)} (?:{rx})", l)), "")
+
+
+def ticks(out):
+    """The ticks selstate.mjs printed ({"CP": [...], ...}), or {}: the page did not load."""
+    for l in (out or "").splitlines():
+        try:
+            if l.startswith("{") and isinstance(d := json.loads(l), dict): return d
+        except ValueError:
+            pass
+    return {}
+
+
+def twice(read, good):
+    """A page that did not load is read once more (review 2026-12-22: the case said "please check" for what a second look could read)."""
+    out = read()
+    return out if good(out) else read()
+
+
 def read_rows(c, e):
     # 2026-11-29 (b13 TBD8129/TCT5203): rows.mjs sometimes prints nothing while other runs use Chrome -> read again, never crash.
     # The one reader is side_guard.parse_rows (Node noise before the rows, 3 tries); [] = not read.
@@ -68,27 +89,27 @@ def main():
         if rows is None:
             need["rows"] = lambda: read_rows(c, e)
         if not F:
-            need["empty"] = lambda: safe("emptycond.mjs", f1)
+            need["empty"] = lambda: twice(lambda: safe("emptycond.mjs", f1), lambda o: answer(o, p, r"\["))
             if p not in sel_state:
-                need["sel"] = lambda: safe("selstate.mjs", c, e, "session_base.txt")
+                need["sel"] = lambda: twice(lambda: safe("selstate.mjs", c, e, "session_base.txt"), ticks)
         if not (F and F.get("total")):
-            need["total"] = lambda: safe("adjtotal.mjs", f1)
+            need["total"] = lambda: twice(lambda: safe("adjtotal.mjs", f1), lambda o: answer(o, p, r"\d"))
         with ThreadPoolExecutor(4) as ex:
             got = dict(zip(need, ex.map(lambda f: f(), need.values())))
         if "rows" in got:
             rows = got["rows"]
             side_guard.save_rows(rf, rows)   # a failed read is never written: finish.py's last check reads the page again
-        if "sel" in got:
-            open(sf, "w").write(got["sel"])
+        if "sel" in got:   # what is not the ticks is written too: a reader must see "not read", never the ticks of an earlier run
+            open(sf, "w").write(json.dumps(ticks(got["sel"]), ensure_ascii=False) if ticks(got["sel"]) else got["sel"])
         if not rows:
             probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries; nothing below was checked: run checkall.py again)")
-        empty = json.dumps(F["empty"]) if F else got["empty"].strip().split(" ", 1)[-1]
+        empty = json.dumps(F["empty"]) if F else answer(got["empty"], p, r"\[") or "NOT READ (the page did not load twice)"
         try:   # a locked row ("... (readonly)") cannot take a condition: not a problem here, as in applyall and finish.py
             el = [x for x in json.loads(empty) if not str(x).endswith("(readonly)")]
             empty = json.dumps(el) if el else "[]"
         except ValueError:
             pass
-        if empty not in ("[]", ""):
+        if empty != "[]":
             probs.append("EMPTY COND " + empty)
         na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00") and str(x[1]).strip() != "0"]   # r31: a row left at qty 0 costs nothing
         if na:
@@ -180,8 +201,7 @@ def main():
         for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H), side_guard.cp_labels(H, p)):
             probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "LAMP? " if nm.startswith("Lamp") else "DOOR? ") + nm
                          + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
-        tot = [p, str(F["total"])] if "total" not in got else got["total"].strip().split()
-        t = tot[1] if len(tot) > 1 else "?"
+        t = str(F["total"]) if "total" not in got else (answer(got["total"], p, r"\d").split() or ["?"])[0]
         try:
             low = float(t.replace(",", "")) < 6000
         except ValueError:

@@ -345,8 +345,15 @@ py = lambda path, *a, **k: subprocess.Popen([sys.executable, path, *a], stdout=s
 SC = os.path.join(REPO, "tools/naming-desk/sync_check.py")
 # b19 2026-12-17 (Mac QCL288: false "ADD? Front Number Plate"): checkall rewrites state/sel_<P>_now.json and sync_check reads the Misc ticks
 # from that same file -> run together, sync_check found it empty. So the sync checks start only after checkall has finished.
+tail = lambda e: ((e or "").strip().splitlines() or [""])[-1][:200]  # noqa: E731
+gone = lambda t: [p for p in plates if not re.search(rf"^{re.escape(p)}: ", t, re.M)]  # noqa: E731
 j_chk = py(os.path.join(REPO, "tools/batch/checkall.py"), B, *plates, base=env)
-chk = j_chk.communicate()[0]
+chk, cerr = j_chk.communicate()
+# review 2026-12-22: a checkall.py that broke left no word on the case (its stderr was thrown away). Once more, every page read afresh, then said
+if gone(chk) and j_chk.returncode not in (0, 75, 76):   # 75, 76 = logged out, Chrome went away: the run is put back
+    print(f"checkall.py broke ({tail(cerr)}): once more", flush=True)
+    j_chk = py(os.path.join(REPO, "tools/batch/checkall.py"), B, *plates, base={**env, "REUSE": "", "ROWS_STATE": "0", "SEL_STATE": ""})
+    chk, cerr = j_chk.communicate()
 j_syn = py(SC, os.environ["NAMES_DIR"], *plates) if os.environ.get("NAMES_DIR") else None
 # 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
 # Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
@@ -354,11 +361,13 @@ j_full = py(SC, os.environ.get("NAMES_DIR", "/nonexistent"), *plates, FULL="1")
 # 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
 # (side_guard.thatcham_extra) on every run and a delete still on the page after the second try is a "NOT DELETED" note; checkall only reports.
 print(chk)
+for p in gone(chk):
+    print(f"FINAL CHECK {p}: DID NOT RUN" + (f" ({tail(cerr)})" if tail(cerr) else ""))
 if j_syn:
     print(j_syn.communicate()[0])
 full, ferr = j_full.communicate()
 # 2026-11-30 (NCH5773, still "DID NOT RUN" after #197): say WHY - the last stderr line of sync_check (it was thrown away)
-why = ((ferr or "").strip().splitlines() or [""])[-1][:200]
+why = tail(ferr)
 miss = [l for l in full.splitlines() if "ADD?" in l and not re.search(r"Chassis Number|Engine Number|Tyre (Size|Brand)", l)]
 print("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n" + ("\n".join(miss) if miss else "  none"))
 # 2026-11-29 (website worker): say per case whether the full check really ran (a bad rows read crashes sync_check: "none" alone is no pass)

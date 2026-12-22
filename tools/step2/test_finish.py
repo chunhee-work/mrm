@@ -25,7 +25,10 @@ REAL = open(f"{TOOLS}/batch/checkall.py", encoding="utf-8").read()   # the real 
 CMT_RX = "import json, os, sys, time\nfrom mrm import safe\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'step2'))\nimport side_guard\n" +"".join(re.search(rx, REAL, re.M | re.S).group(0) for rx in (r"^CMT_RX = [^\n]*\n", r"^PAUSE = [^\n]*\n", r"^def read_rows.*?(?=^def )"))
 STUBS = {"batch/mrm.py": MRM,
          "batch/fillprices.py": NOTE + 'print(os.environ.get("PRICES", ""), end="")\n',
-         "batch/checkall.py": CMT_RX + "\nif __name__ == '__main__':\n    import os\n    print(' '.join(k + '=' + os.environ[k] for k in ('REUSE', 'ROWS_LIVE', 'SEL_STATE', 'ROWS_STATE')))\n",
+         "batch/checkall.py": CMT_RX + "\nif __name__ == '__main__':\n    import os\n    print(' '.join(k + '=' + os.environ[k] for k in ('REUSE', 'ROWS_LIVE', 'SEL_STATE', 'ROWS_STATE')))\n"
+                              "    n = os.path.join(os.environ['HOME'], 'broke'); k = len(open(n).read()) if os.path.exists(n) else 0; open(n, 'a').write('x')\n"
+                              "    if k < int(os.environ.get('CHECKALL_BREAKS', '0')): raise KeyError('Bonnet')\n"
+                              "    if os.environ.get('CHECKALL_EXIT'): print('LOGGEDOUT: x'); sys.exit(int(os.environ['CHECKALL_EXIT']))\n    print(sys.argv[2] + ': OK  TOTAL RM9,000.00')\n",
          "naming-desk/sync_check.py": "import sys\nprint(sys.argv[2] + ': OK')\n"}
 
 
@@ -108,6 +111,17 @@ class Finish(unittest.TestCase):
         line = f"PRICE CHECK {P1} Bonnet: only 2 reference rows, 900.00 on the estimate: check it before submitting"
         _, _, out = self.go([BUMPER], env={"PRICES": f"{P1}  Bonnet -> 900.00  (price_lookup median of 2)  FLAG <5 refs\n{line}\n"})
         self.assertEqual(out.splitlines().count(line), 1, out); self.assertEqual(out.count(line), 1); self.assertIn("  prices: " + f"{P1}  Bonnet -> 900.00", out)
+    # review 2026-12-22: a checkall.py that broke left no word on the case
+    def test_a_final_check_that_broke_runs_once_more_on_pages_read_afresh_then_says_why(self):
+        ran = lambda: len(open(f"{self.t}/broke").read())
+        _, _, out = self.go([BUMPER]); self.assertEqual(ran(), 1); self.assertIn(f"{P1}: OK  TOTAL", out); self.assertNotIn("DID NOT RUN", out)
+        _, _, out = self.go([BUMPER], env={"CHECKALL_BREAKS": "1"}); self.assertEqual(ran(), 2)
+        self.assertIn("checkall.py broke (KeyError: 'Bonnet'): once more", out); self.assertIn("REUSE= ROWS_LIVE= SEL_STATE= ROWS_STATE=0", out)
+        self.assertIn(f"{P1}: OK  TOTAL", out); self.assertNotIn("DID NOT RUN", out)
+        _, _, out = self.go([BUMPER], env={"CHECKALL_BREAKS": "2"}); self.assertEqual(ran(), 2)
+        self.assertIn(f"\nFINAL CHECK {P1}: DID NOT RUN (KeyError: 'Bonnet')\n", out); self.assertIn(f"FULL CHECK {P1}: ran", out)
+        for code in ("75", "76"):   # logged out, Chrome went away: the run is put back, no second try here
+            _, _, out = self.go([BUMPER], env={"CHECKALL_EXIT": code}); self.assertEqual(ran(), 1); self.assertIn("\nLOGGEDOUT: x", out)
     def test_front_panel_upper_comment_off_then_read_again(self):
         n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")]); self.assertEqual(n, ["setcmt.mjs"], out)
         self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)

@@ -119,8 +119,10 @@ class SyncCheck(unittest.TestCase):
 
     def test_empty_sel_file_is_reported_not_silent(self):   # the checkall race: file truncated while selstate runs
         o = sync(NAMES, [row("Tailgate Hinge LH", "2")], sel_raw="")
-        self.assertIn("note: Misc ticks not read", o)
-        self.assertIn("'Front Number Plate' has a photo", o)
+        self.assertIn("note: Misc ticks not read", o); self.assertIn("number plate and tyre photos not checked", o)
+        self.assertNotIn("ADD?", o.splitlines()[0])   # finish.py takes every line with that word for a part that is missing
+        self.assertNotIn("'Front Number Plate' has a photo", o)   # 2026-12-22: it may be ticked: not judged, never a false finding
+        self.assertIn("'Bonnet Latch' has a photo", o)
 
 
 if __name__ == "__main__":

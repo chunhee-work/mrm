@@ -539,6 +539,42 @@ def test_fillprices_says_a_price_from_few_reference_rows_once_it_is_on_the_page(
     assert line not in _settle(tmp_path, [_row("Wiper Cowl [All]", "91.00")])[1]   # typed by a person, or N/A again: fillprices.py says that one
 
 
+def test_fillprices_writes_a_price_that_did_not_land_once_more_then_says_it(tmp_path, monkeypatch, capsys):
+    """review 2026-12-22: one save Merimen did not take lost the price; a settled price that never landed on the twin was said nowhere."""
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    (tmp_path / "s2").mkdir(), (tmp_path / "s2" / "cat_TST1.json").write_text('{"cat": []}'), (tmp_path / "meta.json").write_text(json.dumps({"TST1": MYVI}))
+    twin, copy = "Wiper Cowl [All]", {"manual|Wiper Cowl|10": {"twin": "Wiper Cowl [All]", "twin_price": "66.00", "settled": True, "applied": "66.00"}}
+    monkeypatch.setattr(sys, "argv", ["fillprices.py", str(tmp_path), "TST1"]); monkeypatch.setenv("APPLY", "1"); monkeypatch.delenv("MANUAL_PRICES", raising=False)
+
+    def go(*reads):
+        """fillprices.py on a page that shows the twin at 40.00 and the Bonnet without a price; reads = the read-back of each setprices.mjs
+        -> what each run was asked to write, the PRICE CHECK lines, the price noted as written on the twin"""
+        wrote, reads = [], iter(reads)
+        mp.save(str(tmp_path), "TST1", {"case_id": "1", "rows": json.loads(json.dumps(copy))})
+
+        def safe(script, *a, env=None, **k):
+            if script == "rows.mjs":
+                return json.dumps([_row(twin, "40.00"), _row("Bonnet", "N/A")])
+            wrote.append((json.load(open(a[-1])), (env or {}).get("FORCE")))
+            return next(reads)
+        for name, f in {"H": str(tmp_path), "ids": lambda f: {"TST1": ("1", "2")}, "par": lambda f, l: [f(x) for x in l], "wait_login": lambda *a: True,
+                        "refs": lambda: [], "lookup": lambda n, m="": ("900.00", 9), "safe": safe}.items():
+            monkeypatch.setattr(fp, name, f)
+        fp.main()
+        return wrote, [x for x in capsys.readouterr().out.splitlines() if x.startswith("PRICE CHECK")], mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"].get("twin_forced")
+    bonnet, forced = ({"Bonnet": "900.00"}, None), ({twin: "66.00"}, "1")
+    ok, settled = "VERIFY Bonnet x1 @900.00", f"VERIFY {twin} x1 @66.00"
+    assert go(ok, settled) == ([bonnet, forced], [], "66.00")
+    assert go("VERIFY Bonnet x1 @N/A", ok, "page.goto: Timeout 30000ms exceeded.", settled) == ([bonnet, bonnet, forced, forced], [], "66.00")
+    line = f"PRICE CHECK TST1 {twin}: its copy row has 66.00, 40.00 on the estimate: check it before submitting"
+    assert go(ok, f"VERIFY {twin} x1 @40.00", f"VERIFY {twin} x1 @40.00") == ([bonnet, forced, forced], [line], None)
+    # a row that holds another price (its manual copy of the same text) is not written without FORCE: no second save for it
+    assert go("VERIFY Bonnet x1 @900.00 | Bonnet x1 @850.00", settled)[0] == [bonnet, forced]
+
+
 def test_an_unreadable_page_settles_nothing(tmp_path):
     # review 2026-12-18: rows.mjs gave nothing -> every open row was recorded "removed in Merimen"
     _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [])

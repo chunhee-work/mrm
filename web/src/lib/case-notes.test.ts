@@ -41,6 +41,7 @@ const ROWS: [string, string, string, string][] = [
   [M + "mac_run.py", "the narratives (500-540) were not confirmed", "NOTE BNN6055: the narratives (500-540) were not confirmed: check this in Merimen before submitting", "Narratives 500 to 540: not confirmed"],
   // Select Parts, manual rows, estimate details
   [M + "mac_run.py", "a save on Select Parts was not confirmed twice", "NOTE BNN6055: a save on Select Parts was not confirmed twice (tried once more by itself), the worker went on: check the ticks, manual rows and estimate details in Merimen before submitting. Cause: BNN6055 STOP: x", "Parts and labour: not everything was confirmed. Look over the ticks, manual rows, misc and paint"],
+  [M + "mac_run.py", "parts only the earlier photo names needed may still be on the estimate", "NOTE BNN6055: parts only the earlier photo names needed may still be on the estimate (no record of what was ticked for them): check the estimate before submitting", "Parts and labour: not everything was confirmed. Look over the ticks, manual rows, misc and paint"],
   [M + "mac_run.py", "Step 2 did not fully land in Merimen", "NOTE BNN6055: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker went on: check the estimate before submitting", "Parts and labour: not everything was confirmed. Look over the ticks, manual rows, misc and paint"],
   [M + "mac_run.py", "the estimate details (conditions, misc, paint)", "NOTE BNN6055: the estimate details (conditions, misc, paint) printed nothing (estfill)", "Estimate details: conditions, misc or paint may not be set"],
   [S + "apply_plan.py", "ESTIMATE DETAILS NOT SET", "NOTE BNN6055 ESTIMATE DETAILS NOT SET: PDC, misc", "Estimate details: conditions, misc or paint may not be set"],
@@ -65,6 +66,7 @@ const ROWS: [string, string, string, string][] = [
   [S + "manual_prices.py", "several catalogue rows have different prices", "NOTE BNN6055: Side Mirror LH: several catalogue rows have different prices, 1,250.00 on the estimate: check it before submitting", "Prices to check: Side Mirror LH 1,250.00"],
   [S + "manual_prices.py", "the catalogue rows could not be read", "NOTE BNN6055: Side Mirror LH: the catalogue rows could not be read, 0.00 on the estimate: type its price before submitting", "Prices to check: Side Mirror LH 0.00"],
   [S + "apply_plan.py", "no price from the plan (MANUAL_PRICES is off)", "NOTE BNN6055: Door Striker: no price from the plan (MANUAL_PRICES is off): type its price before submitting", "Prices to check: Door Striker"],
+  [B + "fillprices.py", ": its copy row has ", "NOTE BNN6055: Wiper Cowl [All]: its copy row has 66.00, 40.00 on the estimate: check it before submitting", "Prices to check: Wiper Cowl [All] 40.00"],
   // quantities and comments
   [S + "apply_plan.py", "QTY NOT SET", "NOTE BNN6055 QTY NOT SET Bumper Clips (setqty did not run)", "Quantities to check: Bumper Clips"],
   [S + "finish.py", "quantity NOT SET ", "NOTE BNN6055 quantity NOT SET Bumper Clips#2", "Quantities to check: Bumper Clips#2"],
@@ -75,7 +77,8 @@ const ROWS: [string, string, string, string][] = [
   [S + "finish.py", "comment not checked (the page did not load twice)", "NOTE BNN6055 comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting", "Comments on LH/RH pairs and hinges: not confirmed"],
   [S + "hinge_cmt.py", "the door's side is unclear", "NOTE BNN6055: Door Hinge: the door's side is unclear: write Upper / Lower and the side in its comment before submitting", "Door hinge, Upper or Lower and the side not clear: Door Hinge"],
   // the last check of the estimate
-  [M + "mac_run.py", "the final checks did not run (finish.py)", "NOTE BNN6055: the final checks did not run (finish.py)", "The last check did not run: look over the whole estimate"],
+  [M + "mac_run.py", "the final checks did not run (", "NOTE BNN6055: the final checks did not run (finish.py)", "The last check did not run: look over the whole estimate"],
+  [M + "mac_run.py", "the final checks did not run (", "NOTE BNN6055: the final checks did not run (KeyError: 'Bonnet')", "The last check did not run: look over the whole estimate"],
   [M + "mac_run.py", "the photo-vs-estimate check did not run (finish.py)", "NOTE BNN6055: the photo-vs-estimate check did not run (finish.py)", "The last check did not run: look over the whole estimate"],
   [M + "mac_run.py", "the final checks were switched off (FINISH=0)", "NOTE BNN6055: the final checks were switched off (FINISH=0): check the estimate before submitting", "The last check did not run: look over the whole estimate"],
   [B + "checkall.py", "ROWS NOT READ (", "NOTE BNN6055: final check: ROWS NOT READ (rows.mjs gave no rows after 3 tries; nothing below was checked)", "The last check did not run: look over the whole estimate"],

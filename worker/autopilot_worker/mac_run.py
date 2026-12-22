@@ -654,7 +654,8 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
             found = list(itertools.takewhile(lambda x: re.match(r"^\s+\S", x) and not re.match(rf"^\s*{p}:", x), L[i + 1:]))
         said += [f"{plate}: final check: {x.strip()}"[:400] for x in found or [m[1] or m[2]] if "ADD?" not in x]   # parse() has made a note of each ADD? line
     if ran < 2:   # also beside findings: checkall.py broke while sync_check.py had some (review 2026-12-22)
-        said.append(f"{plate}: the final checks did not run (finish.py)")
+        why = re.search(rf"^FINAL CHECK {p}: DID NOT RUN \((.+)\)$", out, re.M)
+        said.append(f"{plate}: the final checks did not run ({why[1] if why else 'finish.py'})")
     # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines are read in parse(); its header must be there
     if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out or f"FULL CHECK {plate}: ran" not in out:
         said.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")

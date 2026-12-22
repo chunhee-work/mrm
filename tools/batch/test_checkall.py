@@ -70,6 +70,21 @@ class Checkall(unittest.TestCase):
     def test_empty_condition_and_low_total_are_shown(self):   # a locked row ("(readonly)") cannot take a condition: not shown (website rule)
         _, out = self.go(answers={"emptycond.mjs": f'{P1} ["Door Mirror LH", "Bumper Rear Sensor (readonly)"]', "adjtotal.mjs": f'{P1} 5,000.00 []'})
         self.assertIn('EMPTY COND ["Door Mirror LH"]', out); self.assertIn("TOTAL RM5,000.00  < 6000 !", out)
+    # review 2026-12-22: a page that was slow once went on the case as "please check"
+    SLOW = {"emptycond.mjs": f"{P1} NOT READ (the page did not load)", "selstate.mjs": "NOTLOADED", "adjtotal.mjs": f"{P1} ? (no RM total on the page)"}
+    GOOD = {"emptycond.mjs": f"{P1} []", "selstate.mjs": json.dumps(SEL), "adjtotal.mjs": f'{P1} 8,500.00 ["8,500.00"]'}
+    def test_a_page_that_did_not_load_is_read_once_more(self):
+        n, out = self.go(answers={k: [v, self.GOOD[k]] for k, v in self.SLOW.items()})
+        self.assertEqual(n, ["adjtotal.mjs"] * 2 + ["emptycond.mjs"] * 2 + ["rows.mjs"] + ["selstate.mjs"] * 2, out)
+        self.assertIn(f"{P1}: OK  TOTAL RM8,500.00", out); self.assertEqual(self.saved("sel"), SEL)
+    def test_a_page_that_did_not_load_twice_is_said_and_nothing_is_not_clean(self):
+        for slow in (self.SLOW, {k: "" for k in self.SLOW}, {k: "page.goto: Timeout 30000ms exceeded." for k in self.SLOW}):
+            n, out = self.go(answers=slow); self.assertEqual(len(n), 7, out)
+            for x in ("EMPTY COND NOT READ", "SELECT PARTS NOT READ", "TOTAL RM?  < 6000 !"): self.assertIn(x, out)
+            self.assertRaises(ValueError, self.saved, "sel")   # the ticks of an earlier run are not left behind as if they were these
+    def test_a_line_of_an_error_beside_the_answer_changes_nothing(self):
+        n, out = self.go(answers={k: "(node:12) Warning: x\n" + v + "\nWarning: y" for k, v in self.GOOD.items()}); self.assertEqual(len(n), 4, out)
+        self.assertIn(f"{P1}: OK  TOTAL RM8,500.00", out); self.assertEqual(self.saved("sel"), SEL)
 
 
 if __name__ == "__main__": unittest.main()

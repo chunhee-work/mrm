@@ -1240,6 +1240,8 @@ def test_every_finding_of_the_final_checks_is_a_note_of_its_own():
     assert len([x for x in mac_run.parse("B", "XX1", 0, out, "", script="finish.py").stops if "ADD?" in x]) == 12
     # one of the two checks printed nothing (it broke): said beside what the other one found
     assert mac_run._checks_b_finish("XX1", "XX1:   EMPTY COND Bonnet\n" + end) == ["XX1: final check: EMPTY COND Bonnet", "XX1: the final checks did not run (finish.py)"]
+    why = "FINAL CHECK XX1: DID NOT RUN (KeyError: 'Bonnet')\nXX1: OK\n"   # checkall.py broke twice: finish.py says why
+    assert mac_run._checks_b_finish("XX1", why + end) == ["XX1: the final checks did not run (KeyError: 'Bonnet')"]
     # a total under RM6,000 is a finding, the plain total is not; a line that says only the number of findings is kept as it is
     assert mac_run._checks_b_finish("XX1", "XX1:   TOTAL RM5,100.00  < 6000 !\nXX1: OK\n" + end) == ["XX1: final check: TOTAL RM5,100.00  < 6000 !"]
     assert mac_run._checks_b_finish("XX1", "XX1: OK  TOTAL RM9,000.00\nXX1: 1 to check\n" + end) == ["XX1: final check: 1 to check"]

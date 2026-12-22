@@ -195,13 +195,15 @@ def main():
         eds = [d for d in eds if d.get("model") != d.get("name")]
         R = json.load(open(os.path.expanduser(f"~/mrm-bot/state/rows_{p}_now.json")))
         RQ = [(r[0], str(r[1]).strip()) for r in R]   # (row, qty): qty-2 / [LH & RH] handled by both_sides()
+        unread = r"(?!)"
         try:  # misc ticks count too (Rear Number Plate -> "Number plate, rear")
             cm = json.load(open(os.path.expanduser(f"~/mrm-bot/state/sel_{p}_now.json"))).get("CM", [])
             RQ += [("Rear Number Plate" if "rear" in m.lower() else "Front Number Plate", "1") for m in cm if "number plate" in m.lower()]
             # playbook 07 (owner 2026-11-29, NCH5773): a damaged tyre is the Misc tick "Tyre LH, rear" -> it covers photo "Rear Tyre LH"
             RQ += [(f"{t.group(2).title()} Tyre {t.group(1).upper()}", "1") for t in (re.search(r"\btyre (lh|rh),? *(front|rear)\b", m, re.I) for m in cm) if t]
         except Exception as ex:   # b19 2026-12-17 (Mac QCL288): an unreadable sel file silently dropped every Misc tick -> false "ADD? Front Number Plate"; say so
-            print(f"  note: Misc ticks not read ({type(ex).__name__}: state/sel_{p}_now.json), number plate / tyre photos may show a false ADD?")
+            unread = r"number plate|\btyre\b"   # 2026-12-22: never a finding that may be false: what only a Misc tick covers is not judged
+            print(f"  note: Misc ticks not read ({type(ex).__name__}: state/sel_{p}_now.json): number plate and tyre photos not checked")
         rows = [r for r, _ in RQ]
         # old path only (JEV=0 / Jev off): qty-2 convention (playbook 08) as flipped copies
         old_rows = rows + [re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", r[0]) for r in R if str(r[1]).strip() == "2" and side(r[0])]
@@ -231,7 +233,7 @@ def main():
         rem = lambda o: [r for r in old_rows if same(o, r) and not any(same(n, r) for n in names) and not KEEP.search(r)]
         out = []
         for new in add_names:
-            if not cov(new):
+            if not cov(new) and not re.search(unread, new, re.I):
                 out.append(f"  ADD?    {new!r} has a photo but no estimate row")
         for old in old_names:
             hit = rem(old)

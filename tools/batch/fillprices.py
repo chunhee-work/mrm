@@ -94,15 +94,21 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
     return out
 
 
-def landed(out, prices):
-    """The keys whose price setprices.mjs read back after its save (its VERIFY line: "<desc> x<qty> @<price> | ..."). Review r7: a
-    save that did not land must not count as written (the settled twin would never be written again)."""
+def shown(out):
+    """{row text in lower case: [price or None, ...]} of setprices.mjs's read-back (its VERIFY line: "<desc> x<qty> @<price> | ...")"""
     v = next((l for l in (out or "").splitlines()[::-1] if l.startswith("VERIFY")), "")
     got = {}
     for part in v[len("VERIFY"):].split(" | "):
         m = re.match(r"\s*(.*?) x\S* @(.*)$", part)
         if m:
             got.setdefault(m[1].strip().lower(), []).append(manual_prices.money(m[2].replace(",", "").strip()))
+    return got
+
+
+def landed(out, prices):
+    """The keys whose price setprices.mjs read back after its save. Review r7: a save that did not land must not count as written (the
+    settled twin would never be written again)."""
+    got = shown(out)
     # review r8: EVERY row of that text must show it: the manual copy row often has the twin's exact text and already holds the
     # settled price, so "any row" would count a twin whose save did not land
     return {k for k, val in prices.items() if got.get(k.lower()) and all(x == manual_prices.money(val) for x in got[k.lower()])}
@@ -133,26 +139,39 @@ def main():
             print(f"{p}  {k} -> {v}  ({src}){'  FLAG <5 refs' if n < 5 else ''}", flush=True)
         plain = {k: v for k, (v, src, _) in pl.items() if src != SETTLED}
         forced = {k: v for k, (v, src, _) in pl.items() if src == SETTLED}
+
+        def put(name, prices, force=False):
+            """setprices.mjs for these rows, then once more for those its read-back does not show (review 2026-12-22: one save Merimen did not
+            take lost the price; the same value again changes nothing). Without `force` only for a row that still has no price at all: one
+            that holds another price is not written anyway. -> the keys that are on the page"""
+            f = os.path.join(H, "s2", name); env = {**os.environ, "FORCE": "1"} if force else None; got = set()
+            for _ in range(2):
+                left = {k: v for k, v in prices.items() if k not in got}
+                json.dump(left, open(f, "w"))
+                o = safe("setprices.mjs", c, e, "session_base.txt", f, env=env).strip()
+                print(p, (o.splitlines() or ["setprices printed nothing"])[-1], flush=True)
+                got |= landed(o, left); page = shown(o)
+                if not any(k not in got and (force or None in page.get(k.lower(), [None])) for k in left):
+                    break
+            return got
         if apply and plain:
-            f = os.path.join(H, "s2", f"autoprice_{p}.json"); json.dump(plain, open(f, "w"))
-            po = safe("setprices.mjs", c, e, "session_base.txt", f).strip()
-            print(p, (po.splitlines() or ["setprices printed nothing"])[-1], flush=True)
+            on = put(f"autoprice_{p}.json", plain)
             # a settled twin filled by the plain write (it was still N/A) counts as written too: a price the person types on it
             # later is theirs, never forced over (review r6)
             st = manual_prices.settled_twins(b, p) if manual_prices.on() else {}
-            done = landed(po, {k: plain[k] for k in plain if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])})
+            done = {k for k in on if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])}
             if done:
                 manual_prices.mark_twins_forced(b, p, done)
-            thin = {k: v for k, (v, src, n) in pl.items() if src.startswith("price_lookup") and n < manual_prices.FEW}
-            if manual_prices.on() and (got := landed(po, thin)):
-                manual_prices.note_filled(b, p, {k: [manual_prices.money(thin[k]), pl[k][2]] for k in got})
+            thin = {k for k in on if pl[k][1].startswith("price_lookup") and pl[k][2] < manual_prices.FEW}
+            if manual_prices.on() and thin:
+                manual_prices.note_filled(b, p, {k: [manual_prices.money(plain[k]), pl[k][2]] for k in thin})
         if apply and forced:
             # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
-            f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))
-            fo = safe("setprices.mjs", c, e, "session_base.txt", f, env={**os.environ, "FORCE": "1"}).strip()
-            print(p, (fo.splitlines() or ["setprices printed nothing"])[-1], flush=True)
-            if (done := landed(fo, forced)):
+            if (done := put(f"autoprice_settled_{p}.json", forced, force=True)):
                 manual_prices.mark_twins_forced(b, p, done)   # once: a price typed on the twin afterwards is the person's
+            for k in sorted(set(forced) - done):   # the two rows of one part show two prices now: said, not left in a line nobody reads
+                was = next((x[2] for x in rows if k in (re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 else "", x[0]) and x[5:6] != ["manual"]), "0.00")
+                print(f"PRICE CHECK {p} {k}: its copy row has {forced[k]}, {was} on the estimate: check it before submitting", flush=True)
     par(one, plates)
     if EMPTY:
         sys.exit(3)

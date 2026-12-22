@@ -64,7 +64,7 @@ const RULES: Rule[] = [
   [/^the discount and labour rates were not confirmed/, "note.rates"],
   [/^the narratives \(500-540\) were not/, "note.narratives"],
   // Select Parts, manual rows, estimate details (mac_run.py, apply_plan.py, tick_check.py, estfill.mjs)
-  [/^a save on Select Parts was not confirmed twice|^Step 2 did not fully land in Merimen|^Select Parts ticking printed nothing|^the manual rows printed nothing/, "note.parts"],
+  [/^a save on Select Parts was not confirmed twice|^Step 2 did not fully land in Merimen|^Select Parts ticking printed nothing|^the manual rows printed nothing|^parts only the earlier photo names needed/, "note.parts"],
   [/^the estimate details \(conditions, misc, paint\) printed nothing|^ESTIMATE DETAILS NOT SET/, "note.details"],
   [/^NOT TAKEN OFF \(|^NOT DELETED after /, "note.off", list],
   [/^EMPTY PLAN: /, "note.emptyPlan"],
