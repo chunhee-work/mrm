@@ -166,12 +166,18 @@ REAR_PAIR = (re.compile(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge\b" + _NOT_PA
              re.compile(r"(Boot Lid|Tailgate) (Support Strut|Support|Strut)\b" + _NOT_PART, re.I))
 
 
+def base_name(n):
+    """A row's or a plan's part name as the rules compare it: without its [bracket], single spaces (rows.mjs writes single spaces, a
+    plan may not)."""
+    return " ".join(re.sub(r"\s*\[.*$", "", str(n)).split())
+
+
 def row_comments(rows):
     """[[name without its bracket, comment], ...] taken from rows.mjs rows (field 7 = the comment), the same text cmtread.mjs reads on the
     same page (2026-12-22, one page load less). None = no rows, or rows in the old short form without comments: run cmtread.mjs then."""
     if not rows or any(len(x) < 7 for x in rows):
         return None
-    return [[re.sub(r"\s*\[.*$", "", str(x[0])).strip(), str(x[6] or "")] for x in rows]
+    return [[base_name(x[0]), str(x[6] or "")] for x in rows]
 
 
 def rear_pairs(rows, cmts=None):
@@ -185,11 +191,11 @@ def rear_pairs(rows, cmts=None):
         hit = [x for x in rows if rx.search(re.sub(r"\s*\[.*$", "", str(x[0]))) and str(x[1]).strip() not in ("0", "")]
         if len(hit) != 1:
             continue
-        k = re.sub(r"\s*\[.*$", "", str(hit[0][0])).strip()
+        k = base_name(hit[0][0])
         need_q = str(hit[0][1]).strip() == "1"   # only qty 1 -> 2 (a qty 3/4 row was set on purpose: leave it)
         old = str(cmts.get(k, "")).strip()
         need_c = not old   # playbook 07: never strip or overwrite a comment the user already put on a row
-        note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"has comment '{old}' (not LH & RH): check by hand"
+        note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"it says '{old}', not LH & RH: kept, check by hand"
         if need_q or need_c or note:
             out[k] = {"qty": "2" if need_q else None, "cmt": "Rear LH & Rear RH" if need_c else None}
             if note: out[k]["note"] = note
@@ -235,11 +241,11 @@ def thatcham_extra(rows, names, keep=()):
     No names, or only view photos -> nothing (never delete blind; the same as guard())."""
     if not names or not photos_of(names):
         return []
-    kept = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in keep}
+    kept = {base_name(k).lower() for k in keep}
     kept_full = {re.sub(r"\s+", " ", str(k)).strip().lower() for k in keep}
     out = []
     for x in rows:
-        nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+        nm = base_name(x[0])
         # Mac b19 2026-12-16 (JYX3217 Civic): N "Lamp Assembly Rear LH (tts)" pulls in the INNER boot-lid lamp "[At Bootlid]" -> no
         # Inner photo, out. Checked on the full row name (bracket kept): the plan's outer lamp has the same name without bracket.
         m = re.match(r"Lamp Assembly Rear (LH|RH)", nm)
@@ -270,7 +276,7 @@ def thatcham_labour(names, plan_n=(), keep=()):
     """Owner 2026-12-06 ("all automated"): the N labour Thatcham ticks for a door / windscreen no photo asks for is unticked by the
     worker, not by a person. -> the names (THATCHAM_ROWS) whose N labour must not stay ticked: the same photo test as
     thatcham_extra; a label the plan's own N or CP has is never one of them. No names / only view photos -> nothing."""
-    own = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in list(plan_n) + list(keep)}
+    own = {base_name(k).lower() for k in list(plan_n) + list(keep)}
     return [n for n in thatcham_extra([[n] for n in THATCHAM_ROWS], names, keep) if n.lower() not in own]
 
 
@@ -278,7 +284,7 @@ def labour_to_untick(ticked_cl, names, plan_n=(), keep=()):
     """The ticked N labels (Select Parts CL) whose name without its [bracket] is a thatcham_labour name and not a plan N."""
     bad = {n.lower() for n in thatcham_labour(names, plan_n, keep)}
     pn = {str(n) for n in plan_n}
-    return [l for l in ticked_cl or [] if l not in pn and re.sub(r"\s*\[.*$", "", str(l)).strip().lower() in bad]
+    return [l for l in ticked_cl or [] if l not in pn and base_name(l).lower() in bad]
 
 
 def not_deleted(gone, rows, before=None):

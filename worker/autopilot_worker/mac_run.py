@@ -95,7 +95,7 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|quantity NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)

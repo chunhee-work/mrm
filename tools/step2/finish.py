@@ -54,7 +54,7 @@ def ticks_known(p):
 
 
 def _key(x):
-    return re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+    return side_guard.base_name(x[0])
 
 
 def one_part(name):
@@ -162,7 +162,7 @@ def one(p):
     cm_read = isinstance(cm, list)
     if not cm_read:
         # the comments on the page are not known: nothing here may write a comment where one could already stand
-        cm = []; out.append("⚠ row comments not read (page did not load twice): pair / hinge comments NOT written, check before submitting")
+        cm = []; print(f"{p} comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting", flush=True)
     has = {n for n, v in cm if v.strip()}
     fix = {}
     Q, said = {}, []   # every quantity to set: written by ONE setqty.mjs below (2026-12-22: was up to four saves, each with its own page load)
@@ -193,7 +193,11 @@ def one(p):
     # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
     # review r20: keyed by the row's full text ("=" in setcmt.mjs, as the hinge rule): a plain key only matches the cell's first text
     fk = lambda x: "=" + x[4] if len(x) > 4 and x[4] else x[0]  # noqa: E731
-    fpu = {fk(x): "" for x in R if one_part(x[0]) and len(x) > 6 and str(x[6] or "").strip()}
+    # Only a side comment (review 2026-12-22: any comment went, also one a person wrote), row by row: '#n' = the n-th row of that full text
+    fpu, nf = {}, {}
+    for x in R:
+        ff = fk(x); nf[ff] = nf.get(ff, 0) + 1
+        if one_part(x[0]) and len(x) > 6 and re.search(r"\b(LH|RH)\b", str(x[6] or ""), re.I): fpu[f"{ff}#{nf[ff]}"] = ""
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0")]
     if cq:
@@ -210,10 +214,6 @@ def one(p):
     # Tailgate Support Strut row) = qty 2 + "Rear LH & Rear RH", even when its name says LH or RH
     rp = side_guard.rear_pairs(R, {n: v for n, v in cm if str(v).strip()})
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
-    # review 2026-12-18: setqty matched by prefix. Since r5 it takes the exact name first (r6: so only a name with no exact row and
-    # several rows starting with it is left alone)
-    for k in [k for k in rq if not any(_key(x) == k for x in R) and sum(1 for x in R if _key(x).startswith(k)) > 1]:   # r7: setqty's bracket-free name
-        rq.pop(k); out.append(f"⚠ {k}: qty 2 NOT set (another row starts with the same name, e.g. a Cover/Bracket; setqty would change it too) -> set by hand")
     if rq:
         Q.update(rq); said.append("hinge/strut qty 2 " + ", ".join(rq))
         for x in R:
@@ -221,9 +221,12 @@ def one(p):
     if Q:
         DIRTY.add(p)
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(Q)).strip(); out.append("; ".join(said) + ": " + (o[-240:] or json.dumps(Q)))
+        ran = re.search(r"^set\b", o, re.M)   # as apply_plan.set_qty: without that line no quantity was set
+        for k in (re.findall(r"^NOT SET (.+)$", o, re.M) if ran else Q):
+            print(f"{p} quantity NOT SET {k.strip()}" + ("" if ran else " (setqty did not run)"), flush=True)
     for k, d in rp.items():
         if d["cmt"] and cm_read: fix[k] = d["cmt"]
-        if d.get("note"): out.append(f"⚠ {k} {d['note']}")
+        if d.get("note"): print(f"{p} comment NOT SET {k} ({d['note']})", flush=True)
     for x in R:
         key = _key(x)
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has and cm_read:
@@ -251,8 +254,8 @@ def one(p):
     want = {}
     for m in sorted(P.get("manual") or [], key=lambda m: int(str(m[0]) or 0) if str(m[0]).isdigit() else 0):
         if len(m) > 4 and m[4]:
-            want.setdefault(str(m[1]).strip(), []).append(str(m[4]))
-    seen_n, seen_f, used, own = {}, {}, {}, []
+            want.setdefault(side_guard.base_name(m[1]), []).append(str(m[4]))
+    seen_n, seen_f, used = {}, {}, {}
     for x in R:
         k = _key(x); seen_n[k] = seen_n.get(k, 0) + 1
         ff = fk(x); seen_f[ff] = seen_f.get(ff, 0) + 1
@@ -260,12 +263,10 @@ def one(p):
             i = used.get(k, 0); used[k] = i + 1
             if i >= len(want[k]) or (one_part(k) and re.search(r"\b(LH|RH)\b", want[k][i])):   # one part: no side comment, planned or not
                 continue
-            if ff in fpu:   # its planned comment replaces the side comment; setcmt.mjs takes a "=" key before a plain "#n" key
-                fix[f"{ff}#{seen_f[ff]}"] = want[k][i]; own.append(x)
+            if fpu.pop(f"{ff}#{seen_f[ff]}", None) is not None:   # its planned comment replaces the side comment
+                fix[f"{ff}#{seen_f[ff]}"] = want[k][i]
             elif not str(x[6] or "").strip():
                 fix[f"{k}#{seen_n[k]}"] = want[k][i]
-    # the key without #n takes the comment off every row of that text: only while one of them has no planned comment of its own
-    fpu = {n: v for n, v in fpu.items() if any(fk(x) == n and not any(x is y for y in own) for x in R)}
     # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
     hk, rec = set(), None
     if hinge_rule_on():
@@ -293,17 +294,18 @@ def one(p):
         # review r20: a comment that is not on the page after the Save did not land. review r22: the page did not load after the Save
         # (setcmt reloads twice): unknown, a note, never a stop
         lost = [k for k in ([] if unread else cmt_verify.missing(both, o)) if k not in told]
-        off = [k.lstrip("=") for k in fpu if k not in told and k not in lost] if not unread else []
+        name = lambda k: re.sub(r"#1$", "", k.lstrip("="))  # noqa: E731
+        off = [name(k) for k in fpu if k not in told and k not in lost] if not unread else []
         if off: out.append("side comment taken off: " + ", ".join(off))
         for k in sorted(told) + lost:
             why = "(side comment not taken off)" if k in fpu else "" if k in told else "(not on the page after Save)"
-            print(f"{p} comment NOT SET {k.lstrip('=')} {why}".rstrip(), flush=True)
+            print(f"{p} comment NOT SET {name(k)} {why}".rstrip(), flush=True)
             if k in hk:   # review r21: a stop, and its record is not kept as written
                 print(f"HINGE STOP {p} door hinge comment could not be written: {k[1:]}. Write it in Merimen, then press 完成 again", flush=True)
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k[1:])}|", None)
         if unread:
             for k in both:
-                if k not in told: print(f"{p} comment not checked {k.lstrip('=')} (the page did not load after Save)", flush=True)
+                if k not in told: print(f"{p} comment not checked {name(k)} (the page did not load after Save)", flush=True)
     if rec is not None:
         st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
     if p not in DIRTY:   # nothing changed: R (or applyall's read-back) is what the page shows, checkall reads this file (ROWS_STATE)

@@ -88,7 +88,7 @@ class Finish(unittest.TestCase):
         for l in ("sensor qty 2", "clips qty 15", "cowl clips qty 9", "hinge/strut qty 2"): self.assertIn(l, out)
     def test_front_panel_upper_comment_off_then_read_again(self):
         n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")]); self.assertEqual(n, ["setcmt.mjs"], out)
-        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)
     def test_cowl_clips_alone_are_read_again(self):
         n, _, out = self.go([BUMPER, row("Cowl Grille Clips")]); self.assertEqual(n, ["setqty.mjs"], out); self.changed(out)
     def test_no_saved_ticks_leaves_the_ticks_to_checkall(self):
@@ -102,10 +102,10 @@ class Finish(unittest.TestCase):
         self.assertEqual(n, ["rows.mjs", "setqty.mjs", "setcmt.mjs"], out); self.assertEqual(json.loads(calls[1][4]), {"Bumper Clips": "15"})
         self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Mirror Cover LH#1": "Lower"})
     def test_comment_that_found_no_row_is_shown(self):
-        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "NOT SET =Front Panel Upper\nVERIFYK {}"})
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "NOT SET =Front Panel Upper#1\nVERIFYK {}"})
         self.assertIn("comment NOT SET Front Panel Upper", out); self.assertNotIn("side comment taken off", out)
     def test_comment_still_on_the_page_after_the_save_is_shown(self):
-        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": 'VERIFYK {"=Front Panel Upper": ["LH"]}'})
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": 'VERIFYK {"=Front Panel Upper#1": ["LH"]}'})
         self.assertIn("comment NOT SET Front Panel Upper (side comment not taken off)", out); self.assertNotIn("side comment taken off", out)
     def test_page_not_loaded_after_the_comment_save_is_unknown_not_lost(self):
         _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "VERIFY NOTLOADED"})
@@ -137,10 +137,26 @@ class Finish(unittest.TestCase):
     def test_a_planned_side_comment_never_goes_back_on_front_panel_upper(self):
         m = {"manual": [["40", "Front Panel Upper", "100", "1", "LH"]]}   # user 2026-12-11 (JMS1491): one part, no side comment
         n, _, out = self.go([BUMPER, row("Front Panel Upper", src="manual")], m); self.assertEqual(n, [], out)
-        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": ""}, out)
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": ""}, out)
     def test_two_front_panel_rows_one_planned_comment(self):
         R = [BUMPER, row("Front Panel Upper", cmt="LH"), row("Front Panel Upper", cmt="RH", src="manual")]
-        _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": "", "=Front Panel Upper#2": "Lower"}, out)
+        _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": "", "=Front Panel Upper#2": "Lower"}, out)
+    # review 2026-12-22 (D-N2): only a SIDE comment comes off Front Panel Upper; what a person wrote there stays, on a second row of the name too
+    def test_a_persons_comment_on_front_panel_upper_stays(self):
+        n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="used part")]); self.assertEqual(n, [], out)
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="used part"), row("Front Panel Upper", cmt="RH")])
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#2": ""}, out)
+        n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="used part", src="manual")], {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(n, [], out)
+    # (D-N3) a plan name with a double space or a [bracket] is still that row
+    def test_a_plan_name_is_compared_without_double_spaces_and_bracket(self):
+        m = {"manual": [["40", "Door  Striker [FRT & RR Same]", "8.80", "1", "Front LH"]]}
+        _, _, out = self.go([BUMPER, row("Door Striker [FRT & RR Same]", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Door Striker#1": "Front LH"}, out)
+    # (D-N4) what could not be set or read is said with the plate: only then the worker shows it on the case
+    def test_what_could_not_be_done_names_the_case(self):
+        _, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]], answers={"cmtread.mjs": "NOTLOADED"}); self.assertIn(f"\n{P1} comment not checked", "\n" + out)
+        _, _, out = self.go([BUMPER, row("Tailgate Hinge LH", "2", cmt="left one")]); self.assertIn(f"\n{P1} comment NOT SET Tailgate Hinge LH", "\n" + out); self.assertIn("'left one'", out)
+        _, _, out = self.go([BUMPER, row("Bumper Clips")], answers={"setqty.mjs": "set \nNOT SET Bumper Clips"}); self.assertIn(f"\n{P1} quantity NOT SET Bumper Clips", "\n" + out)
+        _, _, out = self.go([BUMPER, row("Bumper Clips")], answers={"setqty.mjs": "page did not load"}); self.assertIn(f"\n{P1} quantity NOT SET Bumper Clips (setqty did not run)", "\n" + out)
     def test_long_name_with_a_comment_gets_no_second_one(self):
         nm = "Bumper Rear Bracket Reinforcement Support Upper Outer Long"   # rows.mjs cuts the name at 45
         n, _, out = self.go([BUMPER, row(nm[:45], "2", cmt="Rear RH", full=nm)], fresh=False); self.assertNotIn("setcmt.mjs", n, out)

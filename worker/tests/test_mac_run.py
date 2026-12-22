@@ -1406,6 +1406,17 @@ def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
         assert "GUESSED" in line or "CATALOGUE" in line or "Door Front Hinge" in line or mac_run._APPLY_NOTE.search(line)  # Phase A / finish.py lines are not apply notes
 
 
+def test_what_finish_could_not_do_is_a_note_of_its_own_run(tmp_path):
+    """review 2026-12-22: finish.py said these without the plate, so nobody saw them. It runs again on every finish-only run and says
+    them afresh, so they are not carried over (a person may have fixed it in between)."""
+    for i, line in enumerate(("BNN6055 quantity NOT SET Bumper Clips (setqty did not run)",
+                              "BNN6055 comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting",
+                              "BNN6055 comment NOT SET Tailgate Hinge LH (it says 'left one', not LH & RH: kept, check by hand)")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
+        assert run.stops == [] and run.notes == [line] and not mac_run._APPLY_NOTE.search(line), line
+
+
 def test_prices_that_did_not_land_are_notes_of_the_apply_stage(tmp_path):
     """review 2026-12-22: a misc price or a hand-added row's price that is not on the page after the save reaches the ready event as a
     note, and is carried over to a finish-only run (that run does not type them again)."""
