@@ -148,7 +148,7 @@ try {
   await step("naming the unnamed photos lets one click finish the case", async () => {
     await rename(3, "Door Mirror RH");
     await rename(4, "Door Mirror LH");
-    await page.waitForTimeout(1500); // autosave
+    await page.waitForTimeout(1500); // both saves are through
     assert.deepEqual((await shown(A)).slice(2, 4), ["Door Mirror RH", "Door Mirror LH"]);
     await page.getByTestId("done-btn").first().click();
     await page.waitForTimeout(1200);
@@ -222,6 +222,24 @@ try {
   // ───────── B: copy / paste, add a part, reorder, Enter,Enter ─────────
   await page.goto(`${BASE}/cases/${B}/photos`);
   await page.locator("article[data-pid]").first().waitFor();
+
+  await step("typing alone saves nothing and closing the page asks first; leaving the box saves (user 2026-12-20)", async () => {
+    await card(2).getByRole("button", { name: /Change the name of photo|更改第|Ubah nama/i }).first().click();
+    await page.locator("article input[list]").first().fill("Bonnet Lock");
+    await page.waitForTimeout(2500);
+    assert.equal((await shown(B))[1], "Bonnet", "typing does not save by itself");
+    const asked = page.waitForEvent("dialog", { timeout: 5000 });
+    await page.close({ runBeforeUnload: true }); // the browser's own "Leave site?" question; "stay" keeps the page
+    const d = await asked;
+    assert.equal(d.type(), "beforeunload");
+    await d.dismiss();
+    await page.locator("body").click({ position: { x: 5, y: 5 } });
+    await page.waitForTimeout(1500);
+    assert.equal((await shown(B))[1], "Bonnet Lock", "leaving the box saves");
+    assert.equal(await page.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }), false, "saved: nothing to ask");
+    await rename(2, "Bonnet");
+    await page.waitForTimeout(1000);
+  });
 
   await step("copy and paste: a name copied from photo 1 lands on photo 3", async () => {
     await card(1).click();
