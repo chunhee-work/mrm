@@ -77,6 +77,8 @@ jobs:
           python -m py_compile tools/batch/*.py tools/step2/*.py typesafe/photo_train/predict_case.py typesafe/photo_train/zones.py typesafe/photo_train/build_priors.py typesafe/photo_train/name_rules.py typesafe/photo_train/name_map.py tools/naming-desk/naming.py tools/naming-desk/sync_check.py typesafe/step2_plan.py typesafe/partmatch.py
           for f in tools/mrm-bot/*.mjs worker/*.mjs scripts/*.mjs web/scripts/*.mjs; do node --check "$f"; done
           python -m pytest worker/tests -q
+          # the batch and Step 2 scripts' own tests (review 2026-12-22: no workflow ran them), each file on its own; the first failure ends the step
+          for f in tools/batch/test_*.py tools/step2/test_*.py; do python -W ignore "$f"; done
           node --test worker/cdp.test.mjs
           node --test tools/mrm-bot/waitready.test.mjs
           node --test scripts/plan-review.test.mjs
