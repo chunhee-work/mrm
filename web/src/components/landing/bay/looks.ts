@@ -94,7 +94,7 @@ const NIGHT: Look = {
     ends: [6, 20],
   },
   studio: {
-    dark: [0.006, 0.006, 0.0064], light: 1, blur: 0.02,
+    dark: [0.006, 0.006, 0.0064], light: 1.35, blur: 0.02,
     boxes: [
       { at: [0, 5.2, 1.2], to: [0, 0, 0.6], size: [11, 5], light: 1.5, soft: [0.7, 1] }, // overhead: the slow gradient on bonnet, roof and boot
       { at: [0, 2.7, 8], to: [0, 0.6, 0], size: [18, 2.2], light: 1.6, soft: [0.6, 1] }, // behind: what the flat tops mirror
@@ -110,7 +110,7 @@ const NIGHT: Look = {
   },
   lights: { sky: 0xffffff, ground: 0x101012, fill: 0.25, key: 0, keyColor: 0xffffff, keyAt: [1.5, 6, -4] },
   car: {
-    paint: { rgb: [0.46, 0.468, 0.485], metalness: 0.8, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06 },
+    paint: { rgb: [0.28, 0.285, 0.296], metalness: 0.85, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.04 },
     glass: { rgb: [0.004, 0.0045, 0.005], metalness: 0, roughness: 0.08, clearcoat: 0.6, clearcoatRoughness: 0.03, specularIntensity: 1 },
     gloss: { rgb: [0.006, 0.006, 0.0065], metalness: 0, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.08 },
     satin: { rgb: [0.012, 0.012, 0.013], metalness: 0, roughness: 0.58 },

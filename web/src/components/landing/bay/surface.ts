@@ -19,6 +19,8 @@ export type Surface = {
   amber(part: string, k: number): void;
   /** where a damaged part begins and ends, in metres along the car */
   reach(part: string, from: number, to: number): void;
+  /** how clear the windows are, 0..1: black while the car is closed, see-through once it is open */
+  clear(k: number): void;
   /** hooks a material of the car up to all this */
   dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
 };
@@ -44,6 +46,7 @@ export function buildSurface(look: Look): Surface {
     uScanLine: { value: new THREE.Vector4(s.line, s.lineWide, s.soft, s.softWide) },
     uScanSlice: { value: new THREE.Vector3(s.slices, s.slicesEvery, s.slicesReach) },
     uCover: { value: look.picture.blend === "cover" ? 1 : 0 },
+    uClear: { value: 0 },
     uAmberColor: { value: light(a.color) },
     uAmberIs: { value: new THREE.Vector4(a.roughness, a.metalness, a.coat, a.lift) },
   };
@@ -54,7 +57,8 @@ export function buildSurface(look: Look): Surface {
     material.side = sheet ? THREE.DoubleSide : THREE.FrontSide;
     const amber = (part && ambers.get(part)) || { k: { value: 0 }, reach: { value: new THREE.Vector2(0, 1) } };
     if (part) ambers.set(part, amber);
-    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 } };
+    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 }, uPane: { value: finish === "glass" ? 1 : 0 } };
+    if (finish === "glass") material.transparent = true;
     material.customProgramCacheKey = () => "bay-car";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, own);
@@ -62,7 +66,7 @@ export function buildSurface(look: Look): Surface {
       let f = shader.fragmentShader;
       f = `
         uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
-        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes;
+        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes; uniform float uPane; uniform float uClear;
         varying vec3 vCarAt;
         float sq( float x ) { return x * x; }
         ${f}`;
@@ -104,7 +108,9 @@ export function buildSurface(look: Look): Surface {
           float k = lit * ( uScanLine.x * line + uScanLine.z * beside + uScanSlice.x * slice * wake );
           outgoingLight = mix( outgoingLight + uScanColor * k, mix( outgoingLight, uScanColor, min( k, 1.0 ) ), uCover );
         }
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>
+        // a window lets through what stands behind it, except where it mirrors a light. After the cap, so the cover is always a number
+        gl_FragColor.a = mix( gl_FragColor.a, clamp( 0.3 + 1.5 * max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ), 0.0, 1.0 ), uPane * uClear );`);
       shader.fragmentShader = f;
     };
   }
@@ -114,6 +120,7 @@ export function buildSurface(look: Look): Surface {
     ball: shared.uBall.value,
     scan(at, on) { shared.uScan.value.set(at, on); },
     amber(part, k) { const u = ambers.get(part); if (u) u.k.value = k; },
+    clear(k) { shared.uClear.value = k; },
     reach(part, from, to) { ambers.get(part)?.reach.value.set(from, to); },
     dress,
   };

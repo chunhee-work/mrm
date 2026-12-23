@@ -41,8 +41,8 @@ export type Car = {
   frameFits: boolean;
   /** the two head lamps, left then right */
   lamps: Part[];
-  /** every material on the car, with the name of its finish */
-  materials: { material: THREE.MeshStandardMaterial; finish: string }[];
+  /** every material on the car, with the name of its finish; `inside`: it belongs to the inner frame alone */
+  materials: { material: THREE.MeshStandardMaterial; finish: string; inside: boolean }[];
   /** how far the head lamps are turned up, 0..1 (`up` in the options); `rest` dims the light every lamp has at rest, and `tail` the red ones */
   lit(amount: number, rest?: number, tail?: number): void;
   dispose(): void;
@@ -197,7 +197,7 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const group = new THREE.Group();
   const parts: Part[] = [];
   const geometries: THREE.BufferGeometry[] = [];
-  const made = new Map<string, { material: THREE.MeshStandardMaterial; finish: string }>();
+  const made = new Map<string, Car["materials"][number]>();
   const scans: THREE.MeshStandardMaterial[] = [];
   let frame: THREE.Object3D | null = null;
   let frameFits = false;
@@ -210,12 +210,12 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   let closed = false;
   gltf.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.name === "inner") closed = true; });
 
-  const material = (piece: string, part: string | null, tinted: boolean) => {
+  const material = (piece: string, part: string | null, tinted: boolean, inside: boolean) => {
     const finish = finishName(piece, finishes);
-    const key = `${finish}|${part ?? ""}|${tinted ? 1 : 0}`;
+    const key = `${finish}|${part ?? ""}|${tinted ? 1 : 0}|${inside ? 1 : 0}`;
     let e = made.get(key);
     if (!e) {
-      e = { material: makeFinish(finishes[finish]), finish };
+      e = { material: makeFinish(finishes[finish]), finish, inside };
       e.material.vertexColors = tinted;
       surface(e.material, finish, part, closed);
       made.set(key, e);
@@ -225,7 +225,7 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const meshOf = (name: string, pieces: THREE.Mesh[], own: string | null) => {
     const j = join(pieces);
     geometries.push(j.geometry);
-    const mesh = new THREE.Mesh(j.geometry, j.finishes.map((f) => material(f, own, j.tinted)));
+    const mesh = new THREE.Mesh(j.geometry, j.finishes.map((f) => material(f, own, j.tinted, name === "frame")));
     mesh.name = name;
     mesh.position.copy(j.middle);
     group.add(mesh);

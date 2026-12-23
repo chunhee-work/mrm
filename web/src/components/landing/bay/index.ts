@@ -141,6 +141,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     m.color.copy(light(look.frame.color));
     skins.push(m);
   });
+  const inside = skins.map((m) => car.materials.some((x) => x.material === m && x.inside));
   const shine = skins.map((m) => (car.materials.some((x) => x.material === m) ? 1 : look.frame.light));
   for (const m of skins) m.envMap = env;
   const frameScale = car.frame ? car.frame.scale.x : 1;
@@ -430,8 +431,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       if (floats[i] && time) p.mesh.position.y += Math.sin(wave + p.phase * 0.35) * 0.018 * breath * e;
     }
     if (car.frame) {
-      // an older file's frame is a little larger than the shell in places, so it only shows once the panels have left it
-      car.frame.visible = car.frameFits || apart > 0.02;
+      // inside a closed car nothing is lit: the frame comes out of the dark as the panels leave it, and the windows clear up (below).
+      // An older file's frame is a little larger than the shell in places, so that one waits until the panels are well off it
+      car.frame.visible = apart > (car.frameFits ? 0.002 : 0.02);
       if (!car.frameFits) car.frame.scale.setScalar(frameScale * lerp(0.93, 1, seg(apart, 0.02, 0.5)));
     }
     car.group.updateMatrixWorld(true);
@@ -452,7 +454,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── light: at Upload the machine has it, everywhere else the car
     const lit = carLightAt(t);
-    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit;
+    const seen = seg(apart, 0, 0.18);
+    surface.clear(car.frameFits ? seg(apart, 0.04, 0.45) : 0);
+    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit * (inside[i] ? seen : 1);
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
     room.turn(spin, apart, lit);
