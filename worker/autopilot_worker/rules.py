@@ -48,6 +48,29 @@ def sha(*, env=None, runner=subprocess.run) -> str:
     return _sha(root(env), runner)
 
 
+STARTED = {"sha": ""}  # the commit this worker process read its own code from ("" = not said: a test, a script)
+_OWN_CODE = ("worker/autopilot_worker", "typesafe/photo_train")  # what the process keeps in memory
+
+
+def mark_start(*, runner=subprocess.run) -> str:
+    """Called once when the worker starts (__main__.main)."""
+    STARTED["sha"] = _sha(REPO, runner)
+    return STARTED["sha"]
+
+
+def behind(*, runner=subprocess.run) -> str:
+    """A pull brings new scripts at once, but the running worker keeps its own code until its next restart. Words for the case's `Rules:` line
+    while that code is older than the checkout's, "" when it is not (or nobody can say). Design review 2026-12-23."""
+    was = STARTED["sha"]
+    if not was or os.path.realpath(root()) != os.path.realpath(REPO):
+        return ""
+    try:
+        r = runner(["git", "-C", REPO, "diff", "--quiet", was, "HEAD", "--", *_OWN_CODE], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return f" [the worker's own code is still {was} until the worker is restarted]" if r.returncode == 1 else ""
+
+
 def _tail(r) -> str:
     t = ((r.stderr or "") + (r.stdout or "")).strip().splitlines()
     return t[-1][:160] if t else f"exit {r.returncode}"

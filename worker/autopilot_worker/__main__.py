@@ -1291,6 +1291,9 @@ def main() -> None:
         print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
     refuse_mistyped_safety()
+    from . import rules as rules_mod
+
+    print(f"Worker code: {rules_mod.mark_start() or 'commit not known'}", file=sys.stderr, flush=True)
     _say_merimen_path(cfg)
     if cfg.login_only:
         # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): run only housekeeping (heartbeat, Merimen login/re-login,

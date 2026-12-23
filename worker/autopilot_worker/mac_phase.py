@@ -519,7 +519,7 @@ class _HostLock:
 
     def __enter__(self) -> str:
         if self.line is None:  # entered once: the call sites take the line (and a RulesMissing) before their `with`
-            self.line = self._enter()
+            self.line = self._enter() + rules.behind()
         return self.line
 
     def _enter(self) -> str:

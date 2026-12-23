@@ -53,6 +53,15 @@ def test_entering_twice_returns_the_same_line_and_pulls_once(host):
     assert n == [1]
 
 
+def test_the_line_says_when_the_worker_itself_runs_older_code(host, monkeypatch):
+    monkeypatch.setattr(rules, "behind", lambda **k: " [older worker]")
+    a = mac_phase._lock("TC0607", lambda: "Rules: abc123")
+    assert a.__enter__() == "Rules: abc123 [older worker]"
+    b = mac_phase._lock("TC0607", lambda: "Rules: abc123")  # and on a run that did not pull
+    with b as line, a:
+        assert line == "Rules: abc123 (not pulled: another case's script was running) [older worker]"
+
+
 def test_a_failing_pull_leaves_the_host_free(host):
     def broken():
         raise rules.RulesMissing("not a checkout")

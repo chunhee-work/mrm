@@ -36,26 +36,43 @@ disagree with §A, §A wins.
 
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
-1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`, and the folders and files of other cases and the hidden files of the real home are denied for reading. Still open: that is a deny list made when the run starts, so a case folder created later is not on it, other plates' files in `~/mrm-bot/s2` are readable, the odometer and colour reads have no such list (they have only the Read tool, and only a number or a colour word is taken from their answer), and a web search can carry text of a case out (the owner keeps the search, A5) (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so a run cannot touch the owner's files (the plate-keyed files of the owner's scripts stay shared among the worker's own cases; two cases of one plate wait for each other instead).
+1. Each Step 2 planner run is limited to its own case. Built (`mac_plan.py`, `agent.home_deny`): it writes only in its own folder `~/mrm-bot/s2_runs/run_<name>/`. Reading is denied for the folders and files of other cases and for everything in the login user's real home except the folders the planner works with (the rules checkout, the worker's `~/mrm-bot`, the batch folders); the odometer and colour reads can open only their own folder there (2026-12-23). The worker has a HOME of its own (`~/apc-worker/home`, set in launchd), so a run cannot touch the owner's own files. Still open: that is a deny list made when the run starts, so a case folder created later is not on it; other plates' files in `~/mrm-bot/s2` are readable; a web search can carry text of a case out (the owner keeps the search, A5). To build: an allow list in its place.
 1b. A start check: the worker refuses to start when its HOME is the owner's own home. Built 2026-12-22 (`__main__.py` `refuse_owner_home`).
-2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it. Still to settle: a first case that has already left the worklist, and who changes `phase_a.py` (the owner's script).
+2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it (owner, 2026-12-15). How to build it (review of 2026-12-23):
+   - The database can hold the mark of a pressed Create: `store.create_marks` (`pressed()`, `press()`, `clear()`), used by the old in-worker steps only. The worker calls `press()` before a run of `phase_a.py` that may create, and `clear()` after it when no `create_next_*` mark exists.
+   - Before Create the worker asks the database for other cases of the plate in the same firm that have a Merimen number or a standing press, and gives the answer to `phase_a.py` with its other settings. A first case that has left the worklist is known this way; the at-fault plate tells a repeat from a new claim (playbook 02). The guard then no longer hangs on the files of one disk.
+   - Look once, reading only, whether the full worklist (`PERSONAL=0`, `wlall.mjs`) shows a case without an Adjuster, which the personal worklist hides.
+   - Still to settle: who changes `phase_a.py` (the owner's script).
 3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit.
 4. Each finished case keeps a small record without IC numbers or addresses (fields typed, parts, prices, totals), so a later dispute can be answered after the files are deleted.
-5. A written restore recipe for the Mac mini and a daily "worker alive" alert. The recipe includes a copy of the marks in the batch folders (`create_submitted_*`, `create_next_*`, `ids.txt`): the guard against a second Merimen case for one claim lives only there.
+5. A written restore recipe for the Mac mini and a daily "worker alive" alert. The recipe includes:
+   - a copy of the marks in the batch folders (`create_submitted_*`, `create_next_*`, `ids.txt`): until item 2 is built, the guard against a second Merimen case for one claim lives only there;
+   - what to do when the Mac mini or its login is lost: a new `MERIMEN_CRED_KEY` on the new host and on Vercel, new keys for the database and the file store, and every firm changes its Merimen password and saves the login again. To check once and write down: disk encryption is on, and who can log in to the Mac mini and to Vercel.
 6. Worker PRs pass the replay test (`tools/replay/replay.py`) before merge.
 7. The disk of the Mac mini was 93 % full on 2026-12-08. Find out what fills it, mail the operator from 90 % on (today only an admin page warns), and write a rule for what is cleaned.
 8. A load test with 20 cases on the Mac mini: memory, head starts, planners in Phase B. It decides whether all planner runs share one limit and whether a second host is needed.
 9. The mail settings of the worker on the Mac mini: `WORKER_ALERT_EMAIL`, `RESEND_API_KEY` and `EMAIL_FROM` (they were not set on 2026-12-19, so no mail of the worker went out). Done when one test mail arrives.
 10. A "close case" button (owner, 2026-12-18): a case nobody finishes holds its plate for ever, for every firm. Its own plan issue first.
+11. Decide about two ways that are built and switched off, so that no rule is kept twice. `APPLYALL` (`applyall.mjs`): one run on a case the owner names (22322366, the test case of `CLAUDE.md`, holds a real claim since 2026-11-29); clean = it goes on and the chain of single scripts goes, not clean = it goes. `LABOUR_TABLE` (`labour_table.json` with its runner and its gate): it failed its own check (precision 0.60 where 0.65 is needed); the owner decides whether it is improved or removed.
 
-**Candidates, not decided** (review of 2026-12-22):
+**Candidates, not decided** (reviews of 2026-12-22 and 2026-12-23):
 - One limit for all planner runs on the host. Today only head starts are limited (6); needs the numbers of item 8.
 - A plan that starts beside the photo work of Phase B also when a head start exists but the photo names changed. Saves the wait in those cases.
 - A read-only folder with the rules per commit, so that a pull never waits for a running script.
 - A result file with codes for each script instead of printed lines.
 - A mail when two or more cases have failed four times or more at the same moment: a fault of ours that hits every case would then be known hours before the stop mails.
+- The worker restarts itself after a pull that changed its own code. Only together with item 3: a commit that cannot start would otherwise stop every case with nobody there.
+- One same-plate rule for all firms in place of two (`store.PLATE_AHEAD_SQL` inside a firm, `jobs.SAME_CAR` between firms).
+- One create procedure in `phase_a.py` for the worker and the owner's Mac.
+- The kind of a stop (names, workshop, check, ours) as a value the worker writes into `cases.error`. Today the website, the Delete rule and the stop mail each read it from the sentence.
+- A head start stays valid when the folders the planner reads did not change (compare their git tree ids, not the commit): a website-only merge would then cost no plan.
+- Jev is asked once about the insurers and the Liberty region; today the website asks after the read and `phase_a.py` asks again.
+- `MRM_PORT_ACCOUNTS` worked out from `WORKER_ACCOUNTS`, so the two cannot disagree.
+- One JSON file per case for the plan marks (`plan_made_*`, `plan_applied_*`, `plan_done_*`, `plan_notconfirmed_*`, `plan_cpcat_*`).
+- No photo step in the second run of Phase A, once Phase B has been seen to send missing photos in a real case.
+- `EARLY_VEHICLE` on the website (off "until it is tested on real cases"): test it or remove it.
 
-**N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen, with the case's notes from the database beside it; the database shows each case's minutes, cost and every stop or note, and each case's credit is deducted. Numbers to watch over the ten: cases that end without a stop, notes per case, minutes and AI cost per case, and how often a head start is used, revised or thrown away (one that is thrown away costs about one plan, US$0.80 to 0.89).
+**N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen, with the case's notes from the database beside it; the database shows each case's minutes, cost and every stop or note, and each case's credit is deducted. Numbers to watch over the ten: cases that end without a stop, notes per case, minutes and AI cost per case, how often a head start is used, revised or thrown away (one that is thrown away costs about one plan, US$0.40 to 0.89), and how often photo names change after the parts were ticked (`egm-mac/design.md`, "Alternatives considered": with that number the lock of the names can be decided). Once N2 has passed, the switches for older ways go (same document, "Pause and rollback").
 
 **N3. First paying firms, self-serve from day one** (owner 2026-12-15): firms sign up, pay by card/FPX on the site and run cases on their own; we step in only when they ask or a stop needs us. Needs the checkout and a support/contact page working before the first firm. Before the second firm: a Chrome of its own for each new firm (`WORKER_CHROME_AUTO` on after its rollout, or a line in `WORKER_ORG_ACCOUNTS`); without one its cases wait with no end.
 

@@ -41,6 +41,21 @@ def test_pull_sync_and_sha_in_that_order(tmp_path):
     assert "symbolic-ref" in seen[2] and seen[3] == ["bash", str(d / "tools" / "mrm-bot" / "sync.sh"), "install"] and "rev-parse" in seen[4]
 
 
+def test_the_rules_line_says_when_the_worker_itself_still_runs_older_code(tmp_path, monkeypatch):
+    """Design review 2026-12-23: a pull brings new scripts at once, the running worker keeps its own code until it is restarted."""
+    monkeypatch.delenv("RULES_DIR", raising=False)
+    monkeypatch.setattr(rules, "STARTED", {"sha": ""})
+    assert rules.behind(runner=lambda c, **k: _R(1)) == ""  # a test or a script: nobody said what it started from
+    assert rules.mark_start(runner=lambda c, **k: _R(0, "aaa111\n")) == "aaa111"
+    seen = []
+    assert rules.behind(runner=lambda c, **k: seen.append(c) or _R(1)) == " [the worker's own code is still aaa111 until the worker is restarted]"
+    assert seen[0][3:] == ["diff", "--quiet", "aaa111", "HEAD", "--", "worker/autopilot_worker", "typesafe/photo_train"]
+    assert rules.behind(runner=lambda c, **k: _R(0)) == ""    # only scripts, rules or the website changed
+    assert rules.behind(runner=lambda c, **k: _R(128)) == ""  # git does not know that commit (a fresh clone): nothing is claimed
+    monkeypatch.setenv("RULES_DIR", str(tmp_path))            # the rules come from another clone: its commits are not the worker's
+    assert rules.behind(runner=lambda c, **k: _R(1)) == ""
+
+
 def test_a_failed_pull_keeps_the_last_commit_and_says_so(tmp_path):
     d = _checkout(tmp_path)
 

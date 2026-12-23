@@ -336,3 +336,27 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Several missing documents** are joined with "; " in the worker's line, so the page can name and count each one.
 - **CI:** the batch and Step 2 script tests run in the worker job; the slow form tests (`tools/mrm-test`) have their own workflow and run when the
   form scripts change. Their speed checks judge by the waits a script chose (`slept.mjs`), not by the clock: a busy machine made six of them fail.
+
+Added in the third review round (2026-12-23):
+- **Prices of standing rows when a manual row is added.** Merimen moves the price boxes below a new row, and `listprice.mjs` repairs only rows with a
+  catalogue price. So the script that adds a row notes what every row shows first and puts it back after the Save. A manual row whose price is not
+  the one it was given is said in every run, never changed: a person may have typed it.
+- **A photo name the user confirmed as it stood** (Enter, or the same name picked again) counts as typed: the worker does not turn it to the other
+  side. Every save raises `case_photos.version`, so no new column was needed.
+- **The step window ticks what the scripts say is done** (their own last lines), for a finished phase too. While Phase A runs it stays on its first
+  Merimen steps, because the batch scripts write their lines at the end.
+- **A stop over 400 characters stands in two rows** of `case_events`, written in one transaction. The stop mail, the first page and the activity log
+  read them as one line. Cutting the text lost the reason.
+- **Report texts wait for the Manager and Adjuster lists** (up to 20 s). The Save on that tab posts the whole report form; sent before the lists were
+  there, the report lost both names. When they never come nothing is saved: the step is done once more, then a note.
+- **One broken Chrome never holds the other firms.** The worker tries to start it as long as cases wait and never closes one that hangs (`CLAUDE.md`,
+  "Never"). After 10 minutes the operator gets one mail and the cases say the sentence the page already had, "we are fixing the worker". The website
+  trusts that state for 35 minutes: a quiet worker looks at the database only about every 30.
+- **A pressed Create holds the plate inside one firm too,** also when no Merimen case is known yet. Before, a second case of the same claim could start
+  while the first was still being looked for.
+- **Missing documents are named for what they are:** the at-fault party's police report and the police result have names of their own, one document
+  counts once, and "none" is no document.
+- **The planner and the second reader of photos cannot read the login user's home,** except the folders they work with. The list of what is denied is
+  made when the run starts; an allow list is planned (`plan.md` N1.1).
+- **The `Rules:` line names the worker's own commit while it is older.** Scripts are new after a pull, the worker only after its restart, and a wrong
+  reading in between was hard to explain afterwards. The worker does not restart itself: a commit that cannot start would stop every case with nobody there.

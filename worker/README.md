@@ -6,10 +6,10 @@
 - `WORKER_SLOTS=20`：最多 20 个案子同时跑，每个 Merimen 账号一个 Chrome（自动化 Chrome 的端口是 9322 起，9222 是 owner 自己手动用的）。
 - 案件文件在 Cloudflare R2（`R2_*`），不是 Vercel Blob。
 - 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。
-- 合并之后：在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再重启 worker。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
+- 合并之后：停掉 worker，在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再启动 worker。同一次合并又改脚本（`tools/`）又改 worker（`worker/`）时，**合并之前**就先停：没停的 worker 会自己拉 `main`，变成新脚本配旧程序，新的提示行它读不懂。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
 - 保存登录时遇到验证码：马上停下（状态写 `unknown`，不会自己再试），等用户重新保存登录（不再有输入验证码这一步）。
 - 主要开关（Mac mini 上的值）：`WORKER_MAC_SCRIPTS=on`；`MERIMEN_WRITES=on` 加 `WORKER_SUBMIT=on`，而且 `MERIMEN_DRYRUN` 关 = 脚本真的保存到 Merimen（只是保存，不会提交给保险公司）；`MERIMEN_LOGIN=on`、`MERIMEN_RELOGIN=on` = 自己登录、被踢出后自己重登；`WORKER_HEADSTART`、`WORKER_SLIM` 默认开，提前规划同时最多 6 个（`WORKER_HEADSTART_MAX`）；`WORKER_CHROME_AUTO` 关（自动给新公司开 Chrome，分阶段上线还没做完）；`APPLYALL` 关（先要在备用案件 22322366 上真跑一次没问题）。
-- 暂停全部 Merimen 工作：停掉 worker，排队的任务会等。撤回一个坏的脚本或规则：在 `main` 上 revert 那个 commit，再重启 worker，重启后的第一个任务一定先拉 `main`。不重启的话要等下一次拉取：有脚本在跑时不拉，离上次拉取超过 2 小时才会等它们跑完再拉。案件时间线上的 `Rules: <commit>` 写明那个任务跑的是哪个版本。worker 自己的 Python 代码要重启才换。
+- 暂停全部 Merimen 工作：停掉 worker，排队的任务会等。撤回一个坏的脚本或规则：在 `main` 上 revert 那个 commit，再重启 worker，重启后的第一个任务一定先拉 `main`。不重启的话要等下一次拉取：有脚本在跑时不拉，离上次拉取超过 2 小时才会等它们跑完再拉。`case_events` 里的 `Rules: <commit>` 写明那个任务跑的是哪个版本。worker 自己的 Python 代码要重启才换；还没重启时，这一行后面会多一句 `[the worker's own code is still <commit> until the worker is restarted]`。
 - 装一台新机器：
   1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
   2. `WORKER_ACCOUNTS`（worker 在哪个 Chrome 登录）和 `MRM_PORT_ACCOUNTS`（脚本在哪个 Chrome 干活）写同一个端口，用 9322 或更大；9222 到 9225 是 owner 自己的窗口。
