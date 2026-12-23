@@ -95,6 +95,8 @@ const EDGE = 0.955;
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   if (opts.ink) return (await import("./ink")).createInkBay(canvas);
   const narrow = opts.mobile;
+  // a phone on its side shows the wide picture, but it is still a phone: it gets the lighter drawing
+  const small = narrow || window.matchMedia("(pointer: coarse) and (max-height: 500px)").matches;
   const look = LOOKS[opts.look ?? "night"];
   const faceBot = (opts.bot ?? BOT_LOOK) === "face";
   // the models and the picture of the case file come first: without them there is no scene, and the caller shows the stills instead
@@ -109,7 +111,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   capSurfaces();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
-  let maxRatio = narrow ? 1.5 : 2;
+  let maxRatio = small ? 1.5 : 2;
   renderer.setClearColor(light(look.wall.color), 1);
   renderer.toneMapping = look.picture.tone;
   renderer.toneMappingExposure = look.picture.exposure;
@@ -153,7 +155,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const outlines = buildOutlines(car.parts, { width: look.lines.width, feather: look.lines.feather, color: light(look.lines.color), warm: light(look.lines.warm), add: look.picture.blend === "add" }, ABOVE);
   const wheel = (n: string) => car.parts.find((p) => p.name === n)?.home ?? new THREE.Vector3();
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
-  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow);
+  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow, !small);
   scene.add(room.group);
   const machine = buildConsole(narrow, casefile, casefileHero, look, env, ABOVE);
   scene.add(machine.group);
@@ -181,7 +183,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── post
   const size = new THREE.Vector2();
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: narrow ? 0 : 4 });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const { strength, radius, threshold } = look.picture.bloom;
@@ -190,7 +192,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const output = new OutputPass();
   composer.addPass(output);
   // the graphics card's own smoothing of edges is too dear for a phone: there one cheap pass over the finished picture does it
-  const edges = narrow ? new ShaderPass(FXAAShader) : null;
+  const edges = small ? new ShaderPass(FXAAShader) : null;
   if (edges) composer.addPass(edges);
   // one pixel that is not a number must stay one pixel: see hdr.ts
   guardBloom(bloom);
@@ -608,7 +610,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     resize,
     degrade() {
       if (steps >= 2) return false;
-      steps++;
+      // fewer pixels first; a screen that has no more than one for each css pixel goes straight to the second step
+      steps = steps === 0 && renderer.getPixelRatio() > 1 ? 1 : 2;
       if (steps === 1) maxRatio = 1;
       else { bloom.enabled = false; room.plain(); }
       W = 0; // force the next resize() to rebuild the buffers

@@ -84,8 +84,7 @@ test("every shader of the scene's own writes through the cap", () => {
   const here = new URL(".", import.meta.url);
   for (const file of readdirSync(here).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts") && n !== "hdr.ts")) {
     const src = readFileSync(new URL(file, here), "utf8");
-    // the soft boxes of the studio are the one exception: they are drawn once, from plain numbers, into the reflections
-    const bare = src.split("\n").filter((l) => /gl_FragColor\s*=/.test(l) && !/gl_FragColor = capped\(/.test(l) && !l.includes("uLight * k.x * k.y"));
+    const bare = src.split("\n").filter((l) => /gl_FragColor\s*=/.test(l) && !/gl_FragColor = capped\(/.test(l));
     assert.deepEqual(bare, [], file);
   }
 });
