@@ -1,0 +1,120 @@
+import * as THREE from "three";
+import type { Look } from "./looks";
+import { light } from "./looks";
+
+/**
+ * What the scene adds to the car's own surface, inside the surface's shader: the line of the scan and its slices, the
+ * amber of a damaged part, and a dim back for a panel that is only a sheet. One program for the whole car, one set of
+ * shared numbers; a damaged part only has an amber number of its own.
+ */
+
+export type Surface = {
+  /** the way from the room into the car's own space (it stands on a turntable) */
+  toCar: THREE.Matrix4;
+  /** where the sheet of light cuts the car, in metres along it, and how far its light is up */
+  scan(at: number, on: number): void;
+  /** the ball, in the car's own space: only what faces it is lit */
+  ball: THREE.Vector3;
+  /** how far a damaged part has turned amber, 0..1: the colour runs along it, the way the scan went */
+  amber(part: string, k: number): void;
+  /** where a damaged part begins and ends, in metres along the car */
+  reach(part: string, from: number, to: number): void;
+  /** hooks a material of the car up to all this */
+  dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
+};
+
+/** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing */
+const TAKES: Record<string, number> = { tyre: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, seat: 0.3 };
+
+/** the finishes that show their back when the car is apart, in a file whose panels have no inside of their own */
+const SHEETS = ["paint", "glass", "gloss", "satin", "alloy", "darkChrome", "chrome", "mesh"];
+
+const put = (src: string, chunk: string, add: string) => {
+  if (!src.includes(chunk)) throw new Error("the surface shader has changed: " + chunk);
+  return src.replace(chunk, `${chunk}\n${add}`);
+};
+
+export function buildSurface(look: Look): Surface {
+  const s = look.scan, a = look.amber;
+  const shared = {
+    uToCar: { value: new THREE.Matrix4() },
+    uBall: { value: new THREE.Vector3(0, 2, -2) },
+    uScan: { value: new THREE.Vector2(-9, 0) },
+    uScanColor: { value: light(s.color) },
+    uScanLine: { value: new THREE.Vector4(s.line, s.lineWide, s.soft, s.softWide) },
+    uScanSlice: { value: new THREE.Vector3(s.slices, s.slicesEvery, s.slicesReach) },
+    uCover: { value: look.picture.blend === "cover" ? 1 : 0 },
+    uAmberColor: { value: light(a.color) },
+    uAmberIs: { value: new THREE.Vector4(a.roughness, a.metalness, a.coat, a.lift) },
+  };
+  const ambers = new Map<string, { k: { value: number }; reach: { value: THREE.Vector2 } }>();
+
+  function dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean) {
+    const sheet = !closed && SHEETS.includes(finish);
+    material.side = sheet ? THREE.DoubleSide : THREE.FrontSide;
+    const amber = (part && ambers.get(part)) || { k: { value: 0 }, reach: { value: new THREE.Vector2(0, 1) } };
+    if (part) ambers.set(part, amber);
+    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 } };
+    material.customProgramCacheKey = () => "bay-car";
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, shared, own);
+      shader.vertexShader = "uniform mat4 uToCar; varying vec3 vCarAt;\n" + put(shader.vertexShader, "#include <project_vertex>", "vCarAt = ( uToCar * modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+      let f = shader.fragmentShader;
+      f = `
+        uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
+        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes;
+        varying vec3 vCarAt;
+        float sq( float x ) { return x * x; }
+        ${f}`;
+      f = put(f, "#include <color_fragment>", `
+        // the amber runs along the part with a soft front, from its tail end to its nose end
+        float run = clamp( ( vCarAt.x - uReach.x ) / max( uReach.y - uReach.x, 0.01 ), 0.0, 1.0 );
+        float warm = uShare * ( 1.0 - smoothstep( uAmber * 1.3 - 0.3, uAmber * 1.3, run ) );
+        if ( ! gl_FrontFacing ) diffuseColor.rgb *= uBack;
+        diffuseColor.rgb = mix( diffuseColor.rgb, uAmberColor * ( gl_FrontFacing ? 1.0 : 0.5 ), warm );`);
+      f = put(f, "#include <roughnessmap_fragment>", "roughnessFactor = mix( roughnessFactor, uAmberIs.x, warm );");
+      f = put(f, "#include <metalnessmap_fragment>", "metalnessFactor = mix( metalnessFactor, uAmberIs.y, warm );");
+      f = put(f, "#include <emissivemap_fragment>", "totalEmissiveRadiance = mix( totalEmissiveRadiance, uAmberColor * uAmberIs.w, warm );");
+      f = put(f, "#include <lights_physical_fragment>", `
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= mix( 1.0, uAmberIs.z, warm );
+          #ifdef USE_COLOR
+            material.clearcoat *= vColor.r; // the baked shade keeps the lacquer dark in the corners too
+          #endif
+        #endif`);
+      // the scan is light on top of the finished surface, so it comes last, just before the cap
+      f = f.replace("#include <opaque_fragment>", `
+        float along = max( fwidth( vCarAt.x ), 1e-5 ); // metres of car length under one pixel
+        if ( uScan.y > 0.001 ) {
+          vec3 nCar = mat3( uToCar ) * inverseTransformDirection( normal, viewMatrix );
+          // measured along the skin, not along the car: the line is as thin on the nose as it is on a door
+          float slope = sqrt( clamp( 1.0 - sq( nCar.x ), 0.004, 1.0 ) );
+          float d = vCarAt.x - uScan.x;
+          vec3 toBall = uBall - vCarAt;
+          float faces = smoothstep( -0.04, 0.3, dot( nCar, toBall ) / max( length( toBall ), 1e-3 ) );
+          float wide = max( uScanLine.y * slope, 1.0 * along );
+          float line = exp( - sq( d / wide ) );
+          float beside = exp( - abs( d ) / ( uScanLine.w * slope * ( d > 0.0 ? 0.6 : 1.4 ) + along ) );
+          // the slices stay where the light has been, each a hair wide, and die away behind it
+          float cut = abs( fract( vCarAt.x / uScanSlice.y - 0.5 ) - 0.5 ) * uScanSlice.y;
+          float thin = max( 0.0011 * slope, 0.7 * along );
+          float slice = exp( - sq( cut / thin ) ) * ( 1.0 - smoothstep( 0.14, 0.34, along / uScanSlice.y ) );
+          float wake = smoothstep( 0.0, 0.05, - d ) * exp( min( d, 0.0 ) / uScanSlice.z );
+          float lit = uScan.y * uTakes * faces * ( gl_FrontFacing ? 1.0 : 0.25 );
+          float k = lit * ( uScanLine.x * line + uScanLine.z * beside + uScanSlice.x * slice * wake );
+          outgoingLight = mix( outgoingLight + uScanColor * k, mix( outgoingLight, uScanColor, min( k, 1.0 ) ), uCover );
+        }
+        #include <opaque_fragment>`);
+      shader.fragmentShader = f;
+    };
+  }
+
+  return {
+    toCar: shared.uToCar.value,
+    ball: shared.uBall.value,
+    scan(at, on) { shared.uScan.value.set(at, on); },
+    amber(part, k) { const u = ambers.get(part); if (u) u.k.value = k; },
+    reach(part, from, to) { ambers.get(part)?.reach.value.set(from, to); },
+    dress,
+  };
+}

@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
 import { WORDMARK as W } from "../../brand-data";
+import type { Look } from "./looks";
 import { clamp01, smooth } from "./math";
 
 /**
- * The logo as an object in the bay: the wordmark's own outlines, given a thickness and a bevelled edge, in the same
- * pearl as the bay's cold light. Its first "o" is either a plain ring the ball sits in, like a lens in its mount, or nothing at all:
+ * The logo as an object in the room: the wordmark's own outlines, given a thickness and a bevelled edge, in plain white. Its first "o" is either a plain ring the ball sits in, like a lens in its mount, or nothing at all:
  * then the ball itself is the "o", as the mascot's face is in the flat logo.
  * One unit of the group is one unit of the drawing (the word is `width` wide); the origin is the middle of its box,
  * and the front of the letters is the plane z = 0.
@@ -17,8 +17,7 @@ export type Logo3D = {
   /** how big the ball is in there, in the drawing's units */
   ballRadius: number;
   width: number;
-  material: THREE.MeshPhysicalMaterial;
-  /** k 0..1: the letters stand up one after another, left to right */
+  /** k 0..1: the letters stand up out of the dark one after another, left to right */
   set(k: number): void;
   dispose(): void;
 };
@@ -29,7 +28,7 @@ const BEVEL = 11;
 const O_INNER = 172;
 const O_BALL = 160;
 
-export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
+export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.Texture }): Logo3D {
   const group = new THREE.Group();
   const [, vy, , vh] = W.viewBox.split(" ").map(Number);
   const cx = W.width / 2;
@@ -49,7 +48,9 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     else letters.push({ shapes: [s.shape], x0: s.x0, x1: s.x1 });
   }
 
-  const material = new THREE.MeshPhysicalMaterial({ color: 0xdfe6ed, roughness: 0.5, metalness: 0.05, clearcoat: 0.35, clearcoatRoughness: 0.4, emissive: 0xcfe2f2, emissiveIntensity: 0.06 });
+  // white first of all: most of its brightness is its own, the room only gives its edges their shape
+  const { color, roughness, coat, lift } = opts.look;
+  const material = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: coat, clearcoatRoughness: 0.3, emissive: color, emissiveIntensity: lift, envMap: opts.env, envMapIntensity: opts.look.env });
   const disposables: { dispose(): void }[] = [material];
   if (opts.ring) {
     const ring = new THREE.Shape().absarc(W.o.cx, W.o.cy, W.o.r, 0, Math.PI * 2, false);
@@ -58,7 +59,12 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     letters.sort((a, b) => a.x0 - b.x0);
   }
 
-  const pivots = letters.map((l) => {
+  // every letter has the same finish, but comes out of the dark in its own time
+  const skins = letters.map(() => { const m = material.clone(); disposables.push(m); return m; });
+  // half faded in, a letter would show its own sides through its face: an unseen copy goes first and keeps only what is in front
+  const front = new THREE.MeshBasicMaterial({ colorWrite: false });
+  disposables.push(front);
+  const pivots = letters.map((l, i) => {
     const geo = new THREE.ExtrudeGeometry(l.shapes, { depth: DEPTH - BEVEL * 2, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelSegments: 3, curveSegments: 14 });
     disposables.push(geo);
     const mid = (l.x0 + l.x1) / 2;
@@ -66,7 +72,9 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     geo.translate(-mid, 0, -(DEPTH - BEVEL));
     const pivot = new THREE.Group();
     pivot.position.set(mid - cx, -cy, 0);
-    pivot.add(new THREE.Mesh(geo, material));
+    const first = new THREE.Mesh(geo, front);
+    first.renderOrder = 2;
+    pivot.add(first, new THREE.Mesh(geo, skins[i]));
     group.add(pivot);
     return pivot;
   });
@@ -78,11 +86,13 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     for (let i = 0; i < n; i++) {
       const e = smooth(clamp01((k * (1 + 0.55) - (i / (n - 1)) * 0.55) / 1));
       const p = pivots[i];
-      p.visible = e > 0.001;
-      // lying on its back, small; then up on its feet
-      p.rotation.x = -(1 - e) * 1.45;
-      p.scale.setScalar(0.35 + 0.65 * e);
-      p.position.y = -cy - (1 - e) * 90;
+      const seen = smooth(clamp01((e - 0.12) / 0.6));
+      p.visible = seen > 0.002;
+      skins[i].opacity = seen;
+      skins[i].transparent = p.children[0].visible = seen < 0.999;
+      // leaning back; then up on its feet
+      p.rotation.x = -(1 - e) * 0.9;
+      p.position.y = -cy - (1 - e) * 70;
     }
   }
   set(0);
@@ -93,7 +103,6 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     // on its own the ball is as big as the "o" it stands for
     ballRadius: opts.ring ? O_BALL : W.o.r,
     width: W.width,
-    material,
     set,
     dispose() { for (const d of disposables) d.dispose(); },
   };

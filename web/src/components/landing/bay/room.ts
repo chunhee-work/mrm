@@ -1,259 +1,229 @@
 import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { rng } from "./math";
-import { CAPPED } from "./hdr";
+import { CAPPED, MIRROR_READ } from "./hdr";
+import { light, type Look } from "./looks";
+import { bake } from "./reflections";
+
+/**
+ * The studio: a wall that is almost nothing, a floor that is a quiet mirror near the car and turns into the wall
+ * further out without an edge, one thin line round the turntable, and the soft boxes the paint mirrors.
+ */
 
 export const ICE = new THREE.Color(0xbfe9ff);
 export const AMBER = new THREE.Color(0xffb020);
 export const GO = new THREE.Color(0x3ddc97);
-export const BAY = new THREE.Color(0x07090c);
 
 /** A colour brighter than white, so the bloom pass picks it up as a light. */
 export const glow = (c: THREE.Color, k: number) => c.clone().multiplyScalar(k);
-export const lightMat = (c: THREE.Color, k: number, opts: THREE.MeshBasicMaterialParameters = {}) =>
-  new THREE.MeshBasicMaterial({ color: glow(c, k), toneMapped: false, ...opts });
 
-/** What the car's paint and glass reflect: three ceiling tubes and two soft walls of light. */
-export function buildEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const s = new THREE.Scene();
-  s.background = new THREE.Color(0x020304);
-  const strip = (w: number, h: number, pos: [number, number, number], rot: [number, number, number], k: number, c = ICE, map: THREE.Texture | null = null) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: glow(c, k), side: THREE.DoubleSide, map }));
-    m.position.set(...pos);
-    m.rotation.set(...rot);
-    s.add(m);
-  };
-  // a soft box: its light falls off to its edges, so its reflection in the paint ends in a gradient and not in a cut
-  const soft = (() => {
-    const c = document.createElement("canvas");
-    c.width = 256; c.height = 64;
-    const g = c.getContext("2d")!;
-    const a = g.createLinearGradient(0, 0, 256, 0);
-    a.addColorStop(0, "#000"); a.addColorStop(0.18, "#fff"); a.addColorStop(0.82, "#fff"); a.addColorStop(1, "#000");
-    g.fillStyle = a; g.fillRect(0, 0, 256, 64);
-    const b = g.createLinearGradient(0, 0, 0, 64);
-    b.addColorStop(0, "rgba(0,0,0,1)"); b.addColorStop(0.3, "rgba(0,0,0,0)"); b.addColorStop(0.7, "rgba(0,0,0,0)"); b.addColorStop(1, "rgba(0,0,0,1)");
-    g.fillStyle = b; g.fillRect(0, 0, 256, 64);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
-  strip(10, 4.2, [0, 4.7, 0], [Math.PI / 2, 0, 0], 1.5, ICE, soft); // a soft box overhead: the slow gradient on bonnet, roof and shoulders
-  for (const z of [-2.2, 0.2, 2.6]) strip(9, 0.3, [0, 4.2, z], [Math.PI / 2, 0, 0], 2.8); // the tubes: crisp lines in paint and glass
-  strip(14, 2.6, [0, 2.6, -9], [0, 0, 0], 2.3, ICE, soft); // soft wall on the camera side
-  strip(15, 0.22, [0, 1.25, -6.5], [0, 0, 0], 4.2); // one long strip on the camera side: the highlight that runs down the car's shoulder
-  strip(14, 1.6, [0, 0.35, -7.5], [0.5, 0, 0], 0.6, ICE, soft); // a low, dim sheet on the camera side, leaning up: what the doors and wings mirror, since the camera looks down on them
-  strip(6, 3.2, [9, 2.5, 0], [0, -Math.PI / 2, 0], 2.3, ICE, soft); // ahead of the nose
-  strip(6, 3.2, [-9, 2.5, 0], [0, Math.PI / 2, 0], 2.3, ICE, soft); // behind the tail: the same light as the nose, so neither end of the car falls away
-  strip(14, 0.5, [0, 3.0, 8.5], [0, Math.PI, 0], 3.4); // far side, high: the rim of light along the roof line and the far shoulder
-  strip(10, 1.2, [0, 0.7, 9], [0, Math.PI, 0], 0.6, new THREE.Color(0x6f8aa5)); // far side, low
-  const pm = new THREE.PMREMGenerator(renderer);
-  const tex = pm.fromScene(s, 0.03).texture;
-  pm.dispose();
-  soft.dispose();
-  s.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-  });
+/** Radius of the turntable, in metres: a hand's width more than the car needs to turn on it. A phone's frame has room for a little less. */
+const TABLE_R = { wide: 2.4, narrow: 2.25 };
+
+/** What the car's paint and glass reflect: a few big soft boxes in a dark room, each one brightest in its middle. */
+export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["studio"]): THREE.Texture {
+  const scene = new THREE.Scene();
+  scene.background = light(studio.dark);
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const materials: THREE.ShaderMaterial[] = [];
+  for (const b of studio.boxes) {
+    const m = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      uniforms: { uLight: { value: new THREE.Color(b.color ?? 0xffffff).multiplyScalar(b.light) }, uSoft: { value: new THREE.Vector2(Math.max(b.soft[0], 0.02), Math.max(b.soft[1], 0.02)) } },
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }",
+      fragmentShader: `
+        uniform vec3 uLight; uniform vec2 uSoft; varying vec2 vUv;
+        void main() {
+          vec2 e = min( vUv, 1.0 - vUv ) * 2.0;
+          vec2 k = smoothstep( vec2( 0.0 ), uSoft, e );
+          gl_FragColor = vec4( uLight * k.x * k.y, 1.0 );
+        }`,
+    });
+    materials.push(m);
+    const mesh = new THREE.Mesh(plane, m);
+    mesh.position.set(...b.at);
+    if (Math.abs(b.at[0] - b.to[0]) + Math.abs(b.at[2] - b.to[2]) < 0.01) mesh.up.set(0, 0, 1);
+    mesh.lookAt(...b.to);
+    mesh.scale.set(b.size[0], b.size[1], 1);
+    scene.add(mesh);
+  }
+  const tex = bake(renderer, scene, studio.blur);
+  plane.dispose();
+  for (const m of materials) m.dispose();
   return tex;
 }
 
-/** The turntable the car stands on: a rim, a degree scale and four index marks. It turns with the car. */
-function turntableTexture(): THREE.CanvasTexture {
-  const S = 2048;
-  const M = 7; // metres covered
-  const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d")!;
-  const k = S / M;
-  const r = rng(7);
-  g.clearRect(0, 0, S, S);
-  g.translate(S / 2, S / 2);
-  const ink = (a: number) => `rgba(160,180,198,${a})`;
-  const ring = (rad: number, w: number, a: number) => { g.strokeStyle = ink(a); g.lineWidth = w * k; g.beginPath(); g.arc(0, 0, rad * k, 0, Math.PI * 2); g.stroke(); };
-  ring(TABLE_R, 0.03, 0.5);
-  ring(TABLE_R - 0.3, 0.008, 0.26);
-  ring(TABLE_R + 0.09, 0.006, 0.2);
-  // the scale: a tick every 2 degrees, longer every 10, longest every 30
-  for (let d = 0; d < 360; d += 2) {
-    const a = (d * Math.PI) / 180;
-    const len = d % 30 === 0 ? 0.24 : d % 10 === 0 ? 0.13 : 0.06;
-    g.strokeStyle = ink(d % 30 === 0 ? 0.62 : 0.36);
-    g.lineWidth = (d % 30 === 0 ? 0.016 : 0.009) * k;
-    g.beginPath();
-    g.moveTo(Math.cos(a) * (TABLE_R - 0.035) * k, Math.sin(a) * (TABLE_R - 0.035) * k);
-    g.lineTo(Math.cos(a) * (TABLE_R - 0.035 - len) * k, Math.sin(a) * (TABLE_R - 0.035 - len) * k);
-    g.stroke();
-  }
-  // four index marks, and the car's centre line, dashed
-  g.fillStyle = ink(0.6);
-  for (let q = 0; q < 4; q++) {
-    g.save(); g.rotate((q * Math.PI) / 2);
-    g.beginPath(); g.moveTo((TABLE_R - 0.36) * k, 0); g.lineTo((TABLE_R - 0.5) * k, -0.05 * k); g.lineTo((TABLE_R - 0.5) * k, 0.05 * k); g.closePath(); g.fill();
-    g.restore();
-  }
-  g.strokeStyle = ink(0.34);
-  g.lineWidth = 0.014 * k;
-  g.setLineDash([0.2 * k, 0.15 * k]);
-  g.beginPath(); g.moveTo(-(TABLE_R - 0.6) * k, 0); g.lineTo((TABLE_R - 0.6) * k, 0); g.stroke();
-  g.setLineDash([]);
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  // wear: knock small holes out of the paint
-  g.globalCompositeOperation = "destination-out";
-  for (let i = 0; i < 2200; i++) {
-    g.fillStyle = `rgba(0,0,0,${0.25 + r() * 0.6})`;
-    const w = 2 + r() * 9;
-    g.fillRect(r() * S, r() * S, w, 1 + r() * 4);
-  }
-  g.globalCompositeOperation = "source-over";
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
+// The wall, as a colour for every direction the viewer can look in. The floor uses the same lines to turn into it.
+const BACKDROP = `
+  uniform vec3 uWall; uniform vec3 uGlow; uniform vec4 uGlowAt;
+  vec3 backdrop( vec3 d ) {
+    vec2 q = ( d.xy - uGlowAt.zw ) / uGlowAt.xy;
+    return uWall + uGlow * exp( - dot( q, q ) ) * smoothstep( -0.2, 0.5, d.z );
+  }`;
 
-/** Radius of the turntable, in metres. */
-export const TABLE_R = 2.78;
+const FLOOR_VERTEX = `
+  uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vAt;
+  void main() {
+    vUv = textureMatrix * vec4( position, 1.0 );
+    vec4 w = modelMatrix * vec4( position, 1.0 );
+    vAt = w.xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+
+/** The floor's own shader. With a mirror it reads the room through \`sane()\`, which guardMirror() writes in: see hdr.ts. */
+export const floorShader = (mirror: boolean) => `
+  uniform vec3 color; uniform sampler2D tDiffuse;
+  uniform vec3 uFloor; uniform vec3 uPool; uniform vec4 uPoolAt; uniform vec2 uUnder; uniform vec4 uMirror; uniform float uShade;
+  uniform vec2 uTurn; uniform vec3 uFoot; uniform vec3 uWheels; uniform vec2 uEnds;
+  uniform vec3 uRing; uniform vec3 uDone; uniform float uSweep; uniform vec3 uDots; uniform vec3 uScanAt; uniform float uR;
+  varying vec4 vUv; varying vec3 vAt;
+  float sq( float x ) { return x * x; }
+  ${BACKDROP}
+  ${CAPPED}
+  void main() {
+    vec3 ray = vAt - cameraPosition;
+    ray /= max( length( ray ), 1e-4 );
+    float r = length( vAt.xz );
+    // the same place on the turntable, which turns with the car
+    vec2 q = vec2( vAt.x * uTurn.x - vAt.z * uTurn.y, vAt.x * uTurn.y + vAt.z * uTurn.x );
+    // how far from the car's footprint, in metres (below zero: under it)
+    vec2 b = abs( q ) - uFoot.xy;
+    float d = length( max( b, 0.0 ) ) + min( max( b.x, b.y ), 0.0 ) - uFoot.z;
+    float off = max( d, 0.0 );
+
+    // what falls on it: a pool of light, and the car's soft shade in the middle of it, darkest where the tyres stand
+    vec2 pq = ( vAt.xz - uPoolAt.xy ) / uPoolAt.zw;
+    vec3 col = uFloor + uPool * exp( - dot( pq, pq ) ) * ( 1.0 - uUnder.x * exp( - sq( length( vAt.xz - uPoolAt.xy ) / uUnder.y ) ) );
+    vec2 wq = ( abs( q - vec2( uWheels.x, 0.0 ) ) - vec2( uWheels.y, uWheels.z ) ) / vec2( 0.3, 0.17 );
+    float shade = max( exp( - sq( off / 0.34 ) ), 0.55 * exp( - off / 0.8 ) );
+    shade = 1.0 - ( 1.0 - shade * uShade ) * ( 1.0 - 0.85 * uShade * exp( - dot( wq, wq ) ) );
+    col *= 1.0 - shade;
+
+    // what it mirrors: more of it the flatter you look, sharp at the car, softer and fainter away from it
+    vec3 seen = backdrop( vec3( ray.x, - ray.y, ray.z ) );
+    ${mirror ? `
+    ${MIRROR_READ}
+    float lod = clamp( log2( 1.0 + off * uMirror.w ), 0.0, 6.0 );
+    vec2 at = vUv.xy / max( vUv.w, 1e-4 );
+    vec2 px = exp2( lod ) / vec2( 1024.0 ) * 0.7;
+    vec3 soft = sane( textureLod( tDiffuse, at, lod ).rgb ) * 0.28;
+    soft += sane( textureLod( tDiffuse, at + px * vec2( 1.0, 0.4 ), lod ).rgb ) * 0.18;
+    soft += sane( textureLod( tDiffuse, at + px * vec2( -1.0, -0.4 ), lod ).rgb ) * 0.18;
+    soft += sane( textureLod( tDiffuse, at + px * vec2( -0.4, 1.0 ), lod ).rgb ) * 0.18;
+    soft += sane( textureLod( tDiffuse, at + px * vec2( 0.4, -1.0 ), lod ).rgb ) * 0.18;
+    vec3 shown = mix( base.rgb, soft, smoothstep( 0.0, 0.1, off ) );
+    seen = mix( seen, shown, exp( - off / uMirror.z ) );` : ""}
+    float flat1 = 1.0 - clamp( - ray.y, 0.0, 1.0 );
+    float much = uMirror.x + uMirror.y * flat1 * flat1 * flat1 * flat1 * flat1;
+    col += seen * much * mix( 0.35, 1.0, smoothstep( -0.35, 0.06, d ) ); // under the car itself there is little to mirror
+
+    // the dotted glow under the car while the light passes: strongest beside the sheet, soft on every side
+    if ( uScanAt.y > 0.002 ) {
+      vec2 g = q / 0.075;
+      float px2 = fwidth( g.x ) + fwidth( g.y );
+      float dot1 = ( 1.0 - smoothstep( 0.12, 0.2 + px2 * 0.5, length( fract( g ) - 0.5 ) ) ) * ( 1.0 - smoothstep( 0.5, 1.1, px2 ) );
+      float under = exp( - sq( max( d + 0.12, 0.0 ) / 0.42 ) );
+      float behind = q.x - uScanAt.x;
+      float here = exp( - sq( behind / 0.34 ) ) + 0.32 * ( 1.0 - smoothstep( -0.5, 0.1, behind ) ) * exp( min( behind, 0.0 ) / 1.3 );
+      col += uDots * uScanAt.y * under * here * ( 0.12 + dot1 );
+    }
+
+    // the turntable's one line; when the case is done it closes in green from the far side to the viewer's feet
+    float wide = fwidth( r );
+    float line = 1.0 - smoothstep( 0.004, 0.006 + wide * 1.4, abs( r - uR ) );
+    vec2 round1 = r > 0.5 ? vAt.xz : vec2( 0.0, 1.0 );
+    float turn = abs( atan( round1.x, round1.y ) ) / 3.14159265;
+    float green = uSweep > 0.001 ? 1.0 - smoothstep( uSweep - 0.12, uSweep, turn ) : 0.0;
+    col += mix( uRing, uDone, green ) * line;
+
+    // far out the floor is the wall
+    col = mix( col, backdrop( ray ), smoothstep( uEnds.x, uEnds.y, r ) );
+    gl_FragColor = capped( vec4( col, 1.0 ) );
+  }`;
 
 export type Room = {
   group: THREE.Group;
-  ring: THREE.Mesh;
-  ringMat: THREE.ShaderMaterial;
-  /** everything painted on the turntable, and the car's contact shadow: turn it with the car */
-  table: THREE.Group;
-  tubes: THREE.MeshBasicMaterial;
-  dust: THREE.Points;
+  /** the floor's mirror, when there is one */
   reflector: Reflector | null;
+  /** heading of the turntable in radians; how far the car's parts stand out from it, 0..1; how much of the light it has */
+  turn(rad: number, apart: number, lit: number): void;
+  /** the scan over the floor: where along the car, and how far its light is up */
+  scan(at: number, on: number): void;
+  /** the green line, 0..1 of the way round */
+  done(k: number): void;
+  /** where the light on the floor is centred, how far it reaches across and away from the viewer, how strong it is, and how dark it is under something that floats there */
+  pool(x: number, z: number, across: number, away: number, strength: number, under: number): void;
+  /** how much of the light on the wall there is, and which way it is: the `x` of the direction the viewer looks in to see its middle */
+  wall(strength: number, x: number): void;
+  /** no mirror from here on: the same floor without it */
+  plain(): void;
   dispose(): void;
 };
 
-export function buildRoom(mobile: boolean): Room {
+/** Where the car stands: half its footprint, and its wheels (their middle, half the wheelbase, half the track). */
+export type Stand = { foot: [number, number]; wheels: [number, number, number] };
+
+export function buildRoom(look: Look, stand: Stand, narrow: boolean): Room {
   const group = new THREE.Group();
-  const disposables: { dispose(): void }[] = [];
-  const keep = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
+  const w = look.wall, f = look.floor;
+  const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector4(w.wide, w.high, 0, w.up) } };
+  const shared = {
+    ...wall,
+    uFloor: { value: light(f.color) }, uPool: { value: light(f.pool) }, uPoolAt: { value: new THREE.Vector4(0, 0, f.poolWide, f.poolWide) }, uUnder: { value: new THREE.Vector2(0, 0.62) },
+    uMirror: { value: new THREE.Vector4(f.mirror[0], f.mirror[1], f.mirrorFades, f.mirrorSoftens) }, uShade: { value: f.shade },
+    uTurn: { value: new THREE.Vector2(1, 0) }, uFoot: { value: new THREE.Vector3(stand.foot[0], stand.foot[1], 0.16) }, uWheels: { value: new THREE.Vector3(...stand.wheels) },
+    uEnds: { value: new THREE.Vector2(...f.ends) }, uRing: { value: light(f.ring) }, uDone: { value: light(f.done) }, uSweep: { value: 0 },
+    uDots: { value: light(f.dots) }, uScanAt: { value: new THREE.Vector3() }, uR: { value: narrow ? TABLE_R.narrow : TABLE_R.wide },
+  };
 
-  // ── floor: a mirror under a dark, slightly rough skin
-  let reflector: Reflector | null = null;
-  if (!mobile) {
-    reflector = new Reflector(keep(new THREE.PlaneGeometry(60, 60)), { textureWidth: 1024, textureHeight: 1024, clipBias: 0.003, color: 0x6a737d, multisample: 4 });
-    reflector.rotation.x = -Math.PI / 2;
-    reflector.position.y = -0.002;
-    group.add(reflector);
-  }
-  const floorMat = keep(new THREE.MeshStandardMaterial({ color: 0x090b0e, roughness: 0.78, metalness: 0, transparent: !mobile, opacity: mobile ? 1 : 0.8, envMapIntensity: 0.08 }));
-  const floor = new THREE.Mesh(keep(new THREE.PlaneGeometry(60, 60)), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  group.add(floor);
+  const poolLight = light(f.pool), wallLight = light(w.glow), ringLight = light(f.ring);
 
-  const table = new THREE.Group();
-  group.add(table);
-  const marks = new THREE.Mesh(keep(new THREE.PlaneGeometry(7, 7)), keep(new THREE.MeshBasicMaterial({ map: keep(turntableTexture()), transparent: true, depthWrite: false, opacity: 0.85 })));
-  marks.rotation.x = -Math.PI / 2;
-  marks.position.y = 0.003;
-  marks.renderOrder = 1;
-  table.add(marks);
-  // the fixed pointer the scale turns past
-  const pointer = new THREE.Mesh(keep(new THREE.CircleGeometry(0.07, 3)), keep(new THREE.MeshBasicMaterial({ color: glow(ICE, 0.75), transparent: true, opacity: 0.8, depthWrite: false })));
-  pointer.rotation.x = -Math.PI / 2;
-  pointer.rotation.z = Math.PI / 2;
-  pointer.position.set(0, 0.004, -(TABLE_R + 0.24));
-  pointer.renderOrder = 1;
-  group.add(pointer);
-
-  // the pool of light the tubes throw on the floor round the car
-  const poolTex = (() => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 256;
-    const g = c.getContext("2d")!;
-    const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    grd.addColorStop(0, "rgba(255,255,255,1)"); grd.addColorStop(0.45, "rgba(255,255,255,0.42)"); grd.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
-    return keep(new THREE.CanvasTexture(c));
-  })();
-  const pool = new THREE.Mesh(keep(new THREE.PlaneGeometry(13, 8.5)), keep(new THREE.MeshBasicMaterial({ map: poolTex, color: glow(ICE, 0.085), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-  pool.rotation.x = -Math.PI / 2;
-  pool.position.set(0.2, 0.004, 0);
-  pool.renderOrder = 1;
-  group.add(pool);
-
-  // soft contact shadow under the car, so it sits on the floor even where the shadow map is coarse
-  const blobTex = (() => {
-    const c = document.createElement("canvas");
-    c.width = 256; c.height = 128;
-    const g = c.getContext("2d")!;
-    const grd = g.createRadialGradient(128, 64, 4, 128, 64, 126);
-    grd.addColorStop(0, "rgba(0,0,0,0.9)"); grd.addColorStop(0.55, "rgba(0,0,0,0.55)"); grd.addColorStop(1, "rgba(0,0,0,0)");
-    g.fillStyle = grd; g.save(); g.translate(128, 64); g.scale(1, 0.5); g.translate(-128, -64); g.fillRect(0, -64, 256, 256); g.restore();
-    return keep(new THREE.CanvasTexture(c));
-  })();
-  const blob = new THREE.Mesh(keep(new THREE.PlaneGeometry(6.0, 3.0)), keep(new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })));
-  blob.rotation.x = -Math.PI / 2;
-  blob.position.y = 0.005;
-  blob.renderOrder = 2;
-  table.add(blob);
-
-  // ── ceiling tubes
-  const tubes = keep(lightMat(ICE, 3.2));
-  // (not on phones: a tall frame looks up into them, right behind the words)
-  for (const z of mobile ? [] : [-2.2, 0.2, 2.6]) {
-    const tube = new THREE.Mesh(keep(new THREE.BoxGeometry(6.4, 0.05, 0.1)), tubes);
-    tube.position.set(-0.2, 3.5, z);
-    group.add(tube);
-    const housing = new THREE.Mesh(keep(new THREE.BoxGeometry(6.7, 0.07, 0.3)), keep(new THREE.MeshStandardMaterial({ color: 0x0c0f13, roughness: 0.6, metalness: 0.5 })));
-    housing.position.set(-0.2, 3.56, z);
-    group.add(housing);
-  }
-
-  // ── back wall: ribbed panels that catch a little of the light, then fog
-  const wallMat = keep(new THREE.MeshStandardMaterial({ color: 0x10151b, roughness: 0.7, metalness: 0.3 }));
-  const ribGeo = keep(new THREE.BoxGeometry(0.42, 5.2, 0.12));
-  const ribs = new THREE.InstancedMesh(ribGeo, wallMat, 44);
-  const mtx = new THREE.Matrix4();
-  for (let i = 0; i < 44; i++) { mtx.makeTranslation(-11 + i * 0.5, 2.6, 6.2 + (i % 2) * 0.06); ribs.setMatrixAt(i, mtx); }
-  group.add(ribs);
-
-  // ── the ring that closes round the turntable when the case is done
-  const ringMat = keep(new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { uSweep: { value: 0 }, uColor: { value: glow(GO, 2.4) }, uR: { value: TABLE_R } },
-    vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `
-      uniform float uSweep; uniform vec3 uColor; uniform float uR; varying vec2 vP;
-      ${CAPPED}
-      void main(){
-        float d = length(vP) - uR;
-        float line = 1.0 - smoothstep(0.012, 0.03, abs(d));
-        float halo = (1.0 - smoothstep(0.0, 0.5, abs(d))) * 0.10;
-        // drawn both ways round from the far side, so it closes at the viewer's feet
-        float a = abs(atan(vP.x, -vP.y)) / 3.14159265;
-        float on = 1.0 - smoothstep(uSweep - 0.03, uSweep, a);
-        on *= step(0.001, uSweep);
-        gl_FragColor = capped(vec4(uColor, (line + halo) * on));
-      }`,
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(45, 32, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: wall,
+    vertexShader: "varying vec3 vAt; void main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: `varying vec3 vAt; ${BACKDROP} ${CAPPED} void main() { vec3 d = vAt - cameraPosition; gl_FragColor = capped( vec4( backdrop( d / max( length( d ), 1e-4 ) ), 1.0 ) ); }`,
   }));
-  const ring = new THREE.Mesh(keep(new THREE.PlaneGeometry(7, 7)), ringMat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.006;
-  ring.renderOrder = 3;
-  group.add(ring);
+  dome.renderOrder = -10;
+  group.add(dome);
 
-  // ── dust in the light
-  const N = mobile ? 90 : 170;
-  const r = rng(21);
-  const dp = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) { dp[i * 3] = (r() - 0.5) * 12; dp[i * 3 + 1] = 0.2 + r() * 3.2; dp[i * 3 + 2] = (r() - 0.5) * 9; }
-  const dg = keep(new THREE.BufferGeometry());
-  dg.setAttribute("position", new THREE.BufferAttribute(dp, 3));
-  const dust = new THREE.Points(dg, keep(new THREE.PointsMaterial({ color: glow(ICE, 1.2), size: 0.009, transparent: true, opacity: 0.32, depthWrite: false, sizeAttenuation: true })));
-  group.add(dust);
+  const plate = new THREE.PlaneGeometry(80, 80);
+  const lay = (m: THREE.Mesh) => { m.rotation.x = -Math.PI / 2; m.renderOrder = -5; group.add(m); return m; };
+  const empty = { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } };
+  const bare = lay(new THREE.Mesh(plate, new THREE.ShaderMaterial({ uniforms: { ...shared, textureMatrix: { value: new THREE.Matrix4() } }, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(false).replace("uniform vec3 color; uniform sampler2D tDiffuse;", "") })));
+  let reflector: Reflector | null = null;
+  if (!narrow) { // a phone does without the mirror: it draws the whole room a second time
+    reflector = new Reflector(plate, { textureWidth: 1024, textureHeight: 1024, clipBias: 0.002, multisample: 4, shader: { name: "Floor", uniforms: empty, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(true) } });
+    Object.assign((reflector.material as THREE.ShaderMaterial).uniforms, shared);
+    // the softer copies of the mirror picture are made by the graphics card
+    const seen = reflector.getRenderTarget().texture;
+    seen.generateMipmaps = true;
+    seen.minFilter = THREE.LinearMipmapLinearFilter;
+    lay(reflector);
+    bare.visible = false;
+  }
 
   return {
-    group, ring, ringMat, table, tubes, dust, reflector,
+    group, reflector,
+    turn(rad, apart, lit) {
+      shared.uTurn.value.set(Math.cos(rad), Math.sin(rad));
+      shared.uRing.value.copy(ringLight).multiplyScalar(lit);
+      // floating parts throw a wider, thinner shade
+      shared.uFoot.value.set(stand.foot[0] + 0.3 * apart, stand.foot[1] + 0.35 * apart, 0.16 + 0.1 * apart);
+      shared.uWheels.value.z = stand.wheels[2] + 0.34 * apart;
+      shared.uShade.value = f.shade * (1 - 0.25 * apart);
+    },
+    scan(at, on) { shared.uScanAt.value.set(at, on, 0); },
+    done(k) { shared.uSweep.value = k * 1.14; },
+    pool(x, z, across, away, strength, under) {
+      shared.uPoolAt.value.set(x, z, f.poolWide * across, f.poolWide * away);
+      shared.uPool.value.copy(poolLight).multiplyScalar(strength);
+      shared.uUnder.value.x = under;
+    },
+    wall(strength, x) { wall.uGlow.value.copy(wallLight).multiplyScalar(strength); wall.uGlowAt.value.z = x; },
+    plain() { if (reflector) { reflector.visible = false; bare.visible = true; } },
     dispose() {
-      for (const d of disposables) d.dispose();
-      if (reflector) { reflector.dispose(); }
+      plate.dispose(); dome.geometry.dispose();
+      (dome.material as THREE.Material).dispose(); (bare.material as THREE.Material).dispose();
+      reflector?.dispose();
     },
   };
 }
