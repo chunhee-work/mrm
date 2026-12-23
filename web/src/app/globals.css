@@ -131,7 +131,7 @@
     .statement, :lang(ms) .statement { font-size: 26px; }
   }
   @media (min-width: 768px) {
-    .kicker { font-size: 21px; }
+    .kicker { font-size: clamp(17px, 1.46vw, 21px); }
     .hero-line { font-size: clamp(min(44px, 9.9svh), min(5.55vw, 9.9svh), 80px); }
     .hero-sub, :lang(ms) .hero-sub { font-size: 21px; }
     .statement { font-size: clamp(min(26px, 7svh), min(3.4vw, 7svh), 56px); }
@@ -217,6 +217,33 @@
   .float { animation: float 2s ease-in-out infinite; }
 }
 @keyframes float { 0%, 100% { transform: none; } 50% { transform: translateY(5px); } }
+/* A still picture of the stage, lying exactly where the live scene draws the same thing, so nothing moves when one gives way to the other.
+   The scene's cameras keep a middle frame whole in every window, 16:9 or on a phone 390:844 (--frame), so a picture is as tall as that frame is
+   here, and its middle stands at --x --y of the window. Where the window shows more of the room than the picture has, its edge fades into the black;
+   in a row of stills each one fades at its top and foot (--seam), so the five read as one dark room. */
+.poster { position: absolute; inset: 0; display: block; overflow: hidden; container-type: size; }
+.poster img {
+  --frame: 0.4621;
+  --shape: 0.5873; /* 390 x 664 */
+  --x: var(--phone-x);
+  --y: var(--phone-y);
+  --h: min(100cqh, 100cqw / var(--frame));
+  --w: calc(var(--h) * var(--shape));
+  --side: clamp(0px, 100cqw - var(--w), var(--w) * 0.08);
+  --foot: clamp(var(--h) * var(--seam, 0), 100cqh - var(--h), var(--h) * 0.1);
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  max-width: none;
+  height: var(--h);
+  transform: translate(calc(var(--x) * -1), calc(var(--y) * -1));
+  mask-image: linear-gradient(90deg, #0000, #000 var(--side), #000 calc(100% - var(--side)), #0000), linear-gradient(#0000, #000 var(--foot), #000 calc(100% - var(--foot)), #0000);
+  mask-composite: intersect;
+}
+@media (max-width: 767px) and (max-aspect-ratio: 1/2) { .poster img { --shape: 0.4621; } }
+@media (min-width: 768px) { .poster img { --frame: 1.7778; --shape: 1.7778; --x: var(--wide-x); --y: var(--wide-y); } }
+@media (min-width: 768px) and (min-aspect-ratio: 19/10) { .poster img { --shape: 2.1; } }
 /* the light part of the landing page: a sheet with round upper corners. After the pinned stage it starts one screen early, so it slides
    up over the picture while that still stands; after the still pictures it only overlaps the last one by its corners. */
 .light-sheet { position: relative; z-index: 1; border-radius: 28px 28px 0 0; margin-top: -28px; }

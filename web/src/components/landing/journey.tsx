@@ -53,7 +53,7 @@ function tOfScroll(p: number) {
 type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; render(timeMs: number): void; resize(): void; degrade(): boolean; dispose(): void };
 type Mode = "boot" | "live" | "still";
 
-export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta: string; href: string; poster: { desktop: string[]; mobile: string[] } }) {
+export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const blockRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -249,17 +249,12 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
   const words = [null, ...c.steps];
 
   if (mode === "still") {
-    // Five ordinary screens, one still frame each, the words in the same places.
+    // Five ordinary screens, one still frame each, the words in the same places. On an upright tablet a frame is only as tall as it is wide.
     return (
       <section aria-label={c.h1.join(" ")}>
         {words.map((s, i) => (
-          <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden">
-            <picture>
-              <source media="(max-width: 767px)" srcSet={poster.mobile[i]} />
-              <img src={poster.desktop[i]} alt="" className="absolute inset-0 h-full w-full object-cover" loading={i ? "lazy" : "eager"} />
-            </picture>
-            {/* the window crops the picture, so some of it may lie under the words: a soft shadow for them to stand in */}
-            <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.6)_0%,rgba(0,0,0,0)_55%)]" />
+          <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden [--seam:0.1] md:max-h-[100vw]">
+            <Still i={i} />
             <div className={`absolute ${PLACE[i]}`}>
               {!s ? <HeroText c={c} cta={cta} href={href} /> : i === 4 ? <EndText word={s.word} line={s.line} cta={cta} href={href} /> : <StepText n={i} word={s.word} line={s.line} />}
             </div>
@@ -277,11 +272,8 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
       {/* as long as this part of the page is on the screen, some of the stage can be seen; past it the light part covers it all */}
       <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(100svh+2px)] top-0" />
       <div className="sticky top-0 h-[100svh] overflow-hidden">
-        {/* the first frame as a picture, so the hero is there before the 3D has loaded */}
-        <picture>
-          <source media="(max-width: 767px)" srcSet={poster.mobile[0]} />
-          <img src={poster.desktop[0]} alt="" fetchPriority="high" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${mode === "live" ? "opacity-0" : "opacity-100"}`} />
-        </picture>
+        {/* the first frame as a picture, so the hero is there before the 3D has loaded; the live one fades in on top of it, and then it goes */}
+        <Still i={0} className={`transition-[visibility] duration-700 ${mode === "live" ? "invisible" : ""}`} />
         <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
 
         {/* the words: they stand on the dark of the picture, nothing is laid behind them */}
@@ -329,6 +321,34 @@ const PLACE = [
   // the logo's middle is at one fifth of the height
   "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(46px,11.7vw)] sm:[--logo:min(60px,11.7svh)] md:[--logo:min(6.6vw,11.7svh,104px)]",
 ];
+
+// The still pictures are made in four shapes of window (scripts/landing-posters.mjs): a full-screen phone, a phone with its browser's bars,
+// a wide window and, as the plain file, 16:9. The first that fits is shown; `.poster` in globals.css knows the same four shapes.
+const SHAPES = [
+  ["-m", "(max-width: 767px) and (max-aspect-ratio: 1/2)"],
+  ["-s", "(max-width: 767px)"],
+  ["-w", "(min-aspect-ratio: 19/10)"],
+];
+// Where the middle of each picture stands in the window, from the left and from the top: on a wide screen, then on a phone.
+// These are the cameras' own numbers (0.5 + `shift` in bay/stage.ts).
+const MIDDLE = [
+  ["54.2%", "62.4%", "54.6%", "62.5%"],
+  ["47%", "56%", "50%", "70%"],
+  ["67.4%", "59.8%", "54.2%", "63%"],
+  ["39%", "65.8%", "52.4%", "45.5%"],
+  ["50%", "72.3%", "50%", "72.5%"],
+];
+
+/** A stop as a still picture, lying exactly where the live scene draws the same thing. */
+function Still({ i, className = "" }: { i: number; className?: string }) {
+  const [x, y, phoneX, phoneY] = MIDDLE[i];
+  return (
+    <picture className={`poster ${className}`} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
+      {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={`/landing/bay-${i}${tail}.jpg`} />)}
+      <img src={`/landing/bay-${i}.jpg`} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
+    </picture>
+  );
+}
 
 /** A line in its pieces: it breaks between them, not inside one. */
 function Pieces({ line, className }: { line: string[]; className: string }) {

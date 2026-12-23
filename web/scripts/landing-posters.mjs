@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg and -m.jpg) from the live 3D scene.
+ * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg, and -w -m -s for other shapes of window) from the live 3D scene.
  * They are what the page shows before the 3D has loaded, with reduced motion, or where WebGL is not available.
  * Run it again whenever the scene in src/components/landing/bay changes.
  *
@@ -20,9 +20,13 @@ const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "landi
 mkdirSync(out, { recursive: true });
 
 const STOPS = [0, 0.2, 0.45, 0.7, 1];
+// the four shapes of window; journey.tsx (SHAPES) and globals.css (.poster) know them too
+const phone = { deviceScaleFactor: 2, isMobile: true, hasTouch: true, quality: 74 };
 const SIZES = [
   { suffix: "", viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1, quality: 78 },
-  { suffix: "-m", viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, quality: 74 },
+  { suffix: "-w", viewport: { width: 1890, height: 900 }, deviceScaleFactor: 1, quality: 78 },
+  { suffix: "-m", viewport: { width: 390, height: 844 }, ...phone },
+  { suffix: "-s", viewport: { width: 390, height: 664 }, ...phone },
 ];
 // software WebGL, so this also runs on a machine with no GPU
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
