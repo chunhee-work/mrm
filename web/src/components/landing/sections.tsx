@@ -112,7 +112,7 @@ export function More({ c, label }: { c: C; label: string }) {
         {cards.map((k) => (
           <li key={k.href} className="flex">
             <Link href={k.href} className="group flex w-full flex-col overflow-hidden rounded-[28px] bg-panel sm:max-lg:flex-row">
-              <div className="px-7 pt-7 sm:max-lg:w-1/2 sm:max-lg:pb-7 lg:px-8 lg:pt-8 min-[1400px]:px-10 min-[1400px]:pt-10">
+              <div className="px-7 pb-3 pt-7 sm:max-lg:w-1/2 sm:max-lg:pb-7 lg:px-8 lg:pt-8 min-[1400px]:px-10 min-[1400px]:pt-10">
                 <h3 className="font-display text-[28px] font-semibold leading-[1.14]">{k.name}</h3>
                 <p className="mt-1.5 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{k.line}<Chevron after={k.line} /></p>
               </div>
