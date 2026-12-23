@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { CAPPED, MIRROR_READ } from "./hdr";
 import { light, type Look } from "./looks";
+import { bake } from "./reflections";
 
 /**
  * The studio: a wall that is almost nothing, a floor that is a quiet mirror near the car and turns into the wall
@@ -45,9 +46,7 @@ export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["st
     mesh.scale.set(b.size[0], b.size[1], 1);
     scene.add(mesh);
   }
-  const pm = new THREE.PMREMGenerator(renderer);
-  const tex = pm.fromScene(scene, studio.blur).texture;
-  pm.dispose();
+  const tex = bake(renderer, scene, studio.blur);
   plane.dispose();
   for (const m of materials) m.dispose();
   return tex;

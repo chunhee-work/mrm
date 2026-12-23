@@ -19,6 +19,7 @@ import { buildLogo } from "./logo";
 import { light, LOOKS, type LookName } from "./looks";
 import { clamp01, lerp, pulse, seg, smooth } from "./math";
 import { buildOutlines } from "./outlines";
+import { keepReflections } from "./reflections";
 import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
 import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAhead, scanAt, scanLight, squeezeFor, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
@@ -108,8 +109,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   renderer.toneMappingExposure = look.picture.exposure;
 
   const scene = new THREE.Scene();
-  const env = buildEnvironment(renderer, look.studio);
-  scene.environment = env;
+  const mirrored = keepReflections(canvas, scene, () => buildEnvironment(renderer, look.studio), () => render(lastTime));
+  const env = mirrored.texture;
   scene.environmentIntensity = look.studio.light;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
   camera.layers.enable(ABOVE);
@@ -570,7 +571,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       return true;
     },
     dispose() {
-      composer.dispose(); bloom.dispose(); output.dispose(); edges?.dispose(); target.dispose(); env.dispose();
+      composer.dispose(); bloom.dispose(); output.dispose(); edges?.dispose(); target.dispose(); mirrored.dispose();
       for (const x of [room, machine, form, bot, outlines, sheet, lamps, logo, car, ...carried]) x.dispose();
       renderer.dispose();
     },

@@ -13,6 +13,7 @@ import { CAR_FILE, buildCar, soundNormals, type Part } from "./car";
 import { darkBacks, type Finishes } from "./car-looks";
 import { CAPPED, capSurfaces, guardBloom, guardMirror, guardOutput } from "./hdr";
 import { clamp01, lerp, rng, smooth } from "./math";
+import { bake, keepReflections } from "./reflections";
 
 /**
  * The picture behind the account pages, and only that: the car in its net of light under the ball, one moment of the
@@ -97,9 +98,7 @@ function environment(renderer: THREE.WebGLRenderer): THREE.Texture {
   strip(6, 3.2, [-9, 2.5, 0], [0, Math.PI / 2, 0], 2.3, ICE, soft);
   strip(14, 0.5, [0, 3.0, 8.5], [0, Math.PI, 0], 3.4);
   strip(10, 1.2, [0, 0.7, 9], [0, Math.PI, 0], 0.6, new THREE.Color(0x6f8aa5));
-  const pm = new THREE.PMREMGenerator(renderer);
-  const tex = pm.fromScene(s, 0.03).texture;
-  pm.dispose();
+  const tex = bake(renderer, s, 0.03);
   soft.dispose();
   s.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -373,8 +372,7 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
   const scene = new THREE.Scene();
   scene.background = PAPER.clone();
   scene.fog = new THREE.FogExp2(PAPER.getHex(), 0.07);
-  const env = environment(renderer);
-  scene.environment = env;
+  const env = keepReflections(canvas, scene, () => environment(renderer), () => render(lastTime));
   scene.environmentIntensity = 1.6;
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 80);
 
