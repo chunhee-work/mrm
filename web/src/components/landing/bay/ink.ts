@@ -637,6 +637,7 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
     botAt() { ndc.setFromMatrixPosition(bot.group.matrixWorld).project(camera); return [ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5]; },
     render,
     resize,
+    sharpen: () => false,
     degrade() {
       if (steps >= 2) return false;
       steps++;

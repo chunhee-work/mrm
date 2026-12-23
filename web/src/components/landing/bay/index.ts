@@ -65,6 +65,8 @@ export type Bay = {
   boxes(): BayBoxes;
   render(timeMs: number): void;
   resize(): void;
+  /** how sharp the picture is, 0 to 2, and when: see pace.ts. False when that changes nothing. */
+  sharpen(step: number): boolean;
   /** drop one step of quality; false when there is nothing left to drop */
   degrade(): boolean;
   dispose(): void;
@@ -91,6 +93,11 @@ const MENU = 46;
 const CORNER = 84;
 /** how far to the right the ball may stand while it scans, in fractions of the frame */
 const EDGE = 0.955;
+/** How many pixels are drawn: what a middling graphics chip does comfortably, and what a quick one gets (a 4K screen, a new phone). `most` is for each css pixel. */
+const PIXELS = {
+  wide: { usual: { most: 2, all: 3.6e6 }, sharp: { most: 3, all: 8.3e6 } },
+  small: { usual: { most: 1.5, all: 3.6e6 }, sharp: { most: 2.5, all: 2.1e6 } },
+};
 
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   if (opts.ink) return (await import("./ink")).createInkBay(canvas);
@@ -111,7 +118,12 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   capSurfaces();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
-  let maxRatio = small ? 1.5 : 2;
+  const pixels = PIXELS[small ? "small" : "wide"];
+  let sharp = 0; // 2: drawn at the screen's own dots, see pace.ts
+  let steps = 0; // how often the picture had to be made lighter
+  /** drawn pixels for each css pixel of a frame that size */
+  const ratioOf = (w: number, h: number, kind: "usual" | "sharp") =>
+    Math.max(1, Math.min(window.devicePixelRatio || 1, steps > 0 ? 1 : pixels[kind].most, Math.sqrt(pixels[kind].all / (w * h))));
   renderer.setClearColor(light(look.wall.color), 1);
   renderer.toneMapping = look.picture.tone;
   renderer.toneMappingExposure = look.picture.exposure;
@@ -184,22 +196,30 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── post
   const size = new THREE.Vector2();
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
+  // Only the buffer the scene is drawn into smooths its edges. The passes after it have none to smooth, and four samples for each pixel are most of the memory.
+  const drawn = composer.renderTarget2;
+  drawn.samples = small ? 0 : 4;
   composer.addPass(new RenderPass(scene, camera));
   const { strength, radius, threshold } = look.picture.bloom;
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), strength, radius, threshold);
   composer.addPass(bloom);
   const output = new OutputPass();
   composer.addPass(output);
-  // the graphics card's own smoothing of edges is too dear for a phone: there one cheap pass over the finished picture does it
+  // a phone starts without the graphics card's own smoothing of edges: there one cheap pass over the finished picture does it, until the phone has shown what it can do
   const edges = small ? new ShaderPass(FXAAShader) : null;
   if (edges) composer.addPass(edges);
   // one pixel that is not a number must stay one pixel: see hdr.ts
   guardBloom(bloom);
   guardOutput(output);
   ditherOutput(output);
-  if (room.reflector) guardMirror(room.reflector);
+  if (room.reflector) {
+    guardMirror(room.reflector);
+    // the mirror draws the whole car a second time, and small and soft: what stands deep in the open car is left out of it
+    const draw = room.reflector.onBeforeRender;
+    room.reflector.onBeforeRender = (...to) => { car.below(true); draw(...to); car.below(false); };
+  }
 
   const spots = narrow ? BALL_TALL : BALL_WIDE;
   const formAt = narrow ? FORM_TALL : FORM_WIDE;
@@ -461,9 +481,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     car.open(apart > 0);
     surface.apart(seg(sum / car.parts.length, 0, 0.5));
     if (car.frame) {
-      // inside a closed car nothing is lit: the frame comes out of the dark as the panels leave it, and the windows clear up (below).
-      // An older file's frame is a little larger than the shell in places, so that one waits until the panels are well off it
-      car.frame.visible = apart > (car.frameFits ? 0.002 : 0.02);
+      // through the windows of the closed car you see its seats (the file's own shade keeps the bare body behind them black). A file
+      // without them shows the frame only as the panels leave it, and an older one, a little larger than the shell in places, once they are well off
+      car.frame.visible = car.cabin || apart > (car.frameFits ? 0.002 : 0.02);
       if (!car.frameFits) car.frame.scale.setScalar(frameScale * lerp(0.93, 1, seg(apart, 0.02, 0.5)));
     }
     car.group.updateMatrixWorld(true);
@@ -485,8 +505,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     // ── light: at Upload the machine has it, everywhere else the car
     const lit = carLightAt(t);
     const seen = seg(apart, 0, 0.18);
-    surface.clear(car.frameFits ? seg(apart, 0.04, 0.45) : 0);
-    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit * (inside[i] ? seen : 1);
+    surface.clear(car.frameFits ? lerp(car.cabin ? look.windows : 0, 1, seg(apart, 0.04, 0.45)) : 0);
+    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit * (inside[i] && !car.cabin ? seen : 1);
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
     room.turn(spin, apart, lit);
@@ -519,14 +539,17 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const h = canvas.clientHeight || 1;
     if (w === W && h === H) return;
     W = w; H = h;
-    // sharp, but never more pixels than a mid-range graphics chip draws comfortably (about 3.6 million)
-    const ratio = Math.max(1, Math.min(window.devicePixelRatio || 1, maxRatio, Math.sqrt(3.6e6 / (w * h))));
+    const usual = ratioOf(w, h, "usual");
+    const ratio = sharp === 2 ? ratioOf(w, h, "sharp") : usual;
+    if (edges && edges.enabled !== (sharp === 0)) { edges.enabled = sharp === 0; drawn.samples = sharp ? 4 : 0; drawn.dispose(); }
     renderer.setPixelRatio(ratio);
     composer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     renderer.getDrawingBufferSize(size);
     composer.setSize(w, h);
-    bloom.resolution.set(size.x / 2, size.y / 2);
+    // a glow is as wide as so many of its own pixels: it keeps the usual number of them, or it would shrink in the sharper picture
+    if (ratio !== usual) bloom.setSize(w * usual, h * usual);
+    bloom.resolution.set((w * usual) / 2, (h * usual) / 2);
     edges?.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
     findPerch();
   }
@@ -554,6 +577,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 : 0);
     pose(time);
     cur = wanted;
+    composer.readBuffer = drawn; composer.writeBuffer = target; // the passes swap them, and the scene must land in the smooth one every time
     composer.render();
   }
 
@@ -604,7 +628,6 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     return b[0] < 1 && b[1] < 1 && b[2] > 0 && b[3] > 0 ? b : [];
   }
 
-  let steps = 0;
   return {
     setProgress,
     setDock(d) { dock = d; },
@@ -615,13 +638,22 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     setPointer(x, y) { aimTo.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(y, -1, 1)); },
     render,
     resize,
+    sharpen(step) {
+      if (step === sharp || steps > 0) return false;
+      if (step === 2 && ratioOf(W, H, "sharp") < ratioOf(W, H, "usual") * 1.08) return false; // nobody would see it
+      if (step === 1 && !small) return false; // the wide picture has smooth edges from the start
+      sharp = step;
+      W = 0; // force the next resize() to rebuild the buffers
+      resize();
+      return true;
+    },
     degrade() {
       if (steps >= 2) return false;
       // fewer pixels first; a screen that has no more than one for each css pixel goes straight to the second step
       steps = steps === 0 && renderer.getPixelRatio() > 1 ? 1 : 2;
-      if (steps === 1) maxRatio = 1;
-      else { bloom.enabled = false; room.plain(); }
-      W = 0; // force the next resize() to rebuild the buffers
+      sharp = 0;
+      if (steps === 2) { bloom.enabled = false; room.plain(); }
+      W = 0;
       resize();
       return true;
     },

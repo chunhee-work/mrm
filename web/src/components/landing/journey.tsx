@@ -5,6 +5,7 @@ import Link from "next/link";
 import { gap, type JourneyCopy } from "@/lib/landing-copy";
 import { Wordmark } from "@/components/brand-mark";
 import { canDrawLive3D } from "@/lib/gpu";
+import { pace } from "./bay/pace";
 
 /**
  * The landing page's scroll journey: one pinned 3D stage, five stops.
@@ -55,7 +56,7 @@ function tOfScroll(p: number) {
   return STOPS[i] + (STOPS[i + 1] - STOPS[i]) * smooth(x - i);
 }
 
-type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; degrade(): boolean; dispose(): void };
+type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; sharpen(step: number): boolean; degrade(): boolean; dispose(): void };
 type Mode = "boot" | "live" | "still";
 
 export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
@@ -91,7 +92,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let t: number = STOPS[turned.stop]; // while the room is being built: the moment of the picture and the words that stand in for it
     let target = t;
     let last = 0;
-    let slow = 0;
+    let beat: ReturnType<typeof pace> | null = null;
     const light = section.nextElementSibling;
     let at = 0; // the place in the scroll: 0 to 1 over the four moves, more once they are over
     let into = 0; // how far into the light part below, as a share of its height
@@ -176,9 +177,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       const raw = now - (last || now);
       const dt = Math.min(64, raw);
       last = now;
-      // a device that cannot keep up gets a lighter picture, once or twice, instead of a stuttering one
-      slow = raw > 42 ? slow + 1 : Math.max(0, slow - 2);
-      if (slow > 24) { slow = bay.degrade() ? 0 : -1e9; }
+      // a device that draws with ease gets a sharper picture, one that cannot keep up a lighter one instead of a stuttering one
+      beat?.(raw, target === t);
       // critically damped follow: quick, never overshoots
       const k = 1 - Math.exp(-dt / 110);
       const next = Math.abs(target - t) < 0.0004 ? target : t + (target - t) * k;
@@ -259,6 +259,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         const made = await createBay(canvas, { mobile: !wide.matches, bot: asked === "face" || asked === "lens" ? asked : undefined });
         if (!alive) { made.dispose(); return; }
         bay = made;
+        beat = pace(made);
+        if (capture && !made.sharpen(2)) made.sharpen(1); // a still picture has all the time it needs
         measure();
         t = target;
         bay.setProgress(t);

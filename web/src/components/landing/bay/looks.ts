@@ -57,6 +57,8 @@ export type Look = {
   /** an older car file's photographed inner frame: how much of its own colour it keeps, and how much light it takes */
   frame: { color: V3; light: number };
   backs: number;
+  /** how far one sees into the closed car through its windows, 0..1 */
+  windows: number;
   scan: {
     color: V3;
     /** the bright line, half its width in metres; the soft light beside it; the fine slices behind it, how far apart and how far they reach */
@@ -104,6 +106,8 @@ const NIGHT: Look = {
       { at: [0, 3.2, -7.9], to: [0, 0.6, 0], size: [15, 0.22], light: 7, soft: [0.5, 1] }, // and the crisp line in the middle of it
       { at: [0, 8.5, -7], to: [0, 0.6, 0], size: [16, 6], light: 0.7, soft: [0.8, 1] }, // high on the camera's side: the upper half of the flanks
       { at: [0, 0.95, -8], to: [0, 0.4, 0], size: [15, 2.0], light: 0.85, soft: [0.7, 1] }, // low on the camera's side: doors, sills and wheels
+      { at: [0, -0.9, -8], to: [0, 0.4, 0], size: [15, 1.7], light: 0.35, soft: [0.7, 1] }, // what the floor on that side sends back up: sills and turned-under edges are not black holes
+      { at: [-9, -0.15, -2.6], to: [0, 0.4, 0], size: [9, 2.6], light: 0.45, soft: [0.8, 1] }, // low toward the tail, level with the hubs: that is where a wheel's flat face looks, and it is what draws the spokes
       { at: [-9, 2.6, -1], to: [0, 0.6, 0], size: [9, 1.3], light: 2.2, soft: [0.6, 1] }, // toward the tail
       { at: [-8, 5.9, -0.8], to: [0, 0.8, 0], size: [8, 4.4], light: 0.9, soft: [0.8, 1] }, // above that: the sheen on the side windows
       { at: [9, 2.4, -1], to: [0, 0.6, 0], size: [8, 2.4], light: 1.5, soft: [0.7, 1] }, // ahead of the nose
@@ -117,8 +121,9 @@ const NIGHT: Look = {
     satin: { rgb: [0.018, 0.018, 0.0195], metalness: 0, roughness: 0.5 },
     chrome: { rgb: [0.75, 0.76, 0.78], metalness: 1, roughness: 0.1 },
     darkChrome: { rgb: [0.12, 0.12, 0.126], metalness: 1, roughness: 0.2 },
-    alloy: { rgb: [0.66, 0.665, 0.675], metalness: 1, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.1 },
-    darkAlloy: { rgb: [0.06, 0.061, 0.064], metalness: 0.8, roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.12 },
+    alloy: { rgb: [1.35, 1.357, 1.372], metalness: 1, roughness: 0.26, clearcoat: 0.6, clearcoatRoughness: 0.1 },
+    darkAlloy: { rgb: [0.36, 0.365, 0.376], metalness: 0.9, roughness: 0.3, clearcoat: 0.5, clearcoatRoughness: 0.12 },
+    trim: { rgb: [0.42, 0.424, 0.434], metalness: 1, roughness: 0.32 }, // the same metal away from the wheels: an edge of light, not a white bar
     disc: { rgb: [0.46, 0.462, 0.47], metalness: 1, roughness: 0.3 },
     tyre: { rgb: [0.03, 0.03, 0.031], metalness: 0, roughness: 0.62 },
     mesh: { rgb: [0.012, 0.012, 0.013], metalness: 0.2, roughness: 0.45 },
@@ -132,20 +137,21 @@ const NIGHT: Look = {
     // under the skin: body-in-white, engine, plastics, hoses, seats, and the inside face of a panel
     steel: { rgb: [0.36, 0.365, 0.375], metalness: 0.55, roughness: 0.45 },
     cast: { rgb: [0.42, 0.425, 0.435], metalness: 0.9, roughness: 0.42 },
-    plastic: { rgb: [0.042, 0.042, 0.045], metalness: 0, roughness: 0.55 },
-    rubber: { rgb: [0.02, 0.02, 0.021], metalness: 0, roughness: 0.8 },
-    leather: { rgb: [0.05, 0.05, 0.053], metalness: 0, roughness: 0.5 },
-    seat: { rgb: [0.075, 0.0755, 0.08], metalness: 0, roughness: 0.85 },
+    plastic: { rgb: [0.06, 0.06, 0.064], metalness: 0, roughness: 0.52 },
+    rubber: { rgb: [0.027, 0.027, 0.0285], metalness: 0, roughness: 0.75 },
+    leather: { rgb: [0.078, 0.078, 0.083], metalness: 0, roughness: 0.46 },
+    seat: { rgb: [0.115, 0.116, 0.122], metalness: 0, roughness: 0.85 },
     inner: { rgb: [0.24, 0.245, 0.255], metalness: 0.45, roughness: 0.5 },
   },
   frame: { color: [0.55, 0.56, 0.58], light: 0.8 },
   backs: 0.22,
+  windows: 0.8,
   scan: {
     color: [0.86, 0.95, 1.0], line: 2.4, lineWide: 0.011, soft: 0.34, softWide: 0.05, slices: 0.5, slicesEvery: 0.04, slicesReach: 0.26,
     sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 0,
   },
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.11, apart: 0.11, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
-  amber: { color: [0.92, 0.33, 0.012], roughness: 0.46, metalness: 0.0, coat: 0.25, lift: 0.1, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.3, steel: 0.5, cast: 0.5 } },
+  amber: { color: [0.86, 0.33, 0.012], roughness: 0.32, metalness: 0.7, coat: 0.18, lift: 0.09, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, trim: 1, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.3, steel: 0.5, cast: 0.5 } },
   ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0, lightColor: 0xeaf4ff },
   carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.8, 0.42], light: 1.5 },
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },

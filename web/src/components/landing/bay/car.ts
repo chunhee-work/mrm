@@ -43,6 +43,8 @@ export type Car = {
   frame: THREE.Object3D | null;
   /** the frame of this file is built to stand inside the closed car (an older one is a little too large for that) */
   frameFits: boolean;
+  /** what shows of it through the windows of the closed car is marked in the file: it is drawn all the time */
+  cabin: boolean;
   /** the two head lamps, left then right */
   lamps: Part[];
   /** every material on the car, with the name of its finish; `inside`: it belongs to the inner frame alone */
@@ -51,6 +53,8 @@ export type Car = {
   lit(amount: number, rest?: number, tail?: number): void;
   /** while the car is shut nobody can see the inner sides of its parts, and they are not drawn */
   open(yes: boolean): void;
+  /** what is drawn next is the car in the floor's mirror: of the open car only what a mirror under it can show */
+  below(yes: boolean): void;
   dispose(): void;
 };
 
@@ -140,8 +144,8 @@ type Joined = {
   finishes: string[];
   tinted: boolean;
   middle: THREE.Vector3;
-  /** what is drawn of it while the car is open, and what of that shows on the shut car */
-  open: Run[]; shut: Run[];
+  /** what is drawn of it while the car is open, what of that shows on the shut car, and what of the open car the floor mirrors */
+  open: Run[]; shut: Run[]; floor: Run[];
 };
 
 /** The three numbers of every point of an attribute; a small file keeps them as whole numbers. */
@@ -156,18 +160,19 @@ function numbers(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): 
 /**
  * One mesh out of a part's pieces: joined in the car's space and centred on the part, one run of faces per finish, every
  * point with its baked shade. A piece whose node turns it over (the other half of a part) has its faces turned back.
- * Of each finish the pieces that only show on the open car (`deep` in the file) come last, so that they can be left out.
+ * Of each finish the pieces that only show on the open car (`deep` in the file) come last, so that they can be left out;
+ * the very last are those that are never seen in the floor either (`deep: 2`).
  */
 function join(pieces: THREE.Mesh[]): Joined {
   const finishes = [...new Set(pieces.map((p) => (p.material as THREE.Material).name))];
-  const deep = (p: THREE.Mesh) => (p.geometry.userData.deep ? 1 : 0);
+  const deep = (p: THREE.Mesh) => Number(p.geometry.userData.deep ?? 0);
   const order = pieces.map((p) => ({ p, f: finishes.indexOf((p.material as THREE.Material).name) })).sort((a, b) => a.f - b.f || deep(a.p) - deep(b.p));
   let count = 0, corners = 0;
   for (const p of pieces) { const at = p.geometry.getAttribute("position"); count += at.count; corners += p.geometry.getIndex()?.count ?? at.count; }
   const tinted = pieces.some((p) => p.geometry.hasAttribute("color"));
   const pos = new Float32Array(count * 3), nor = new Int16Array(count * 4), index = count > 65535 ? new Uint32Array(corners) : new Uint16Array(corners);
   const shade = tinted ? new Uint8Array(count * 4).fill(255) : null;
-  const open: Run[] = [], shut: Run[] = [];
+  const open: Run[] = [], shut: Run[] = [], floor: Run[] = [];
   const nm = new THREE.Matrix3(), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   let vo = 0, io = 0;
   for (const { p, f } of order) {
@@ -192,8 +197,9 @@ function join(pieces: THREE.Mesh[]): Joined {
     const c = gi ? gi.count : n;
     for (let i = 0; i < c; i += 3) for (let k = 0; k < 3; k++) { const j = i + (over && k ? 3 - k : k); index[io + i + k] = (gi ? gi.array[j] : j) + vo; }
     const last = open[open.length - 1];
-    if (last?.materialIndex === f) last.count += c; else { open.push({ start: io, count: c, materialIndex: f }); shut.push({ start: io, count: 0, materialIndex: f }); }
-    if (!deep(p)) shut[shut.length - 1].count += c;
+    if (last?.materialIndex === f) last.count += c; else { open.push({ start: io, count: c, materialIndex: f }); for (const l of [shut, floor]) l.push({ start: io, count: 0, materialIndex: f }); }
+    if (deep(p) < 1) shut[shut.length - 1].count += c;
+    if (deep(p) < 2) floor[floor.length - 1].count += c;
     vo += n; io += c;
   }
   const middle = new THREE.Vector3(...low).add(new THREE.Vector3(...high)).multiplyScalar(0.5);
@@ -204,11 +210,11 @@ function join(pieces: THREE.Mesh[]): Joined {
   if (shade) geometry.setAttribute("color", new THREE.BufferAttribute(shade, 4, true));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.groups = open;
-  return { geometry, finishes, tinted, middle, open, shut: shut.filter((r) => r.count) };
+  return { geometry, finishes, tinted, middle, open, shut: shut.filter((r) => r.count), floor: floor.filter((r) => r.count) };
 }
 
 /** Fills a hole of three or four points; its face looks the way the points around it do. */
-function fill({ geometry, open, shut }: Joined, holes: number[][], group: number) {
+function fill({ geometry, open, shut, floor }: Joined, holes: number[][], group: number) {
   const pos = geometry.getAttribute("position"), nor = geometry.getAttribute("normal"), index = geometry.getIndex()!;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
   const add: number[] = [];
@@ -221,7 +227,7 @@ function fill({ geometry, open, shut }: Joined, holes: number[][], group: number
   const all = new Uint32Array(index.count + add.length);
   all.set(index.array); all.set(add, index.count);
   const run = { start: index.count, count: add.length, materialIndex: group };
-  open.push(run); shut.push(run);
+  open.push(run); shut.push(run); floor.push(run);
   geometry.setIndex(new THREE.BufferAttribute(all, 1));
 }
 
@@ -253,7 +259,8 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const scans: THREE.MeshStandardMaterial[] = [];
   const old: THREE.BufferGeometry[] = [];
   let frame: THREE.Object3D | null = null;
-  let frameFits = false;
+  let frameFits = false, cabin = false;
+  let apart = true;
   gltf.scene.updateMatrixWorld(true);
   const nodes = [...gltf.scene.children];
   // outlines that came with the model, one node per part ("<part>_line")
@@ -327,15 +334,17 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
     if (name === "frame") {
       if (pieces.every((p) => !(p.material as THREE.MeshStandardMaterial).map)) {
         // the body-in-white, engine and seats, in the look's own finishes
-        frame = meshOf(name, pieces, null).mesh;
+        const inside = meshOf(name, pieces, null);
+        frame = inside.mesh;
         frameFits = true;
+        cabin = pieces.some((p) => p.geometry.userData.deep) && inside.joined.shut.length > 0;
       } else {
         // an older frame with a photographed skin: its shape is kept, its skin is only a little of the colour
         frame = node;
         group.add(node);
         for (const p of pieces) { old.push(p.geometry); scans.push(p.material as THREE.MeshStandardMaterial); }
       }
-      frame.visible = false;
+      frame.visible = cabin;
       continue;
     }
     const damaged = (DAMAGED as readonly string[]).includes(name);
@@ -360,11 +369,12 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const materials = [...made.values()];
   const lit = materials.filter((m) => finishes[m.finish].emissiveIntensity).map((m) => ({ m: m.material, rest: m.material.emissiveIntensity, red: m.finish.startsWith("tail"), more: (up[m.finish] ?? 1) - 1 }));
   return {
-    group, parts, frame, frameFits, materials,
+    group, parts, frame, frameFits, cabin, materials,
     damaged: byName(DAMAGED),
     lamps: byName(["lampL", "lampR"]),
     lit(amount, rest = 1, tail = 1) { for (const l of lit) l.m.emissiveIntensity = l.rest * rest * (l.red ? tail : 1 + amount * l.more); },
-    open(yes) { for (const j of all) j.geometry.groups = yes ? j.open : j.shut; },
+    open(yes) { apart = yes; for (const j of all) j.geometry.groups = yes ? j.open : j.shut; },
+    below(yes) { if (apart) for (const j of all) j.geometry.groups = yes ? j.floor : j.open; },
     dispose() {
       for (const j of all) j.geometry.dispose();
       for (const g of old) g.dispose();

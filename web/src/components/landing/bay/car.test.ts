@@ -95,6 +95,23 @@ test("what nobody can see of the shut car is only drawn once it opens", () => {
   assert.equal(p.mesh.geometry.groups.length, 2, "still one draw per finish");
 });
 
+test("the floor mirrors the open car without what no mirror under it can show", () => {
+  const deep = (x: number, level: number) => { const g = slab(x); g.userData.deep = level; return g; };
+  const c = car(both("doorFL", node("a", deep(0.4, 2), finish("paint")), node("b", deep(-0.4, 1), finish("paint")), node("c", slab(), finish("paint")), node("d", deep(0.4, 2), finish("inner"))));
+  const p = c.part("doorFL"), seen = () => [...new Set(faces(p).map((f) => (f.mid.x > 0.65 ? "outside" : f.mid.x < 0.05 ? "below" : "within")))].sort();
+  c.open(true);
+  assert.deepEqual([seen(), faces(p).length], [["below", "outside", "within"], 48]);
+  c.below(true);
+  assert.deepEqual([seen(), faces(p).length], [["below", "outside"], 24]);
+  c.below(false);
+  assert.equal(faces(p).length, 48, "and the car itself is whole again");
+  c.open(false);
+  c.below(true);
+  assert.deepEqual(seen(), ["outside"], "the shut car is the same in both");
+  c.below(false);
+  assert.deepEqual(seen(), ["outside"]);
+});
+
 test("the file says which finishes are on a mere sheet, an older file is taken for sheets", () => {
   const c = car(node("doorFL", slab(), finish("paint")), node("doorRL", slab(-1), finish("inner")), node("grille", slab(), finish("rubber", true)));
   assert.deepEqual([c.sheets.get("paint"), c.sheets.get("inner"), c.sheets.get("rubber")], [false, false, true]);

@@ -32,6 +32,9 @@ test("the car's surface: the scan and the amber find their places in the library
     assert.ok(f.indexOf("uScanColor * k") < f.indexOf("#include <opaque_fragment>"), "the light of the scan is capped with the rest");
     assert.ok(s.vertexShader.includes("vCarAt = ( uToCar * modelMatrix"));
     assert.ok(s.vertexShader.indexOf("#include <color_vertex>") < s.vertexShader.indexOf("mix( color.g, color.r, uApart )"), "the shade of the shut car and of the open one");
+    assert.ok(s.vertexShader.includes("centroid varying vec3 vFacing;") && s.vertexShader.indexOf("#include <normal_vertex>") < s.vertexShader.indexOf("vFacing = vNormal;"));
+    assert.ok(f.indexOf("#define vNormal vFacing") > f.indexOf("#include <normal_pars_fragment>") && f.indexOf("#define vNormal vFacing") < f.indexOf("#include <normal_fragment_begin>"), "no white specks along the edges");
+    assert.ok(f.indexOf("float back =") < f.indexOf("material.specularF90 *= back;") && /clearcoat \*= [^;]*\* back;/.test(f), "the back of a sheet is dark while the car is shut");
     for (const name of [...f.matchAll(/uniform \w+ (u[A-Z]\w*);/g)].map((x) => x[1])) assert.ok(name in s.uniforms, `${name} has a value`);
   }
 });

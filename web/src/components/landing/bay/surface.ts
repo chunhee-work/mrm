@@ -30,7 +30,7 @@ export type Surface = {
 };
 
 /** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing. What is inside the car gets none, or it would twinkle through the seams of the closed car */
-const TAKES: Record<string, number> = { tyre: 0.25, rubber: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, seat: 0, leather: 0 };
+const TAKES: Record<string, number> = { tyre: 0.25, rubber: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, trim: 0, seat: 0, leather: 0 };
 
 const put = (src: string, chunk: string, add: string) => {
   if (!src.includes(chunk)) throw new Error("the surface shader has changed: " + chunk);
@@ -63,15 +63,20 @@ export function buildSurface(look: Look): Surface {
     material.customProgramCacheKey = () => "bay-car";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, own);
-      shader.vertexShader = "uniform mat4 uToCar; uniform float uApart; varying vec3 vCarAt;\n" + put(put(shader.vertexShader, "#include <project_vertex>", "vCarAt = ( uToCar * modelMatrix * vec4( transformed, 1.0 ) ).xyz;"),
-        "#include <color_vertex>", `
+      let v = put(shader.vertexShader, "#include <project_vertex>", "vCarAt = ( uToCar * modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+      v = put(v, "#include <color_vertex>", `
         #ifdef USE_COLOR
           vColor.rgb = vec3( mix( color.g, color.r, uApart ) ); // red: the shade of the open car, green: of the shut one
         #endif`);
+      v = put(v, "#include <normal_vertex>", "vFacing = vNormal;");
+      shader.vertexShader = "uniform mat4 uToCar; uniform float uApart; varying vec3 vCarAt; centroid varying vec3 vFacing;\n" + v;
       let f = shader.fragmentShader;
+      // a pixel that a face covers only in part is asked for in its middle, which may lie outside the face: the direction there
+      // was never on the car, and it mirrored a lamp as a row of white specks along the edges. `centroid` keeps it inside
+      f = put(f, "#include <normal_pars_fragment>", "centroid varying vec3 vFacing;\n#define vNormal vFacing");
       f = `
         uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
-        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes; uniform float uPane; uniform float uClear;
+        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes; uniform float uPane; uniform float uClear; uniform float uApart;
         varying vec3 vCarAt;
         float sq( float x ) { return x * x; }
         ${f}`;
@@ -79,7 +84,9 @@ export function buildSurface(look: Look): Surface {
         // the amber runs along the part with a soft front, from its tail end to its nose end
         float run = clamp( ( vCarAt.x - uReach.x ) / max( uReach.y - uReach.x, 0.01 ), 0.0, 1.0 );
         float warm = uShare * ( 1.0 - smoothstep( uAmber * 1.3 - 0.3, uAmber * 1.3, run ) );
-        if ( ! gl_FrontFacing ) diffuseColor.rgb *= uBack;
+        // the back of a sheet; on the shut car, seen past a window or in the floor, it looks into the dark
+        float back = gl_FrontFacing ? 1.0 : mix( mix( 0.05, 1.0, uPane ), 1.0, uApart );
+        if ( ! gl_FrontFacing ) diffuseColor.rgb *= uBack * back;
         diffuseColor.rgb = mix( diffuseColor.rgb, uAmberColor * ( gl_FrontFacing ? 1.0 : 0.5 ), warm );`);
       f = put(f, "#include <roughnessmap_fragment>", "roughnessFactor = mix( roughnessFactor, uAmberIs.x, warm );");
       f = put(f, "#include <metalnessmap_fragment>", "metalnessFactor = mix( metalnessFactor, uAmberIs.y, warm );");
@@ -90,8 +97,9 @@ export function buildSurface(look: Look): Surface {
           material.specularColor *= mix( vColor.r, 1.0, metalnessFactor );
           material.specularF90 *= vColor.r;
         #endif
+        material.specularF90 *= back;
         #ifdef USE_CLEARCOAT
-          material.clearcoat *= mix( 1.0, uAmberIs.z, warm );
+          material.clearcoat *= mix( 1.0, uAmberIs.z, warm ) * back;
           #ifdef USE_COLOR
             material.clearcoat *= vColor.r;
           #endif
