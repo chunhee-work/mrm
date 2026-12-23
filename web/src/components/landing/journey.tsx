@@ -328,7 +328,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
           ))}
 
           {/* how far along you are: four dots, one for each step, on a small see-through pill, so they read on whatever the picture has there */}
-          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] wide:bottom-4">
+          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] wide:bottom-4 [@media(max-height:600px)]:bottom-3">
             <div className="relative h-2 w-[92px]">
               {[0, 1, 2, 3].map((k) => (
                 <span key={k} ref={(el) => { dotRefs.current[k] = el; }} className="absolute left-0 top-0 h-2 w-11 bg-white/30">
@@ -350,14 +350,15 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
 // Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. In the wide setting: the hero
 // and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. Upright: at the top, under the bar.
 // A window wider than 16:9 shows more room at both sides of the same picture: there Upload stays beside the machine, off the car.
+// An upright tablet has the wide picture in the lower half of a tall stage: the words in the middle stand halfway between it and the bar.
 const CORNER = "inset-x-5 top-[max(8%,60px)] wide:inset-x-[4.5%] wide:top-[max(12%,60px)]";
 const PLACE = [
-  "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,60px)]",
+  "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,60px)] tablet:top-[20%]",
   "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[42%] wide:-translate-y-1/2",
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
-  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(max(46px,8vw),11.7vw)] wide:[--logo:min(6.6vw,11.7svh,104px)]",
+  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(max(46px,8vw),11.7vw)] wide:[--logo:min(6.6vw,11.7svh,104px)] tablet:top-[calc(25%-var(--logo)/2)]",
 ];
 
 // The still pictures are made in four shapes of window (scripts/landing-posters.mjs): a very wide one, 16:9 (the plain file), a full-screen

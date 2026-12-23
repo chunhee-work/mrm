@@ -135,6 +135,11 @@
     :lang(ms) .statement { font-size: clamp(min(24px, 6.5svh), min(3.1vw, 6.5svh), 52px); }
   }
   @media (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
+  /* a tablet held upright: the picture leaves room above it for a bigger headline */
+  @media (min-width: 768px) and (orientation: portrait) {
+    .hero-line { font-size: min(8vw, 80px); }
+    :lang(ms) .hero-line { font-size: min(7vw, 70px); }
+  }
   /* short public copy: in Chinese a line breaks after a mark or a space, never inside a word (a piece longer than the line still may) */
   .phrases:lang(zh-CN) { word-break: keep-all; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -240,6 +245,8 @@
 @media (max-aspect-ratio: 1/2) { .poster img { --shape: 0.4621; } }
 @media (min-width: 768px), (min-aspect-ratio: 3/2) { .poster img { --frame: 1.7778; --shape: 1.7778; --x: var(--wide-x); --y: var(--wide-y); } }
 @media (min-aspect-ratio: 19/10) { .poster img { --shape: 2.1; } }
+/* the still version's screens are never lower than 520px: on a phone held sideways the whole of the widest picture has to fit across */
+@media (min-aspect-ratio: 19/10) and (max-height: 519px) { section:not([data-pinned]) .poster img { --frame: 2.1; } }
 /* in the low window of a phone held sideways the live scene's camera stands further off at the hero, so the car keeps clear of the words
    (`low` in bay/index.ts): the picture that stands in for it while it loads does the same */
 @media (min-aspect-ratio: 17/10) and (max-height: 470px) { [data-pinned] .poster img { --h: max(80cqh, 147cqh - 222px); top: min(72.9cqh, 38cqh + 116px); } }

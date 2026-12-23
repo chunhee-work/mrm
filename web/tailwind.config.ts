@@ -48,6 +48,9 @@ export default {
   },
   plugins: [
     // the landing page's stage in its wide setting: a wide screen, or a phone held sideways (WIDE in components/landing/journey.tsx)
-    plugin(({ addVariant }) => addVariant("wide", "@media (min-width: 768px), (min-aspect-ratio: 3/2)")),
+    plugin(({ addVariant }) => {
+      addVariant("wide", "@media (min-width: 768px), (min-aspect-ratio: 3/2)");
+      addVariant("tablet", "@media (min-width: 768px) and (orientation: portrait)"); // the same setting on a tablet held upright
+    }),
   ],
 } satisfies Config;
