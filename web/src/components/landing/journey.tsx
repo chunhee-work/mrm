@@ -25,11 +25,13 @@ const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 // and each is gone before the picture moves into its place.
 const WINDOWS: [number, number, number, number][] = [
   [-1, -1, 0.045, 0.105],
-  [0.125, 0.18, 0.25, 0.29],
+  [0.13, 0.185, 0.215, 0.245],
   [0.37, 0.43, 0.49, 0.53],
   [0.62, 0.68, 0.775, 0.83],
   [0.9, 0.96, 2, 2],
 ];
+// On a phone the Upload words stand above the picture and nothing passes behind them: they stay until the last sheets are in.
+const UPLOAD_ON_PHONE: [number, number, number, number] = [0.125, 0.18, 0.25, 0.29];
 // where each of the four progress dots becomes the current one (the last value only closes the list)
 const MARKS = [0.1, 0.33, 0.56, 0.84, 1.1];
 
@@ -85,13 +87,15 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let target = 0;
     let last = 0;
     let slow = 0;
+    const phone = window.matchMedia("(max-width: 767px)");
 
     const paint = (tt: number) => {
       for (let i = 0; i < 5; i++) {
         const el = blockRefs.current[i];
         if (!el) continue;
-        const [wa, wb, wc, wd] = WINDOWS[i];
-        const on = alphaAt(tt, WINDOWS[i]) >= 0.01;
+        const when = i === 1 && phone.matches ? UPLOAD_ON_PHONE : WINDOWS[i];
+        const [wa, wb, wc, wd] = when;
+        const on = alphaAt(tt, when) >= 0.01;
         // a block nobody sees keeps its words for a screen reader, but not its link (see the class on the block)
         el.toggleAttribute("data-on", on);
         el.style.opacity = on ? "1" : "0";
@@ -194,7 +198,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         if (!alive) return;
         // ?still=1&bot=face (or lens): a script may ask for the other ball, to picture the two side by side
         const asked = capture ? new URLSearchParams(window.location.search).get("bot") : null;
-        const made = await createBay(canvas, { mobile: window.matchMedia("(max-width: 767px)").matches, bot: asked === "face" || asked === "lens" ? asked : undefined });
+        const made = await createBay(canvas, { mobile: phone.matches, bot: asked === "face" || asked === "lens" ? asked : undefined });
         if (!alive) { made.dispose(); return; }
         bay = made;
         measure();
@@ -312,10 +316,11 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
 
 // Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. On a wide screen: the hero
 // and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. On a phone: at the top, under the bar.
+// A window wider than 16:9 shows more room at both sides of the same picture: there Upload stays beside the machine, off the car.
 const CORNER = "inset-x-5 top-[max(8%,60px)] md:inset-x-[4.5%] md:top-[max(12%,60px)]";
 const PLACE = [
   "inset-x-5 top-[max(8%,60px)] text-center md:top-[max(11%,60px)]",
-  "inset-x-5 top-[max(8%,60px)] md:left-[62%] md:right-[4.5%] md:top-[42%] md:-translate-y-1/2",
+  "inset-x-5 top-[max(8%,60px)] md:left-[min(62%,calc(50%+max(21.3svh,111px)))] md:right-[4.5%] md:top-[42%] md:-translate-y-1/2",
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
