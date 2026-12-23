@@ -94,7 +94,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let slow = 0;
     const light = section.nextElementSibling;
     let at = 0; // the place in the scroll: 0 to 1 over the four moves, more once they are over
-    let into = 0; // and how far into the light part below, as a share of its height
+    let into = 0; // how far into the light part below, as a share of its height
+    let tall = 0; // the stage's height when those two were measured
     const wide = window.matchMedia(WIDE);
     const built = wide.matches; // the setting this room is made in
 
@@ -158,6 +159,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     const measure = () => {
       // a phone was just turned round: this room is on its way out, and `at` still tells where it was
       if (wide.matches !== built) return;
+      tall = stage.offsetHeight;
       at = travel() > 0 ? -section.getBoundingClientRect().top / travel() : 0;
       into = light ? -light.getBoundingClientRect().top / light.clientHeight : 0;
       target = tOfScroll(at);
@@ -192,14 +194,22 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     };
     const onPointerGone = () => bay?.setPointer(0, 0);
     const onScroll = () => { measure(); wake(); };
-    const onResize = () => { bay?.resize(); measure(); paint(t); wake(); };
+    // The section is as tall as the window makes it, so in a window of another height (a tablet or a phone turned round, a window dragged)
+    // the same scroll position is another place: a phone turned at Scan landed at the ending. Go to the place p instead, or, once the
+    // light part has begun to come up, as far into that as before.
+    const stay = (p: number) => {
+      if (p < 1.05) window.scrollBy(0, section.getBoundingClientRect().top + p * travel());
+      else if (light) window.scrollBy(0, light.getBoundingClientRect().top + into * light.clientHeight);
+    };
+    const onResize = () => {
+      bay?.resize();
+      if (stage.offsetHeight !== tall && wide.matches === built) stay(at);
+      measure(); paint(t); wake();
+    };
     const onShown = () => { if (!document.hidden) wake(); };
-    // turned round, the same scroll position is another place (the section is as tall as the window makes it): from Scan a phone landed at
-    // the ending. So go to the stop it was nearest to, or, once the light part has begun to come up, as far into that as before.
     const onTurn = () => {
       const stop = bay ? Math.round(clamp01(at) * 4) : 0;
-      if (bay && at < 1.05) { window.scrollBy(0, section.getBoundingClientRect().top + (stop / 4) * travel()); paint(STOPS[stop]); }
-      else if (bay && light) window.scrollBy(0, light.getBoundingClientRect().top + into * light.clientHeight);
+      if (bay) { stay(at < 1.05 ? stop / 4 : at); paint(STOPS[stop]); }
       setMode("boot");
       setTurned((was) => ({ times: was.times + 1, stop }));
     };
