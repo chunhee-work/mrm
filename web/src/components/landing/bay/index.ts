@@ -85,6 +85,8 @@ const FORM_TALL: typeof FORM_WIDE = { frame: [0.03, 0.655, 0.97, 0.885], depth: 
 /** where the ball sets out from on its scan, in the car's space: over the tail, on the viewer's side */
 const SET_OUT = new THREE.Vector3(SCAN_FROM, 1.95, -1.3);
 const DOCK_DEPTH = 2.6;
+/** how much of the top of the frame the page's menu bar covers, in pixels */
+const MENU = 46;
 
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   if (opts.ink) return (await import("./ink")).createInkBay(canvas);
@@ -360,7 +362,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       ball.lerp(desk, toDesk);
       scale = lerp(1, spots.deskSize, toDesk);
     }
-    // into the logo: the ball is the word's first "o". White is lost in front of white, so it goes up and over the letters while they stand up, and comes down into its gap among them
+    // into the logo: the ball is the word's first "o". White is lost behind white, so it goes up and over the letters while they stand up, and comes down into its gap among them
     const over = dock ? seg(t, 0.889, 0.917) * (1 - seg(t, 0.937, 0.964)) : 0;
     if (toDock > 0 || over > 0) {
       let sizeTo = 0.2;
@@ -370,7 +372,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       scale = lerp(scale, sizeTo, seg(t, 0.889, 0.919)); // small enough to pass between the letters and the page's menu
       if (dock && over > 0) {
         spotOf(ball, hop);
-        const clear = (dock.cy - (dock.w * logo.rise) / logo.width) / H - (1.25 * BOT_R * scale) / tall(hop.depth);
+        hop.depth -= 0.3 * over; // nearer than the letters: a low window has no room above them, there it passes in front of their tops
+        const r = (BOT_R * scale) / tall(hop.depth);
+        const clear = Math.max((dock.cy - (dock.w * logo.rise) / logo.width) / H - 1.25 * r, MENU / H + r);
         hop.y = lerp(hop.y, Math.min(hop.y, clear), over);
         spot(hop, ball);
       }
@@ -518,9 +522,18 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       const want = smooth((time - lastMove - 140) / 650);
       breath += (want - breath) * (1 - Math.exp(-dt / 240));
     } else { breath = 0; moved = false; aim.copy(aimTo); }
+    // a phone on its side is so low that the words reach down to the car: where they stand above it, it stands further off and lower
+    const wanted = cur;
+    const low = narrow || W < H * 1.7 ? 0 : clamp01((470 - H) / 140);
+    if (low) {
+      const early = 1 - seg(t, 0, 0.2), late = seg(t, SCANNED, 0.635);
+      const further = 1 - 0.2 * low * (early + late);
+      cur = { ...cur, fov: (2 * Math.atan(Math.tan((cur.fov * RAD) / 2) / further)) / RAD, shift: [cur.shift[0], cur.shift[1] + low * (0.105 * early + 0.06 * late)] };
+    }
     // idle: a breath of drift, never enough to change what the frame says
     aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 : 0);
     pose(time);
+    cur = wanted;
     composer.render();
   }
 
