@@ -1,9 +1,11 @@
 """The check of a login the user has just saved: what is put back without a try (nothing was typed), what is tried again by itself (the form
 was sent and the answer could not be read, at most 3 tries) and what waits for the user (rejected, locked, a code, or 3 unclear answers)."""
 import base64
+import re
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -716,7 +718,18 @@ def test_a_live_session_of_the_earlier_user_is_put_back_and_told_to_the_operator
 
 
 def test_every_reason_the_operator_reads_has_a_text_and_the_others_have_their_own_mail_or_end_by_themselves():
-    assert set(alerts.CHECK_WAITS) == {"offline", "not_login_page", "key_mismatch", "holder_unknown", "other_account_live"}
+    """The words are read out of the code, so a new reason without a mail fails here."""
+    from autopilot_worker import chrome_ports, login_flow, login_page
+
+    src = {m: Path(m.__file__).read_text(encoding="utf-8") for m in (loop, login_flow, login_page, chrome_ports)}
+    given = {w for m in (loop, login_flow) for call in re.findall(r"(?:release_verify|put_back\.append)\((.*)\)", src[m]) for w in re.findall(r'"(\w+)"', call)} - {"waiting_chrome"}
+    given |= {login_page.RESULT_NOT_LOGIN_PAGE}  # login_flow gives the page's own word on
+    own_chrome = set(re.findall(r'\("waiting_chrome", "(\w+)"\)', src[chrome_ports])) | {"chrome_starting"}  # the mails of the automatic Chromes, or it is starting
+    assert given - own_chrome - {"steps_running", "no_account", "shared_chrome"} == set(alerts.CHECK_WAITS)
+    assert {"chrome_full", "chrome_start_failed", "chrome_scripts_old", "chrome_not_known"} <= own_chrome
+    readme = (Path(loop.__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for word in given | own_chrome:
+        assert f"`{word}`" in readme, word
 
 
 def test_the_first_check_of_a_firm_starts_its_chrome_once(tmp_path):

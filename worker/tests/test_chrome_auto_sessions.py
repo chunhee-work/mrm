@@ -223,7 +223,41 @@ def test_login_check_never_types_under_a_live_script(monkeypatch):
         loop._verify_wait.clear()
         cp.STATE.clear()
         cp.reset()
-    assert typed == [] and VRepo.finished["reason"] == "offline"
+    assert typed == [] and VRepo.finished["reason"] == "steps_running"
+
+
+@pytest.mark.parametrize("row,reason", [(None, "chrome_starting"), (("waiting_login", "chrome_starting"), "chrome_starting"), (("idle", "no_work"), "chrome_starting"),
+                                        (("waiting_chrome", "chrome_full"), "chrome_full"), (("waiting_chrome", "chrome_start_failed"), "chrome_start_failed")])
+def test_a_login_check_says_what_its_own_chrome_waits_for(monkeypatch, row, reason):
+    """The website reads the word on the firm's cases: a Chrome that is starting ends by itself, one that does not start is ours to mend. It was
+    `offline` for all of them, and the operator's mail is the one of the automatic Chromes, not the one for a check that waits."""
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    key = cp.key_for("o2")
+    cp.publish(cp.make_map({"main": 9322}, {"owner": "main", "o2": key}, {}, auto={key}, on=True))  # its Chrome is not proven, so it has no port
+    if row:
+        cp.STATE.status["o2"] = row
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o2"}
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    loop._verify_wait.clear()
+    try:
+        loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), VRepo(), lambda u, p, port: {}["typed"], b"k" * 32)
+        assert loop._verify_wait["o2"]["since"] is None
+    finally:
+        loop._verify_wait.clear()
+        cp.STATE.clear()
+        cp.reset()
+    assert VRepo.finished["release"] and VRepo.finished["reason"] == VRepo.finished["audit"] == reason
 
 
 def test_relogin_reads_live_scripts_again_just_before_typing(env, monkeypatch):

@@ -240,12 +240,19 @@ def _held_shared(org_id: str, now=time.monotonic, why: str = "shared_chrome") ->
     from . import alerts
 
     alerts.NO_CHROME[org] = why
-    alerts.CHROME_OK.discard(org)
+    alerts.CHROME_OK.discard(alerts.chrome_mark(org, why))
     return True
 
 
+def _set_shared(repo, org: str, account, port, now) -> None:
+    """The row of an org whose Chrome holds another org's login: after ten minutes it says so, and the website tells it on the org's
+    cases (web/src/lib/ext/chrome-wait.ts), as for a Chrome that is missing or silent."""
+    filed = _held_shared(org, now)
+    repo.set_session(org, status="waiting_chrome" if filed else "waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
+
+
 def _chrome_answers(org_id: str) -> None:
-    """The Chrome of an org answers: a wait for that is over. A hold for another reason goes on."""
+    """The Chrome of an org answers: a wait for that is over, and a later silence is mailed again. A hold for another reason goes on."""
     from . import alerts
 
     org = str(org_id)
@@ -254,6 +261,7 @@ def _chrome_answers(org_id: str) -> None:
             d.pop(org, None)
     if alerts.NO_CHROME.get(org) == "no_answer":
         alerts.NO_CHROME.pop(org, None)
+    alerts.CHROME_OK.add(alerts.chrome_mark(org, "no_answer"))
 
 
 def _shared_live(org_id: str) -> None:
@@ -529,12 +537,14 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
 
     pm = chrome_ports.current(cfg)
     account = pm.account(org)
-    expected = False  # this put-back ends by itself, or has a mail of its own
-    if pm.is_auto(org) and account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
-        decision, expected = release_verify("offline"), True
+    if pm.is_auto(org) and account not in pm.accounts:
+        # an auto org whose own Chrome is not up yet (plan #254): it starts for this check, or the word chrome_ports has for it says what it
+        # waits for (a mail of its own: _chrome_mail)
+        status, why = chrome_ports.STATE.status.get(org, ("", ""))
+        decision = release_verify(why if status == "waiting_chrome" else "chrome_starting")
     elif pm.is_auto(org) and (account in chrome_ports.STATE.scripts or account in (live := chrome_ports.live_script_keys())
                               or "*" in live):  # a batch script of this org runs in that Chrome (read now): no login under it
-        decision, expected = release_verify("offline"), True
+        decision = release_verify("steps_running")
     elif not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
         decision = release_verify("no_account")
     else:
@@ -576,7 +586,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         n = before["n"] + 1
         streak = (before.get("streak") or 0) + 1 if before["reason"] == reason else 1  # review r20: put-backs of THIS reason in a row
         since, mailed = None, bool(before.get("mailed"))
-        if reason in alerts.CHECK_WAITS and not expected:
+        if reason in alerts.CHECK_WAITS:
             since = t if before.get("since") is None else before["since"]
             if not mailed and t - since >= CHECK_MAIL_AFTER:
                 mailed = alerts.login_check_waits(cfg, org, reason)
@@ -946,16 +956,14 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 _not_known(repo, org, account, port, now)
                 continue
             if taken:  # one Chrome holds one Merimen login: never log it in as this org, never count it connected (plan #150)
-                repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                _held_shared(org, now)
+                _set_shared(repo, org, account, port, now)
                 continue
         info = inspect(port)  # ask the debugging port first: a Chrome that answers is never started again
         if getattr(cfg, "slots", 1) > 1:
             load_holders(cfg)
             if holder_other(port, org):
                 # that Chrome holds the other org's session: never this org's, whatever its tab addresses say (egm r20)
-                repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                _held_shared(org, now)
+                _set_shared(repo, org, account, port, now)
                 continue
             if port not in SESSION_HOLDER:
                 others = others_on_port(cfg, repo, org, port)
@@ -965,8 +973,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 if others:
                     # no record, and another org's login may sit in that Chrome (e.g. typed in at 1 slot): whose session it is
                     # cannot be read, so nobody is counted connected or logged in there until each org has its own Chrome
-                    repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                    _held_shared(org, now)
+                    _set_shared(repo, org, account, port, now)
                     continue
         filed = False
         if info is not None:
@@ -1033,8 +1040,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         for org, port in want_relogin:
             try:
                 if repo.chrome_taken_by_other(org, port):
-                    repo.set_session(org, status="waiting_login", wanted="start", account=pm.account(org), port=port, detail="shared_chrome")
-                    _held_shared(org, now)
+                    _set_shared(repo, org, pm.account(org), port, now)
                     continue
             except Exception:  # noqa: BLE001  (not known: no login for it this pass)
                 continue

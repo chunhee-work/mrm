@@ -154,7 +154,8 @@ def release_verify(reason: str) -> dict:
     """Nothing was typed into Merimen, so no try is spent: the check goes back to queued. No block, no pause, no mail.
     reason: key_mismatch (the saved login cannot be opened with this worker's MERIMEN_CRED_KEY), not_login_page, offline,
     no_account (no Chrome is set up for this org: WORKER_ACCOUNTS / WORKER_ORG_ACCOUNTS), shared_chrome, holder_unknown, steps_running,
-    other_account_live (all in worker/README.md)."""
+    other_account_live, chrome_starting and the words chrome_ports writes for an automatic Chrome (all in worker/README.md). The website reads the
+    word from the audit line (web/src/lib/ext/chrome-wait.ts checkWaitOf)."""
     return {"verify_state": "queued", "blocked": False, "pause": False, "resume": False, "event": "", "email": None, "release": True, "reason": reason}
 
 

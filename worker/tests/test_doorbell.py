@@ -223,14 +223,23 @@ def test_off_by_default(monkeypatch):
     assert doorbell.start(NoR2, object()) is None
 
 
-def test_alerts_thread_waits_while_quiet(monkeypatch):
+def test_the_alerts_thread_reads_nothing_while_the_worker_is_quiet_and_never_ends(monkeypatch):
     called = []
-    monkeypatch.setattr(alerts, "check", lambda cfg, repo: called.append(1))
+
+    def boom(cfg, repo):
+        called.append((cfg, repo))
+        raise RuntimeError("the database is away")
+
+    monkeypatch.setattr(alerts, "check", boom)
     c, b = Clock(), Bell()
     g = gate(b, c)
     monkeypatch.setattr(doorbell, "GATE", g)
     g.quiet = True
-    assert doorbell.is_quiet() is True
+    alerts.look("cfg", "repo")
+    assert called == []
+    g.quiet = False
+    alerts.look("cfg", "repo")
+    assert called == [("cfg", "repo")]
 
 
 def test_a_job_due_later_keeps_it_quiet_until_it_is_due():

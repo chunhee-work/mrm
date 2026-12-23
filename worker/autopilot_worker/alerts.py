@@ -32,7 +32,13 @@ STOPS_KEPT = 1000  # mailed stops remembered: far more than the 3 days store.sto
 # review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
 NO_CHROME: dict[str, str] = {}
-CHROME_OK: set[str] = set()  # review r18: orgs whose login check passed since: their saved "mailed" mark is cleared (positive evidence only)
+CHROME_OK: set[str] = set()  # review r18: the "mailed" marks (chrome_mark) that are over: the org's login check passed since, or its Chrome answered
+
+
+def chrome_mark(org: str, why: str) -> str:
+    """What is remembered of a mail about an org's Chrome. "It does not answer" is kept apart: that is over once the Chrome answers, the
+    other reasons only when the org is seen logged in."""
+    return f"{org}:no_answer" if why == "no_answer" else str(org)
 
 
 def _state_path() -> str:
@@ -131,6 +137,18 @@ def login_check_waits(cfg, org: str, reason: str) -> bool:
 _thread = [None]
 
 
+def look(cfg, repo) -> None:
+    """One turn of the alerts thread. A quiet worker leaves Neon asleep (plan #273): the next full pass runs check(). Never raises: an
+    alert must not stop the worker."""
+    try:
+        from . import doorbell
+
+        if not doorbell.is_quiet():
+            check(cfg, repo)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
     """check() once a minute in its own thread: with one slot the main thread is inside the job, and housekeeping waits for it."""
     import threading
@@ -140,13 +158,7 @@ def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
 
     def loop():
         while True:
-            try:
-                from . import doorbell
-
-                if not doorbell.is_quiet():  # plan #273: a quiet pass leaves Neon asleep; the next full pass runs it
-                    check(cfg, repo)
-            except Exception:  # noqa: BLE001  (an alert must never stop the worker)
-                pass
+            look(cfg, repo)
             time.sleep(every)
     _thread[0] = threading.Thread(target=loop, name="alerts", daemon=True)
     _thread[0].start()
@@ -248,12 +260,13 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                 st["car"].append(case_id)
                 done.append(f"car:{case_id}")
     fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
-    kept = [o for o in st["nochrome"] if o not in CHROME_OK]  # review r18: an org whose Chrome works again may be mailed again later
+    kept = [m for m in st["nochrome"] if m not in CHROME_OK]  # review r18: an org whose Chrome works again may be mailed again later
     if kept != st["nochrome"]:
         st["nochrome"] = kept
         _save(st)
     for org, why in list(NO_CHROME.items()):
-        if org in st["nochrome"] or not fixed:
+        mark = chrome_mark(org, why)
+        if mark in st["nochrome"] or not fixed:
             continue
         if why == "no_answer":
             if _send(cfg, fixed, "一个账号的工作浏览器没有回应 / An account's worker Chrome does not answer",
@@ -262,7 +275,7 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                      f" / The worker Chrome of account {org} has not answered for 10 minutes. The worker keeps trying by itself and the user has "
                      "nothing to do, but the account's cases wait until it answers. Please look at the worker computer: does that Chrome hang (the "
                      "worker never closes it), or is the path in CHROME_BIN wrong?"):
-                st["nochrome"].append(org)
+                st["nochrome"].append(mark)
                 done.append(f"nochrome:{org}")
             continue
         if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
@@ -270,7 +283,7 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                   "请按「每个账号一个 Chrome」的上线步骤给它开好（WORKER_CHROME_AUTO 或 WORKER_ORG_ACCOUNTS）。"
                   f" / The Merimen login check or the cases of account {org} keep being held ({why}): no Chrome of its own is set up on the worker "
                   "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
-            st["nochrome"].append(org)
+            st["nochrome"].append(mark)
             done.append(f"nochrome:{org}")
     stops = _new_stops(repo, st["stops"]) if fixed else []
     if stops and _send(cfg, fixed, f"{len(stops)} 个案子停了，要我们处理 / {len(stops)} case(s) stopped and need us",

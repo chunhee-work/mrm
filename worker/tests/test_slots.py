@@ -2263,6 +2263,39 @@ def test_no_holder_and_another_login_on_that_chrome_records_nobody(tmp_path, fre
     assert loop.SESSION_HOLDER == {} and a.sessions[-1][1]["detail"] == "shared_chrome" and asked == []
 
 
+class _Taken(_PortOrgs):
+    """chrome_taken_by_other answers these one after the other, the last one again and again."""
+
+    def __init__(self, org, *answers):
+        super().__init__(org, [org])
+        self.answers = answers
+
+    def chrome_taken_by_other(self, org, port):
+        now, self.answers = self.answers[0], self.answers[1:] or self.answers
+        return now
+
+
+@pytest.mark.parametrize("where", ["taken", "holder", "not_known_whose", "taken_before_the_relogin"])
+def test_a_chrome_that_holds_another_firms_login_is_told_on_the_firms_cases_after_ten_minutes(tmp_path, fresh, where):
+    """Its row said waiting_login for ever, so the website wrote "Working..." on the firm's cases without end, while the operator got his mail
+    after ten minutes. The website reads waiting_chrome (web/src/lib/ext/chrome-wait.ts)."""
+    from autopilot_worker import alerts
+
+    cfg, t, seen = _slots_cfg(tmp_path), [1000.0], []
+    loop.load_holders(cfg)
+    if where == "holder":
+        loop._set_holder(9222, "oB")
+    while t[0] <= 1000 + 660:
+        repo = {"taken": lambda: _Taken("oA", True), "holder": lambda: _PortOrgs("oA", ["oA"]), "not_known_whose": lambda: _PortOrgs("oA", ["oA", "oB"]),
+                "taken_before_the_relogin": lambda: _Taken("oA", False, True)}[where]()
+        loop.sync_sessions(cfg, repo, launch=lambda a: None, inspect=lambda p: LOGIN_PAGE, relogin=lambda org, port: {}["typed"], now=lambda: t[0])
+        row = repo.sessions[-1][1]
+        assert row["detail"] == "shared_chrome" and row["port"] == 9222 and row["account"] == "default"
+        seen.append(row["status"])
+        t[0] += 60
+    assert seen == ["waiting_login"] * 10 + ["waiting_chrome"] * 2 and alerts.NO_CHROME == {"oA": "shared_chrome"}
+
+
 def test_no_holder_and_only_this_org_records_it(tmp_path, fresh):
     cfg = _slots_cfg(tmp_path)
     a = _PortOrgs("oA", ["oA"])
@@ -2677,8 +2710,8 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     assert claimed(unconfirmed)[0] == ["c3"]
     confirmed = unconfirmed + ["INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ('c1', 1, now())"]
     assert claimed(confirmed)[0] == ["c1"]
-    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, or none is mapped)
-    for why in ("shared_chrome", "no_account"):
+    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, none is mapped, or it does not answer)
+    for why in ("shared_chrome", "no_account", "chrome_start_failed"):
         held = both + [f"INSERT INTO worker_sessions (org_id, account_key, port, status, wanted, detail) VALUES ('o1','default',NULL,'waiting_login','start','{why}') ON CONFLICT ON CONSTRAINT worker_sessions_pkey DO UPDATE SET status = EXCLUDED.status, detail = EXCLUDED.detail"]
         assert claimed(held)[0] == ["c3"], why
     # empty plates never match

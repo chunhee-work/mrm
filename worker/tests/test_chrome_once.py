@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from autopilot_worker import alerts, config, loop
+from autopilot_worker import alerts, config, loop, store
 from autopilot_worker.chrome import chrome_argv, chrome_running
 from autopilot_worker.config import Config
 from autopilot_worker.loop import sync_sessions
@@ -165,10 +165,15 @@ def test_the_ten_minutes_start_again_when_the_reason_changes(tmp_path):
     assert alerts.NO_CHROME == {"o1": "shared_chrome"}
 
 
-def test_the_website_knows_both_words_for_a_chrome_that_is_missing():
+def test_the_website_knows_the_worker_s_words_for_a_chrome_that_is_missing():
     ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ext" / "chrome-wait.ts").read_text(encoding="utf-8")
     broken = re.search(r'if \((.*?)\) return "broken";', ts).group(1)
-    assert all(f's.detail === "{w}"' in broken for w in ("chrome_start_failed", "no_account"))
+    assert all(f's.detail === "{w}"' in broken for w in ("chrome_start_failed", "chrome_scripts_old", "no_account", "shared_chrome"))
+    # a login check that is put back says the same after the same ten minutes; a Chrome that starts and a step that runs end by themselves
+    minutes = re.search(r"FILED_AFTER_MS = (\d+) \* 60_000;", ts).group(1)
+    assert float(minutes) * 60 == loop.SHARED_MAIL_AFTER == loop.CHECK_MAIL_AFTER
+    assert 'const PUT_BACK = "login_released_";' in ts and "login_released_" in Path(store.__file__).read_text(encoding="utf-8")
+    assert 'if (why === "chrome_starting" || why === "steps_running") return null;' in ts
 
 
 def test_a_mac_finds_its_chrome_without_a_setting(monkeypatch):

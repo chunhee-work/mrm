@@ -81,10 +81,12 @@
   - `offline`：Chrome 的调试口连不上，或脚本在提交之前就停了。固定账号（`WORKER_ACCOUNTS`）的 Chrome 没有开着时，worker 就把它打开，过几秒再核对。
   - `no_account`：这个机构在这台 worker 上没有对应的 Chrome 配置（`WORKER_ACCOUNTS`）。核对只用该机构自己那份配置的调试口，不会借用第一份。
   - `shared_chrome` / `holder_unknown`：那个 Chrome 里是另一个机构的登录 / 数据库没有回答是谁的（多槽模式）。
-  - `steps_running`：要在自己的标签页里打，但这个机构还有 Merimen 步骤在跑；新登录会把它踢出去，所以等它跑完（核对排着时不会领它的新步骤）。
+  - `steps_running`：这个机构还有 Merimen 步骤或脚本在跑；新登录会把它踢出去，所以等它跑完（核对排着时不会领它的新步骤）。
+  - `chrome_starting` / `chrome_full` / `chrome_start_failed` / `chrome_scripts_old` / `chrome_not_known`：自动开的 Chrome（`WORKER_CHROME_AUTO=on`）还没有起来，用 `chrome_ports` 给它的那个词：正在开、位子满了、开不起来、`~/mrm-bot` 里的脚本太旧、这一轮读不到。它们有自己的邮件，不走下面那封「核对不了」。
   - `other_account_live`：换了用户，但 Merimen 在新标签页里仍显示旧账号登录着。
 - 被放回的核对不会每 2 秒再领一次：同一机构先等 2 秒，每次加倍，最长 60 秒（只记在进程里），其它机构不受影响。原因在 stderr 打一行，并在 `merimen_cred_audit` 写一行 `login_released_<原因>`；同一原因只写一次，不是每个 tick 一行。状态先单独改回 `queued`，审计行之后另写：审计写不进去（例如缺权限）只在 stderr 打一行错误类名，核对照样放回；`login_session_live` 也一样。查法：`SELECT org_id, action, at FROM merimen_cred_audit WHERE action LIKE 'login_released_%' ORDER BY at DESC LIMIT 20;`
 - 一个核对因为我们这边的原因（`offline`、`not_login_page`、`key_mismatch`、`holder_unknown`、`other_account_live`）连续放回 10 分钟，就寄一封邮件到 `WORKER_ALERT_EMAIL`，写明原因；用户不用做事，worker 照样一直试。`no_account` / `shared_chrome` 有自己的「没有 Chrome」邮件。
+- 用户看到的：第一次核对还没通过的机构，核对连续放回 10 分钟以后（不管哪个原因；`chrome_starting` 和 `steps_running` 除外，它们自己会结束），它排着的案子写「等待中：我们正在修工作电脑」；位子满了（`chrome_full`）写「排队中」。网站从上面的审计行算（`web/src/lib/ext/chrome-wait.ts` 的 `checkWaitOf`），所以改这些词时两边一起改。
 
 之后某个案子登录失败（例如用户在 Merimen 改了密码）：该机构的登录标成无效，Phase A / B / checks 暂停，案子状态改为 `waiting_user`，时间线写中英两句。网站在「案件」页（横幅，按钮「修复登录」）和案子页用当前语言说明。用户重新保存并且核对成功后，暂停的 job 自动回到 `queued`。可选：配置了 `RESEND_API_KEY` 和 `EMAIL_FROM` 时发一封双语邮件，正文里没有密码。
 

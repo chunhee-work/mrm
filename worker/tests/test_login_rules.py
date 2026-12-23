@@ -322,3 +322,48 @@ def test_a_chrome_that_does_not_answer_has_a_mail_of_its_own(monkeypatch):
     (hangs, a), (none, b) = mails
     assert "does not answer" in hangs and "org-a" in a and "CHROME_BIN" in a and "WORKER_ORG_ACCOUNTS" not in a
     assert "no worker Chrome of its own" in none and "org-b" in b and "WORKER_ORG_ACCOUNTS" in b
+
+
+def _held_ten_minutes(org, why, start):
+    from autopilot_worker import loop
+
+    for s in range(0, 661, 60):
+        filed = loop._held_shared(org, now=lambda: start + s, why=why)
+    assert filed is True
+
+
+def test_a_chrome_that_hangs_again_is_mailed_again(monkeypatch):
+    """Its Chrome was started again and answers, the login in it is not back yet (Merimen is down): the mailed mark stayed until somebody was seen
+    logged in, so the next time that Chrome hung nobody was told."""
+    from autopilot_worker import alerts, loop
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    cfg, r = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj)), _Repo(set())
+    for start in (1000.0, 9000.0):
+        _held_ten_minutes("org-a", "no_answer", start)
+        assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
+        assert alerts.check(cfg, r, now=lambda: 1e6 + 60) == []
+        loop._chrome_answers("org-a")
+        assert alerts.check(cfg, r, now=lambda: 1e6 + 120) == [] and alerts.NO_CHROME == {}
+    assert len(mails) == 2 and all("does not answer" in m for m in mails)
+
+
+def test_a_mail_for_one_reason_does_not_keep_the_other_back(monkeypatch):
+    from autopilot_worker import alerts, loop
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    cfg, r = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj)), _Repo(set())
+    _held_ten_minutes("org-a", "no_account", 1000.0)
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
+    _held_ten_minutes("org-a", "no_answer", 9000.0)  # a Chrome was set up for it since, and that one hangs
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
+    loop._chrome_answers("org-a")
+    _held_ten_minutes("org-a", "shared_chrome", 20000.0)  # told before that it has no Chrome of its own, and never seen logged in since
+    assert alerts.check(cfg, r, now=lambda: 1e6) == []
+    loop._shared_live("org-a")
+    assert alerts.check(cfg, r, now=lambda: 1e6) == [] and alerts.NO_CHROME == {}
+    _held_ten_minutes("org-a", "shared_chrome", 30000.0)
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
+    assert ["does not answer" in m for m in mails] == [False, True, False]
