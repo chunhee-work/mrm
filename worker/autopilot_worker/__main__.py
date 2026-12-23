@@ -1088,6 +1088,7 @@ def main() -> None:
     from . import relogin as relogin_mod
 
     relogin_mod.load_own_tabs(cfg.state_dir)  # which logged-in tab the last re-login opened survives a restart
+    relogin_mod.load_session_users(cfg.state_dir)  # and which user name each firm was last logged in with (a keyed hash)
     script = os.path.join(os.path.dirname(__file__), "..", "cdp.mjs")
     page_for = _page_provider(cfg)
     driver = _CdpDriver(script, page_for=page_for)

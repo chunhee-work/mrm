@@ -5,10 +5,11 @@
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
 - the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works;
 - a case has waited CAR_WAIT_H hours for the same car of another firm, or a firm has no Chrome of its own: one mail each;
+- the check of a saved login has waited 10 minutes for something on our side (login_check_waits, called by loop.verify_once): one mail a wait;
 - a case stopped and waits for us, not for its user (owner 2026-12-15: one mail per stop). Stops found in one pass share one mail, so a
   fault that hits a hundred cases does not use up the mail service's day.
 A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
-else to the first member of the first org with Merimen work; the last three go to WORKER_ALERT_EMAIL only. With no address, nothing is
+else to the first member of the first org with Merimen work; the last four go to WORKER_ALERT_EMAIL only. With no address, nothing is
 marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the worker's lock files), so a
 crash-restart loop does not mail again. Fixed texts: no case data but the case id, no keys."""
 
@@ -94,6 +95,25 @@ def _send(cfg, to, subject: str, body: str) -> bool:
         return mailer(addr, subject, f"<p>{body}</p>") is not False
     except Exception:  # noqa: BLE001
         return False
+
+
+# reason a login check is put back for (loop.verify_once) -> what the operator reads. shared_chrome and no_account have the "no Chrome of its own" mail
+CHECK_WAITS = {
+    "offline": ("worker 连不到它的 Chrome，或者登录脚本没有跑起来", "the worker does not reach its Chrome, or the login script did not run"),
+    "not_login_page": ("Merimen 没有显示登录页", "Merimen did not show its login form"),
+    "key_mismatch": ("工作电脑上的 MERIMEN_CRED_KEY 打不开保存的登录", "the MERIMEN_CRED_KEY on the worker computer does not open the saved login"),
+    "holder_unknown": ("数据库没有回答那个 Chrome 现在是谁的登录", "the database did not say whose login that Chrome holds"),
+    "other_account_live": ("那个 Chrome 里还登录着这个账号以前的 Merimen 用户", "its earlier Merimen user is still logged in in that Chrome"),
+}
+
+
+def login_check_waits(cfg, org: str, reason: str) -> bool:
+    """True when the mail was sent. The firm reads "checking" on its page the whole time and has nothing to do."""
+    zh, en = CHECK_WAITS[reason]
+    return _send(cfg, (os.environ.get("WORKER_ALERT_EMAIL") or "").strip(), "一个保存的 Merimen 登录核对不了 / A saved Merimen login cannot be checked",
+                 f"账号 {org} 保存的 Merimen 登录已经等了 10 分钟还没核对：{zh}。worker 会一直自动再试，用户不用做任何事；它的案子在等。请看一下工作电脑和 worker 日志。"
+                 f" / The Merimen login saved by account {org} has waited 10 minutes for its check: {en}. The worker keeps trying by itself and the user "
+                 "has nothing to do, but the account's cases wait. Please check the worker computer and its log.")
 
 
 _thread = [None]

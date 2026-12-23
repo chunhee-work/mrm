@@ -487,6 +487,33 @@ def test_close_target_never_closes_the_last_page_tab():
     assert calls == ["list", "close"]
 
 
+def test_after_another_accounts_login_only_its_own_tab_stays_logged_in(monkeypatch):
+    import autopilot_worker.login_flow as lf
+
+    pages = [{"id": "NEW", "type": "page", "url": LOGGED_IN}, {"id": "OLD", "type": "page", "url": LOGGED_IN + "&x=2"},
+             {"id": "START", "type": "page", "url": "https://www.merimen.com.my/claims/index.cfm"}, {"id": "MAIL", "type": "page", "url": "https://mail.example.test/"},
+             {"id": "W", "type": "service_worker", "url": LOGGED_IN}]
+    closed = []
+    monkeypatch.setattr(lf, "close_target", lambda port, tab, **k: closed.append(tab))
+    assert lf.close_other_sessions(9222, "NEW", opener=lambda *a, **k: _Resp(json.dumps(pages).encode())) == 1
+    assert closed == ["OLD"]
+    assert lf.close_other_sessions(9222, "GONE", opener=lambda *a, **k: _Resp(json.dumps(pages).encode())) == 0  # the new tab is not there: nothing is closed
+
+    def down(*a, **k):
+        raise OSError("no Chrome")
+
+    assert lf.close_other_sessions(9222, "NEW", opener=down) == 0 and closed == ["OLD"]
+
+
+def test_a_relogin_that_typed_remembers_its_user_and_a_live_session_does_not(tmp_path):
+    out, _, _ = go(tmp_path, TryRepo(), {"result": "session_live", "submitted": False, "relogin_target": "T1"})
+    assert out == "session_live" and relogin._session_user == {}
+    out, fetched, _ = go(tmp_path, TryRepo(), OK_PAGE, now=lambda: 1000.0)
+    assert out == "ok"
+    user = fetched[0][0]
+    assert not relogin.other_user("o1", relogin.user_mark(b"k", "o1", user)) and relogin.other_user("o1", relogin.user_mark(b"k", "o1", user + "x"))
+
+
 def test_a_db_error_in_the_org_order_does_not_abort_the_tick(tmp_path):
     class Broken(SessRepo):
         def relogin_order(self, orgs):

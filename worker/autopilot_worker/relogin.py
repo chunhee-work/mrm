@@ -6,7 +6,11 @@ no daily cap, no put-back streak, no block after an unclear answer. The ONE stop
 locked, or a code prompt) is never typed again until the user saves the login again, so the firm's Merimen account is not locked by us.
 verify_state stays 'ok' while a re-login runs; this module never calls repo.finish_verify.
 
-Every audit action is a fixed string. No address, page text, user name or password is logged or stored.
+The own tab (own_tab_login) also serves the check of a login the user just saved (loop.verify_once), when the tab that is open shows no
+login form or when the saved user name is another one than the worker last logged in with.
+
+Every audit action is a fixed string. No address, page text, user name or password is logged or stored. Of the user name only a keyed hash is
+kept (SESSION_USER_FILE), so that a changed one can be told from the same one.
 """
 
 from __future__ import annotations
@@ -267,7 +271,8 @@ def log_line(org_id: str, reason: str, *, now=time.monotonic) -> None:
 # is simply retried by the next tick (only the 3 minute unresolved-try wait above); one inside a save-time check would leave it 'checking'. So while
 # either is in flight the stop waits for it: the handler leaves its own call in STOP_PENDING, and the step runs it once its
 # outcome is written (egm r14). Worst case: the 90 s login script, 15 s to read its output after a kill, a 5 s tab close and the
-# database writes, so the unit's TimeoutStopSec is 130 s (egm r15, test_worker_env.py).
+# database writes, so the unit's TimeoutStopSec is 130 s (egm r15, test_worker_env.py). A save-time check that looks at the open tab first and
+# then types in its own tab can take about 20 s more: killed there, it is a check without a result, which runs again (loop._close_stale_checks).
 IN_FLIGHT = [False]
 STOP_PENDING: list = [None]
 
@@ -332,23 +337,14 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
             raise ValueError("no nonce")
         user = open_secret(master, org_id, row, "user")
         password = open_secret(master, org_id, row, "pass")
+        mark = user_mark(master, org_id, user)
     except Exception:  # noqa: BLE001  (wrong key: Merimen was never asked; not a put-back, so no "no login page" mail)
         _write_or_keep(repo, org_id, "relogin_key_mismatch", try_id)
         _detail[org_id] = "relogin_stopped"
         log_line(org_id, "key_mismatch", now=now)
         _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY
         return "key_mismatch"
-    old_tab = _own_tab.pop(org_id, None)
-    if old_tab:  # the tab a past success kept: the session there has ended (0 logged-in tabs), so it is closed, not left to pile up
-        save_own_tabs(getattr(cfg, "state_dir", None))
-        try:
-            close_kept(port, old_tab)  # only while it is still a logged-out Merimen page; anything else is left open
-        except Exception:  # noqa: BLE001
-            pass
-    try:
-        page = fetch_page(user, password, port)
-    except Exception:  # noqa: BLE001  (a thrown fetch may have typed: unknown, never put back)
-        page = {"result": RESULT_UNKNOWN, "submitted": True}
+    page = _type_in_own_tab(cfg, org_id, port, user, password, fetch_page, close_kept)
     del user, password
     try:
         repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)  # the try can take 90 s; the web must not call the worker gone (G6)
@@ -360,16 +356,11 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         _pending[org_id] = {"page": page, "try_id": try_id, "nonce": nonce}
         log_line(org_id, "outcome_pending", now=now)
         out = "pending"
-    # the tab follows what the PAGE showed, also while its write is pending: a logged-in tab holds the session and is kept
-    shown = outcome_of(page) if out == "pending" else out
     if out in ("ok", "session_live"):
         _detail.pop(org_id, None)  # the detail clears only on a success or when the org is seen connected (G7)
-    if shown in ("ok", "session_live"):
-        if page.get("relogin_target"):
-            _own_tab[org_id] = str(page["relogin_target"])
-            save_own_tabs(getattr(cfg, "state_dir", None))
-    elif page.get("relogin_target"):
-        close_target(port, str(page["relogin_target"]))  # the worker and cdp.mjs may disagree on "logged in": a try that is not ok never keeps its tab
+    if outcome_of(page) == "ok":
+        remember_user(cfg, org_id, mark)
+    _keep_or_close(cfg, org_id, port, page, close_target)  # after the outcome is written, and also while its write is pending
     why = ""
     if out == "put_back":  # which kind of put-back (fixed words, nothing from the page): helps find why nothing was typed
         from .login_flow import page_result
@@ -377,6 +368,78 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         why = " (" + ("offline" if page_result(page) == "offline" else "not_login_page") + ")"
     print(f"relogin: done_{out}{why}", file=sys.stderr, flush=True)  # one line per real try, fixed words only
     return out
+
+
+def _type_in_own_tab(cfg, org_id: str, port: int, user: str, password: str, fetch_page, close_kept) -> dict:
+    """The login typed once, in a fresh tab of the worker's own (cdp.mjs login --relogin). The tab the last login kept is closed first, so that
+    they do not pile up, but only while it is a logged-out Merimen page; anything else is left open."""
+    old_tab = _own_tab.pop(org_id, None)
+    if old_tab:
+        save_own_tabs(getattr(cfg, "state_dir", None))
+        try:
+            close_kept(port, old_tab)
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return fetch_page(user, password, port)
+    except Exception:  # noqa: BLE001  (a thrown fetch may have typed: unknown, never put back)
+        return {"result": RESULT_UNKNOWN, "submitted": True}
+
+
+def _keep_or_close(cfg, org_id: str, port: int, page: dict, close_target, keep=("ok", "session_live")) -> bool:
+    """The own tab follows what the PAGE showed: a logged-in tab holds the session and is kept (True), any other is closed by its id (the
+    worker and cdp.mjs may disagree on "logged in")."""
+    tab = page.get("relogin_target")
+    if not tab:
+        return False
+    if outcome_of(page) not in keep:
+        close_target(port, str(tab))
+        return False
+    _own_tab[org_id] = str(tab)
+    save_own_tabs(getattr(cfg, "state_dir", None))
+    return True
+
+
+def own_tab_login(cfg, org_id: str, port: int, user: str, password: str, fetch_page, *, other: bool = False, close_target=None, close_kept=None,
+                  close_others=None) -> dict:
+    """One try of a login the user just saved, in the worker's own tab (loop.verify_once). Books and writes nothing: the page is the answer.
+    other: this Chrome was last logged in with another user name. A live session it shows is then not this login's, so that tab is not kept;
+    and once the new login worked, the old account's tabs are closed, so that no script takes its session from one of them."""
+    from . import login_flow
+
+    page = _type_in_own_tab(cfg, org_id, port, user, password, fetch_page, close_kept or login_flow.close_kept_tab)
+    kept = _keep_or_close(cfg, org_id, port, page, close_target or login_flow.close_target, keep=("ok",) if other else ("ok", "session_live"))
+    if kept and other:
+        (close_others or login_flow.close_other_sessions)(port, str(page["relogin_target"]))
+    return page
+
+
+# org -> a keyed hash of the Merimen user name the worker last typed and Merimen accepted. A saved login with another user name is the firm's
+# other Merimen account: a session that is still alive in its Chrome then says nothing about it (review 2026-12-22: new cases were made in the
+# old account). Kept in the state folder. No record (not typed since this was added) = a live session is accepted, as before.
+_session_user: dict[str, str] = {}
+SESSION_USER_FILE = "session_user.json"
+
+
+def user_mark(master: bytes, org_id: str, user: str) -> str:
+    import hashlib
+    import hmac
+
+    return hmac.new(master, f"session-user\0{org_id}\0{user.strip().casefold()}".encode(), hashlib.sha256).hexdigest()
+
+
+def other_user(org_id: str, mark: str) -> bool:
+    return _session_user.get(org_id) not in (None, mark)
+
+
+def remember_user(cfg, org_id: str, mark: str) -> None:
+    if _session_user.get(org_id) != mark:
+        _session_user[org_id] = mark
+        _save_file(getattr(cfg, "state_dir", None), SESSION_USER_FILE, _session_user)
+
+
+def load_session_users(state_dir) -> None:
+    _session_user.update(_load_file(state_dir, SESSION_USER_FILE))
 
 
 # org -> the page of a try whose outcome write failed. Written again every tick (retry_pending) until it commits. If the worker
@@ -388,7 +451,7 @@ _own_tab: dict[str, str] = {}
 OWN_TABS_FILE = "relogin_own_tabs.json"
 
 
-def save_own_tabs(state_dir) -> None:
+def _save_file(state_dir, name: str, data: dict) -> None:
     if not state_dir:
         return
     import json
@@ -396,29 +459,37 @@ def save_own_tabs(state_dir) -> None:
 
     try:
         os.makedirs(state_dir, exist_ok=True)
-        path = os.path.join(state_dir, OWN_TABS_FILE)
+        path = os.path.join(state_dir, name)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({str(k): str(v) for k, v in _own_tab.items()}, f)
+            json.dump({str(k): str(v) for k, v in data.items()}, f)
         os.replace(tmp, path)
-    except Exception:  # noqa: BLE001  (only the restart case loses it, as before)
+    except Exception:  # noqa: BLE001  (only a restart loses it)
         pass
 
 
-def load_own_tabs(state_dir) -> None:
-    """At start: the own tabs the last process kept. A missing or broken file = none known (as before)."""
+def _load_file(state_dir, name: str) -> dict[str, str]:
+    """A missing or broken file = nothing known."""
     if not state_dir:
-        return
+        return {}
     import json
     import os
 
     try:
-        with open(os.path.join(state_dir, OWN_TABS_FILE)) as f:
+        with open(os.path.join(state_dir, name)) as f:
             got = json.load(f)
-        if isinstance(got, dict):
-            _own_tab.update({str(k): str(v) for k, v in got.items() if isinstance(v, (str, int))})
+        return {str(k): str(v) for k, v in got.items() if isinstance(v, (str, int))}
     except Exception:  # noqa: BLE001
-        pass
+        return {}
+
+
+def save_own_tabs(state_dir) -> None:
+    _save_file(state_dir, OWN_TABS_FILE, _own_tab)
+
+
+def load_own_tabs(state_dir) -> None:
+    """At start: the own tabs the last process kept."""
+    _own_tab.update(_load_file(state_dir, OWN_TABS_FILE))
 
 
 def _write_or_keep(repo, org_id: str, action: str, try_id) -> None:
@@ -451,6 +522,7 @@ def reset() -> None:
     """For tests: forget the in-process timers."""
     _pending.clear()
     _own_tab.clear()
+    _session_user.clear()
     _asked.clear()
     _logged.clear()
     _detail.clear()

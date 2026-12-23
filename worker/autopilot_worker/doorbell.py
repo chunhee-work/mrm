@@ -6,7 +6,8 @@ went to sleep and its CU-hours ran out. Now (WORKER_DOORBELL=on, R2 set up):
 * The website writes the object `doorbell/ring` whenever it gives the worker work (an upload, 完成, Retry, a stop fixed, a Merimen
   login saved, a Chrome asked for). The worker does one HEAD on it every poll: a changed ETag = the bell rang.
 * A FULL pass (today's housekeeping + claim, touches Neon) runs when the bell rang, a job runs, less than GRACE s ago something
-  happened, a queued job still waits (EXTEND, up to MAX_EXTEND after the last activity), or every IDLE_FULL s as a safety net.
+  happened, a queued job still waits (EXTEND, up to MAX_EXTEND after the last activity), work that was put back for later comes due
+  (that counts as something that happened), or every IDLE_FULL s as a safety net.
 * A QUIET pass touches no Neon: only the HEAD, the R2 heartbeat and (their own thread) the Chrome keepalive.
 * The heartbeat is also written to R2 (`heartbeat/<worker id>.json`); the website takes the fresher of R2 and Neon, so Neon may sleep
   and the admin pages still say online.
@@ -53,13 +54,14 @@ class Gate:
 
     def __init__(self, r2: R2, *, next_work=None, health=None, clock=time.monotonic, opener=None, grace=GRACE, extend=EXTEND, max_extend=MAX_EXTEND,
                  idle_full=IDLE_FULL):
-        # next_work() -> seconds until the earliest job a worker can take (0 = now, a stale lease counts as 0), None = nothing waits (one Neon query)
+        # next_work() -> (seconds until the earliest work a worker can take: 0 = now, a stale lease counts as 0; seconds until the earliest one that
+        # comes due later than EXTEND); None = no such work (one Neon query)
         # health() -> True when a Chrome the last full pass kept is logged out or gone (local look, no Neon)
         self.r2, self.next_work, self.health, self.clock, self.opener = r2, next_work, health, clock, opener
         self.health_at = 0.0
         self.health_wake = -1e9
         self.wake_at = 0.0
-        self.nothing_waits = False  # next_work() said None: it cannot change without activity, so no more looks until then
+        self.settled = False  # the last look found nothing to take before wake_at: that cannot change without activity, so no more looks until then
         self.grace, self.extend, self.max_extend, self.idle_full = grace, extend, max_extend, idle_full
         self.etag: str | None = None  # None = never looked (the first look only remembers it, but the start itself is activity)
         self.looked = False
@@ -96,21 +98,20 @@ class Gate:
         if busy:
             self._touch(now)
         full = now - self.activity < self.grace or now - self.last_full >= self.idle_full or now < self.extended_until
-        if self.wake_at and now >= self.wake_at:  # a job's not_before came due
-            self.wake_at = 0.0
-            self.extended_until = now + self.extend
+        if self.wake_at and now >= self.wake_at:  # work put back for later came due: a login may be needed first, so it gets the whole grace
+            self._touch(now)
             full = True
-        if not full and not self.wake_at and not self.nothing_waits and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.next_work:
+        if not full and not self.settled and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.next_work:
             self.checked_at = now
             try:
-                wait = self.next_work()
-                if wait is None:
-                    self.nothing_waits = True
-                if wait is not None and wait <= self.extend:
+                soonest, later = self.next_work()
+                # noted beside work that waits now: when that one cannot be taken before the cap, the later one still wakes the worker
+                self.wake_at = now + later if later is not None else 0.0
+                if soonest is not None and soonest <= self.extend:
                     self.extended_until = now + self.extend
                     full = True
-                elif wait is not None:
-                    self.wake_at = now + wait  # quiet until it is due
+                else:
+                    self.settled = True  # quiet until wake_at, or for good
             except Exception as e:  # noqa: BLE001  (not known: stay awake one more round, as before)
                 self._miss("queued look", e)
                 full = True
@@ -134,10 +135,10 @@ class Gate:
         self.activity = now
         self.wake_at = 0.0
         self.checked_at = 0.0
-        self.nothing_waits = False
+        self.settled = False
 
     def activity_now(self) -> None:
-        """A job was claimed or ended: stay in full mode for the grace."""
+        """A job was claimed or ended, or a login worked (its firm's cases can be taken now): stay in full mode for the grace."""
         self._touch(self.clock())
 
     _last_miss = -1e9
@@ -159,6 +160,13 @@ def is_quiet() -> bool:
     """True while the main loop runs quiet passes: threads that ask Neon on their own (alerts) wait for the next full pass."""
     g = GATE
     return bool(g and g.quiet)
+
+
+def logged_in() -> None:
+    """A Merimen login worked (main thread): the next passes are full, so the firm is seen connected and its waiting case is taken. Without this
+    the pass that logged in could be the last full one of the night, and the case waited for the next ring."""
+    if GATE is not None:
+        GATE.activity_now()
 
 
 def beat(worker_id: str, model: str, chrome_ok: bool, *, now=time.monotonic, opener=None) -> None:

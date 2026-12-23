@@ -78,10 +78,11 @@ class LeaseKeeper:
 
 _last_cleanup = [0.0]
 
-# org -> {"until", "n", "reason"}: a login check that was put back without a try (nothing was typed) is not asked for again at once.
-# Kept in this process only; the wait doubles from 2 s and is never longer than a minute.
+# org -> {"until", "n", "reason", "streak", "since", "mailed"}: a login check that was put back without a try (nothing was typed) is not asked
+# for again at once. Kept in this process only; the wait doubles from 2 s and is never longer than a minute.
 _verify_wait: dict[str, dict] = {}
 VERIFY_WAIT_MAX = 60
+CHECK_MAIL_AFTER = 600.0  # s a check has been put back for reasons on our side only (alerts.CHECK_WAITS): one mail to the operator
 
 
 # Which part of tick() was running, for the one log line when a tick fails (2026-11-27: the box only logged "tick DbError").
@@ -441,10 +442,54 @@ def _close_stale_checks(cfg: Config, repo) -> None:
         print("login check had no result: stopped, the login must be saved again", file=sys.stderr, flush=True)
 
 
-def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=time.monotonic) -> None:
+def _ask_merimen(cfg, repo, org: str, port: int, user: str, password: str, *, fetch_page, own_fetch, master: bytes, busy_orgs, put_back: list) -> dict:
+    """The saved login typed at most once, and what the page answered. `put_back` gets the reason when nothing was typed and the check must wait.
+    The tab that is open is looked at first, and nothing navigates it. The worker's own fresh tab (own_fetch: cdp.mjs login --relogin) is used when
+    that tab shows no login form, and at once when the saved user name is another one than the worker last logged in with: the open tab may
+    still hold that account's session."""
+    from .login_flow import page_result
+    from .login_page import RESULT_NOT_LOGIN_PAGE
+
+    nothing = {"offline": True, "submitted": False}
+    mark = _relogin_mod.user_mark(master, org, user)
+    other = bool(own_fetch) and _relogin_mod.other_user(org, mark)
+
+    def steps_running() -> bool:
+        # a new login ends the session that a running Merimen step of this firm works with. No new step of it is taken while a check waits
+        if not busy_orgs or org not in set(busy_orgs()):
+            return False
+        put_back.append("steps_running")
+        return True
+
+    if other and steps_running():
+        return nothing
+    try:
+        # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed. It is written at the
+        # last moment (the login is already decrypted), so a check that never reaches the page (key_mismatch) carries no mark; a mark
+        # that cannot be written means nothing is typed (review r4)
+        getattr(repo, "mark_typing", lambda _o: None)(org)
+    except DbError:
+        put_back.append("offline")
+        return nothing
+    page = None if other else fetch_page(user, password, port)
+    if own_fetch and (other or page_result(page) == RESULT_NOT_LOGIN_PAGE):
+        if steps_running():
+            return nothing
+        page = _relogin_mod.own_tab_login(cfg, org, port, user, password, own_fetch, other=other)
+        if other and _relogin_mod.outcome_of(page) == "session_live":
+            put_back.append("other_account_live")
+    if _relogin_mod.outcome_of(page) == "ok":
+        _relogin_mod.remember_user(cfg, org, mark)
+    return page
+
+
+def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=time.monotonic, launch=None, inspect=None, running=chrome_running,
+                own_fetch=None, busy_orgs=None) -> None:
     """At most one login check per tick, against the Chrome of the org's own account (fetch_page(user, password, port)).
-    A check that is put back (key_mismatch, not_login_page, offline, no_account) waits before it is taken again, and its reason goes
-    to stderr and to the audit table once, not every tick. Other orgs are not held up by it."""
+    A check that is put back (login_page.release_verify) waits before it is taken again, and its reason goes to stderr and to the audit
+    table once, not every tick. Other orgs are not held up by it. launch + inspect: a fixed account's Chrome that does not answer is started
+    here. own_fetch: the re-login's fetch, which types in a tab of its own (None = re-login off: only the open tab is looked at)."""
+    from . import alerts, doorbell
     from .login_flow import run_verify
     from .login_page import release_verify
 
@@ -466,11 +511,12 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
 
     pm = chrome_ports.current(cfg)
     account = pm.account(org)
+    expected = False  # this put-back ends by itself, or has a mail of its own
     if pm.is_auto(org) and account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
-        decision = release_verify("offline")
+        decision, expected = release_verify("offline"), True
     elif pm.is_auto(org) and (account in chrome_ports.STATE.scripts or account in (live := chrome_ports.live_script_keys())
                               or "*" in live):  # a batch script of this org runs in that Chrome (read now): no login under it
-        decision = release_verify("offline")
+        decision, expected = release_verify("offline"), True
     elif not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
         decision = release_verify("no_account")
     else:
@@ -495,22 +541,14 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             decision = release_verify("holder_unknown" if unknown else "shared_chrome")
         else:
             if chrome_ports.same_browser(port):
-                # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed.
-                # It is written at the last moment (the login is already decrypted), so a check that never reaches the page
-                # (key_mismatch) carries no mark; a mark that cannot be written means nothing is typed (review r4)
-                failed: list[bool] = []
-
-                def fetch(user, password):
-                    try:
-                        getattr(repo, "mark_typing", lambda _o: None)(org)
-                    except DbError:
-                        failed.append(True)
-                        return {"offline": True, "submitted": False}
-                    return fetch_page(user, password, port)
-
-                decision = run_verify(claimed, master, fetch)
-                if failed:
-                    decision = release_verify("offline")
+                put_back: list[str] = []
+                decision = run_verify(claimed, master, lambda user, password: _ask_merimen(
+                    cfg, repo, org, port, user, password, fetch_page=fetch_page, own_fetch=own_fetch, master=master, busy_orgs=busy_orgs, put_back=put_back))
+                if put_back:
+                    decision = release_verify(put_back[0])
+                if launch and decision.get("reason") == "offline" and not pm.is_auto(org) and inspect(port) is None:
+                    # sync_sessions starts Chrome only for a firm whose login was accepted once, so the first check of a new firm starts it
+                    _start_chrome(cfg, account, port, launch=launch, running=running, now=now)
             else:  # another Chrome answers on this auto port now: the login is never typed into it
                 decision = release_verify("offline")
     if decision.get("release"):
@@ -518,10 +556,13 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
         streak = (before.get("streak") or 0) + 1 if before["reason"] == reason else 1  # review r20: put-backs of THIS reason in a row
-        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason, "streak": streak}
+        since, mailed = None, bool(before.get("mailed"))
+        if reason in alerts.CHECK_WAITS and not expected:
+            since = t if before.get("since") is None else before["since"]
+            if not mailed and t - since >= CHECK_MAIL_AFTER:
+                mailed = alerts.login_check_waits(cfg, org, reason)
+        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason, "streak": streak, "since": since, "mailed": mailed}
         if reason in ("shared_chrome", "no_account") and streak >= 3:  # r17-r20: put back 3 times in a row for this same reason (not one blip): the operator is mailed
-            from . import alerts
-
             alerts.NO_CHROME[str(org)] = reason
             alerts.CHROME_OK.discard(str(org))
         if before["reason"] != reason:
@@ -532,10 +573,9 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         if decision.get("again"):
             print(f"login check: no clear answer from Merimen, it runs again (try {claimed.get('tries')})", file=sys.stderr, flush=True)
         if decision.get("verify_state") == "ok":
-            from . import alerts
-
             alerts.NO_CHROME.pop(str(org), None)  # review r18: its Chrome works now: a later loss may be mailed again
             alerts.CHROME_OK.add(str(org))
+            doorbell.logged_in()
             if not decision.get("session_live"):
                 RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
             with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over
@@ -568,6 +608,18 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
 # second time on the same profile only opens one more tab in the Chrome that is already there.
 _launched: dict[int, float] = {}
 LAUNCH_WAIT = 30.0
+
+
+def _start_chrome(cfg, account: str, port: int, *, launch, running, now) -> None:
+    """Start a fixed account's Chrome whose port does not answer. Not while a Chrome holds that profile (it is only slow), and at most once in
+    LAUNCH_WAIT. An auto Chrome is started by chrome_ports only."""
+    profile = profile_dir(cfg.state_dir, account)
+    if running(profile):
+        return
+    t = now()
+    if port not in _launched or t - _launched[port] >= LAUNCH_WAIT:
+        _launched[port] = t
+        launch(chrome_argv(cfg.chrome_bin, port, profile))
 
 # port -> the org whose Merimen session that Chrome holds (WORKER_SLOTS > 1, egm r17). Written when an org is found logged in there
 # with no holder yet, and only when no other org's login can have been typed into that Chrome (no other org with a session row or
@@ -867,8 +919,6 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
                 _held_shared(org, now)
                 continue
-        profile = profile_dir(cfg.state_dir, account)
-        argv = chrome_argv(cfg.chrome_bin, port, profile)
         info = inspect(port)  # ask the debugging port first: a Chrome that answers is never started again
         if getattr(cfg, "slots", 1) > 1:
             load_holders(cfg)
@@ -888,11 +938,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
                     _held_shared(org, now)
                     continue
-        if info is None and not auto_org and not running(profile):  # nor one that holds the profile but is slow to answer (an auto Chrome is started by chrome_ports only)
-            t = now()
-            if port not in _launched or t - _launched[port] >= LAUNCH_WAIT:
-                _launched[port] = t
-                launch(argv)
+        if info is None and not auto_org:
+            _start_chrome(cfg, account, port, launch=launch, running=running, now=now)
         if not info:
             repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="not_logged_in")
             if not relogin:  # with re-login active nobody is asked to log in by hand (owner 2026-11-28)
@@ -994,6 +1041,9 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 with SESSION_LOCK:
                     NO_LOGIN.discard(org)
             if got in ("ok", "session_live"):
+                from . import doorbell
+
+                doorbell.logged_in()
                 _busy_since.pop(org, None)
                 with SESSION_LOCK:
                     RELOGIN_OK[org] = now()
@@ -1016,7 +1066,8 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     host_stats.report(repo, cfg.worker_id, getattr(cfg, "slots", 1))
     if cfg.merimen_login and fetch_page and master:
         _at("claim_verify")
-        _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
+        _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now, launch=launch, inspect=inspect,  # a stop waits for the check (egm r15)
+                               own_fetch=relogin_fetch if cfg.merimen_relogin else None, busy_orgs=busy_orgs)
     _at("reclaim_stale")
     repo.reclaim_stale(cfg.lease_seconds, **({"running": running_ids()} if running_ids else {}))
     # only in the first minutes of this process: that is "the worker was restarted under a job". Later a row without a slot means

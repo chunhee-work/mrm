@@ -10,7 +10,8 @@ import sys
 from urllib.parse import parse_qs, urlparse
 
 
-MERIMEN_START = "https://www.merimen.com.my/claims/index.cfm"
+# with skip_browsertest=1, as cdp.mjs: without it a new tab shows Merimen's browser-test page, which has no login form
+MERIMEN_START = "https://www.merimen.com.my/claims/index.cfm?skip_browsertest=1"
 
 
 def is_logged_in_url(raw: str) -> bool:

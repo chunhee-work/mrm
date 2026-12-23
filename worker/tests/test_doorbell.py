@@ -51,7 +51,12 @@ class _Resp:
 
 
 def gate(bell, clock, queued=lambda: None, **kw):
-    return Gate(R, next_work=queued, clock=clock, opener=bell, **kw)
+    """queued() -> next_work()'s pair, or one number / None for a queue with one job in it."""
+    def pair():
+        v = queued()
+        return v if isinstance(v, tuple) else (v, v if v is not None and v > doorbell.EXTEND else None)
+
+    return Gate(R, next_work=pair, clock=clock, opener=bell, **kw)
 
 
 def test_start_is_full_then_quiet_after_grace():
@@ -238,6 +243,42 @@ def test_a_job_due_later_keeps_it_quiet_until_it_is_due():
     assert g.mode() == "quiet"
     c.t += 150  # past 400 s since the look
     assert g.mode() == "full"
+
+
+def test_work_that_comes_due_gets_the_whole_grace_for_a_login_and_the_claim_after_it(monkeypatch):
+    """The try of 02:00 came due, the pass logged in again (90 s) and was the last full one: the case waited for the next ring (review 2026-12-22)."""
+    c, b = Clock(), Bell()
+    g = gate(b, c, queued=lambda: 400.0)
+    monkeypatch.setattr(doorbell, "GATE", g)
+    g.mode()
+    c.t += 200
+    assert g.mode() == "quiet"
+    c.t += 401
+    assert g.mode() == "full"
+    c.t += 170  # the login took its time: still full, so the firm is seen connected and its case is taken
+    assert g.mode() == "full"
+    doorbell.logged_in()
+    c.t += 170
+    assert g.mode() == "full"
+    c.t += 30
+    assert g.mode() == "quiet"
+
+
+def test_work_for_later_wakes_the_worker_also_when_a_job_nobody_can_take_waits_beside_it():
+    c, b = Clock(), Bell()
+    due = c.t + 7200
+    g = gate(b, c, queued=lambda: (0.0, max(0.0, due - c.t)))  # one job waits for ever (no Chrome for its firm), one for its next try
+    while c.t < due - 60:
+        g.mode()
+        c.t += 30
+    assert g.mode() == "quiet"  # past the 30 min cap
+    c.t = due + 1
+    assert g.mode() == "full" and g.swept is False
+
+
+def test_logged_in_without_a_doorbell_does_nothing(monkeypatch):
+    monkeypatch.setattr(doorbell, "GATE", None)
+    doorbell.logged_in()
 
 
 def test_a_chrome_that_lost_its_login_wakes_the_pass_but_not_more_than_every_10_min():

@@ -211,12 +211,15 @@ class PgRepo:
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
-    def next_work(self, lease_seconds: int = 900) -> float | None:
+    def next_work(self, lease_seconds: int = 900) -> tuple[float | None, float | None]:
         """Seconds until the earliest work of a worker: a queued job (its not_before, 0 when due), a running one whose lease has run out
-        (0: reclaim_stale puts it back), or the check of a saved login (its next try, or the end of one that was cut off). None = nothing
-        waits. The doorbell gate keeps full mode while this is small (plan #273)."""
+        (0: reclaim_stale puts it back), or the check of a saved login (its next try, or the end of one that was cut off). And the same for the
+        earliest work that comes due later than doorbell.EXTEND. None = no such work. The doorbell gate keeps full mode while the first is
+        small, and wakes at the second (plan #273)."""
+        from .doorbell import EXTEND
+
         rows = self.db.execute(
-            """SELECT MIN(w) FROM (
+            """SELECT MIN(w), MIN(w) FILTER (WHERE w > %s) FROM (
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
                  UNION ALL
                  -- a running row counts with the time left on its lease (0 when stale): a job orphaned by a crash or a lost
@@ -229,9 +232,9 @@ class PgRepo:
                  FROM merimen_credentials WHERE verify_state = 'queued' AND login_attempts < """ + str(VERIFY_TRIES) + """
                  UNION ALL
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (updated_at + interval '15 minutes' - now()))) FROM merimen_credentials WHERE verify_state = 'checking'
-               ) t""", (int(lease_seconds), int(lease_seconds)))
-        v = rows[0][0] if rows else None
-        return None if v is None else float(v)
+               ) t""", (int(EXTEND), int(lease_seconds), int(lease_seconds)))
+        soonest, later = rows[0] if rows else (None, None)
+        return None if soonest is None else float(soonest), None if later is None else float(later)
 
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
         from . import doorbell

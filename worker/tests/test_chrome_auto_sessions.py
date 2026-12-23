@@ -218,6 +218,7 @@ def test_login_check_never_types_under_a_live_script(monkeypatch):
     loop._verify_wait.clear()
     try:
         loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), VRepo(), lambda u, p, port: typed.append(port), b"k" * 32)
+        assert loop._verify_wait["o2"]["since"] is None  # it ends with the script: not counted towards the operator's mail
     finally:
         loop._verify_wait.clear()
         cp.STATE.clear()

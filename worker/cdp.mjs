@@ -420,7 +420,8 @@ function refuseWrites() {
   }
 }
 
-// Which login path a command line runs. Only --relogin opens a tab; the save-time path never does.
+// Which login path a command line runs. Only --relogin opens a tab. The save-time check starts without it, and runs it as a second
+// step when the open tab shows no login form (loop.py _ask_merimen).
 export function loginRunner(argv) {
   return argv.includes("--relogin") ? runRelogin : runLogin;
 }

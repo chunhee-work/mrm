@@ -268,13 +268,16 @@ which the Delete rule reads.
   minutes to make room for a pull. The first job after a worker restart always pulls. The worker's own Python code changes only at its
   next restart.
 - **Doorbell.** The website writes a small file to R2 when there is work. The worker looks at that file, not at the database, so the
-  database can sleep (`doorbell.py`).
+  database can sleep (`doorbell.py`). A job or a login check that was put back for later wakes the worker at its time.
 - **Login.** The worker logs in with the firm's saved, encrypted login when a job needs Merimen. After a logout it logs in again at once
   and keeps trying until it works, with no limit (owner, 2026-12-15). The job is put back without losing a try and starts again within
   30 s to 15 min. This ends only when Merimen rejects the password, locks the account or asks for a code. Then nothing is typed until the
   user saves the login again, so that we do not lock the firm out.
 - **A newly saved login** is checked by one login. When Merimen gives no clear answer, the check is done again after 1 minute and after 20
-  minutes (Merimen locks an account for 15). Only the third unclear answer asks the user to save the login again.
+  minutes (Merimen locks an account for 15). Only the third unclear answer asks the user to save the login again. The worker opens the
+  firm's Chrome when it is not running, and a tab of its own when the open one shows no login form. A session of the firm's earlier
+  Merimen user is never taken for the new one: the new user is typed in a tab of its own, and the tabs of the earlier one are closed. When
+  nothing could be typed for 10 minutes, the operator gets a mail.
 - **Worker restart.** On a stop signal the worker takes no new job and ends the running scripts at once. Their jobs go back to the queue
   without using a try and later go on from what Merimen shows. The time limits are in `worker/README.md`.
 

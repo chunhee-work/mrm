@@ -7,7 +7,7 @@ import textwrap
 
 import pytest
 
-from autopilot_worker import loop
+from autopilot_worker import alerts, loop, relogin
 from autopilot_worker.config import Config
 from autopilot_worker.crypto import master_key, seal
 from autopilot_worker.db import to_numbered
@@ -527,6 +527,14 @@ def test_a_login_check_that_waits_wakes_the_sleeping_worker():
     assert 598 <= wait(("o1", "checking", 1, 5)) <= 600  # cut off in the middle: looked at again 15 minutes after it was taken
     assert 58 <= wait(("o1", "queued", 2, 2), ("o2", "queued", 1, 0)) <= 60
 
+    # and the earliest one that comes due later than the gate keeps looking (120 s): it wakes the worker when the first cannot be taken
+    def later(*rows):
+        v = run([q], seed=[SEED[0], _creds(*rows)])[0][0][1]
+        return None if v is None else round(float(v))
+
+    assert later(("o1", "queued", 0, 0)) is None and later(("o1", "queued", 1, 0)) is None
+    assert 1078 <= later(("o1", "queued", 2, 2), ("o2", "queued", 0, 0)) <= 1080
+
 
 @needs_pg
 def test_session_live_on_postgres_ends_ok_with_no_try_counted_and_resumes_paused_work():
@@ -597,3 +605,132 @@ def test_session_live_in_the_loop_is_finished_as_ok_without_mail_and_without_a_w
     org, d, mail = repo.finished[0]
     assert d["verify_state"] == "ok" and d["session_live"] is True and not d.get("release") and mail is None
     assert "org-1" not in loop._verify_wait
+
+
+# ---- the first check of a firm, and another Merimen user in the same Chrome (review 2026-12-22) ----
+
+OPEN = {"submitted": True, "url": "https://www.merimen.com.my/claims/index.cfm?CFID=1&RID=2", "text": "", "body": "", "has_password": False, "has_otp": False}
+NO_FORM = {"result": "not_login_page", "submitted": False}
+OFF = {"offline": True, "submitted": False}
+
+
+@pytest.fixture
+def tabs(monkeypatch):
+    """What the worker closed: ("closed", tab id), or ("others", id of the tab that stays)."""
+    import autopilot_worker.login_flow as lf
+
+    seen = []
+    monkeypatch.setattr(lf, "close_target", lambda port, tab, **k: seen.append(("closed", tab)))
+    monkeypatch.setattr(lf, "close_other_sessions", lambda port, keep, **k: seen.append(("others", keep)))
+    monkeypatch.setattr(lf, "close_kept_tab", lambda port, tab, **k: seen.append(("kept", tab)))
+    return seen
+
+
+def check(tmp_path, repo, open_tab, own_tab, *, switch="on", up=True, clock=lambda: 0.0, busy=None, launched=None):
+    """One pass as the main loop runs it. open_tab / own_tab: what the script answers for the tab that is open / in the worker's own tab."""
+    loop._last_cleanup[0] = 1e12
+    cfg = Config.from_env({"MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": switch, "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
+    loop.housekeeping(cfg, repo, launch=(launched if launched is not None else []).append, inspect=lambda p: {"urls": []} if up else None,
+                      fetch_page=open_tab, relogin_fetch=own_tab, master=KEY, busy_orgs=busy, now=clock)
+    return repo.finished[-1][1]
+
+
+def saved(user):
+    return VerifyRepo([{"org_id": "org-1", **seal(KEY, "org-1", user, "s3cret-pass")}])
+
+
+def test_a_check_that_meets_no_login_form_types_once_in_the_workers_own_tab(tmp_path, tabs):
+    typed = []
+    d = check(tmp_path, saved("first"), lambda u, p, port: NO_FORM, lambda u, p, port: typed.append((u, port)) or {**OPEN, "relogin_target": "T1"})
+    assert typed == [("first", 9222)] and d["verify_state"] == "ok" and not d.get("session_live")
+    assert relogin._own_tab == {"org-1": "T1"} and tabs == []  # that tab holds the session: it stays
+
+    d = check(tmp_path, saved("first"), lambda u, p, port: NO_FORM, lambda u, p, port: {**NO_FORM, "relogin_target": "T2"}, clock=lambda: 100.0)
+    assert d["release"] and d["reason"] == "not_login_page"
+    assert tabs == [("kept", "T1"), ("closed", "T2")]
+
+
+def test_with_the_relogin_switch_off_only_the_open_tab_is_looked_at(tmp_path, tabs):
+    asked = []
+    d = check(tmp_path, saved("first"), lambda u, p, port: NO_FORM, lambda u, p, port: asked.append(u), switch="off")
+    assert d["reason"] == "not_login_page" and asked == []
+
+
+def test_another_merimen_user_is_typed_and_never_takes_the_session_that_is_open(tmp_path, tabs):
+    """The firm saves its other Merimen account while the first one is logged in: the open tab's live session was taken for the new login, and
+    its cases were made in the old account."""
+    asked = []
+    d = check(tmp_path, saved("first"), lambda u, p, port: OPEN, lambda u, p, port: asked.append(u))
+    assert d["verify_state"] == "ok" and asked == []
+    # the same user saved again (with other capitals): the open session is accepted, as before
+    d = check(tmp_path, saved("FIRST "), lambda u, p, port: LIVE, lambda u, p, port: asked.append(u))
+    assert d["session_live"] is True and asked == []
+
+    opened = []
+    d = check(tmp_path, saved("second"), lambda u, p, port: opened.append(u) or LIVE, lambda u, p, port: asked.append(u) or {**OPEN, "relogin_target": "T2"})
+    assert opened == [] and asked == ["second"]
+    assert d["verify_state"] == "ok" and not d.get("session_live")
+    assert tabs == [("others", "T2")]  # no script can take its session from a tab of the earlier account
+    d = check(tmp_path, saved("second"), lambda u, p, port: LIVE, lambda u, p, port: asked.append(u))
+    assert d["session_live"] is True and asked == ["second"]
+
+
+def test_which_user_is_logged_in_survives_a_restart_and_the_name_is_not_kept(tmp_path, tabs):
+    check(tmp_path, saved("first"), lambda u, p, port: OPEN, None)
+    text = (tmp_path / relogin.SESSION_USER_FILE).read_text()
+    assert "org-1" in text and "first" not in text
+    relogin.reset()
+    assert not relogin.other_user("org-1", relogin.user_mark(KEY, "org-1", "second"))  # not known: a live session is accepted, as before
+    relogin.load_session_users(str(tmp_path))
+    assert relogin.other_user("org-1", relogin.user_mark(KEY, "org-1", "second"))
+    assert not relogin.other_user("org-1", relogin.user_mark(KEY, "org-1", "First"))
+
+
+def test_another_user_waits_for_the_running_steps_of_its_firm(tmp_path, tabs):
+    check(tmp_path, saved("first"), lambda u, p, port: OPEN, None)
+    repo, asked, marks = saved("second"), [], []
+    repo.mark_typing = marks.append
+    own = lambda u, p, port: asked.append(u) or {**OPEN, "relogin_target": "T2"}  # noqa: E731
+    d = check(tmp_path, repo, never_port, own, busy=lambda: {"org-1"})
+    assert d["release"] and d["reason"] == "steps_running" and asked == [] and marks == []
+    d = check(tmp_path, repo, never_port, own, busy=lambda: {"org-2"}, clock=lambda: 100.0)
+    assert d["verify_state"] == "ok" and asked == ["second"] and marks == ["org-1"]
+
+
+def test_a_live_session_of_the_earlier_user_is_put_back_and_told_to_the_operator_once(tmp_path, tabs, monkeypatch):
+    sent, takes = [], [False, True]
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@example.test")
+    monkeypatch.setattr(alerts, "_send", lambda cfg, to, subject, body: sent.append((to, body)) or takes[min(len(sent), 2) - 1])
+    check(tmp_path, saved("first"), lambda u, p, port: OPEN, None)
+    repo, t = saved("second"), [1000.0]
+    while t[0] < 1000 + 1800:
+        d = check(tmp_path, repo, never_port, lambda u, p, port: {**LIVE, "relogin_target": "T3"}, clock=lambda: t[0])
+        assert d["release"] and d["reason"] == "other_account_live"
+        if t[0] < 1000 + 600:
+            assert sent == []
+        t[0] += 61
+    assert ("closed", "T3") in tabs and relogin._own_tab == {}
+    assert [to for to, _ in sent] == ["ops@example.test"] * 2  # the first one was not taken by the mail service: sent again, then never more
+    assert "org-1" in sent[0][1] and "second" not in sent[0][1]
+    assert relogin.other_user("org-1", relogin.user_mark(KEY, "org-1", "second"))  # not accepted, so not remembered
+
+
+def test_every_reason_the_operator_reads_has_a_text_and_the_others_have_their_own_mail_or_end_by_themselves():
+    assert set(alerts.CHECK_WAITS) == {"offline", "not_login_page", "key_mismatch", "holder_unknown", "other_account_live"}
+
+
+def test_the_first_check_of_a_firm_starts_its_chrome_once(tmp_path):
+    """Before its first accepted login nothing else starts a firm's fixed Chrome: the check was put back as `offline` for ever."""
+    launched, repo = [], saved("first")
+    go = dict(launched=launched, up=False)
+    assert check(tmp_path, repo, lambda u, p, port: OFF, None, clock=lambda: 100.0, **go)["reason"] == "offline"
+    assert len(launched) == 1 and "--remote-debugging-port=9222" in launched[0] and "skip_browsertest=1" in launched[0][-1]
+    check(tmp_path, repo, lambda u, p, port: OFF, None, clock=lambda: 103.0, **go)
+    assert len(launched) == 1  # it is still starting
+    check(tmp_path, repo, lambda u, p, port: OFF, None, clock=lambda: 140.0, **go)
+    assert len(launched) == 2
+    check(tmp_path, repo, lambda u, p, port: OFF, None, clock=lambda: 240.0, launched=launched, up=True)
+    assert len(launched) == 2  # it answers: only the script failed
+    cfg = Config.from_env({"MERIMEN_LOGIN": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
+    loop.verify_once(cfg, repo, lambda u, p, port: OFF, KEY, now=lambda: 400.0, launch=launched.append, inspect=lambda p: None, running=lambda profile: True)
+    assert len(launched) == 2  # a Chrome that holds the profile is only slow to answer

@@ -5,8 +5,9 @@ opened (key_mismatch), no Merimen login page was open (not_login_page), Chrome o
 sent (offline), or the org has no Chrome (no_account). Once the form may have been sent, the try counts. An answer that could not be read
 then leads to another check later, up to login_page.VERIFY_TRIES tries for one saved password; every other answer is final.
 
-A tab where a person is already logged in (session_live) is not a try either: nothing is typed, the check ends "ok" like a login
-that went through, and the audit says the saved password was NOT tested."""
+A tab that is already logged in (session_live) is not a try either: nothing is typed, the check ends "ok" like a login that went
+through, and the audit says the saved password was NOT tested. loop.verify_once does not ask that tab when the saved user name is another one
+than the worker last logged in with: its session is then the firm's other Merimen account."""
 
 from __future__ import annotations
 
@@ -202,6 +203,28 @@ def close_kept_tab(port: int, target: str, *, opener=None) -> bool:
                 return True
             return False
     return False
+
+
+def close_other_sessions(port: int, keep: str, *, opener=None) -> int:
+    """After a login for another Merimen account: close every other tab of this Chrome that still shows a logged-in Merimen page. The batch
+    scripts take their session from the open tabs (tools/batch/mrm.py newest_session), so the old account's tab could win. Nothing is closed
+    while the tab `keep` (the new login's) is not there. Returns how many were closed; no address is logged."""
+    from urllib.request import urlopen
+
+    from .chrome import is_logged_in_url
+
+    opener = opener or urlopen
+    try:
+        with opener(f"http://127.0.0.1:{int(port)}/json/list", timeout=5) as r:
+            pages = [t for t in json.loads(r.read() or b"[]") if isinstance(t, dict) and t.get("type") == "page"]
+    except Exception:  # noqa: BLE001
+        return 0
+    if not any(str(t.get("id")) == str(keep) for t in pages):
+        return 0
+    old = [str(t.get("id")) for t in pages if str(t.get("id")) != str(keep) and is_logged_in_url(str(t.get("url") or ""))]
+    for tab in old:
+        close_target(port, tab, opener=opener)
+    return len(old)
 
 
 def relogin_fetch(script: str, *, popen=subprocess.Popen, timeout: float = 90, node: str = "node", environ=None, closer=close_target):

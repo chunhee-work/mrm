@@ -14,7 +14,7 @@
   1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
   2. `WORKER_ACCOUNTS`（worker 在哪个 Chrome 登录）和 `MRM_PORT_ACCOUNTS`（脚本在哪个 Chrome 干活）写同一个端口，用 9322 或更大；9222 到 9225 是 owner 自己的窗口。
   3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `~/apc-worker/home`。Mac 不能睡眠或登出。`HOME` 没设、或者还是登录用户自己的文件夹时，worker 拒绝启动（脚本会用到 owner 自己的 `~/mrm-bot`）。
-  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome。
+  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一个刚保存的 Merimen 登录等了 10 分钟还核对不了。
   5. 看 worker 启动时的头几行：每个开关它读成什么都会打印，写错的会有一行 WARNING。
   6. 先演练一个案件（`MERIMEN_DRYRUN=on`），再跑备用案件，最后才跑真的案件。
 
@@ -34,7 +34,7 @@
 
 只要 Chrome 回答了但没有任何标签页登录着 Merimen（例如 worker 或 Chrome 重启后，或 Merimen 把会话踢回登录页）（没有 `/claims/…` 加 `CFID` 和 `RID` 的页面），worker 就用用户在网站上保存的登录**自己**再登录一次。没有人需要手动登录（开关打开、而且 worker 能读到 `MERIMEN_CRED_KEY` 时，worker 不再写「请手动登录」的 `NEED_LOGIN` 提示，开关打开前留下的旧提示也会在 Chrome 没登录或调试口不回应时被删掉；`WORKER_STATE` 不要设成 `~/mrm-bot/state`，否则会删掉 mrm-bot 自己的同名提示；开关打开后它又出现，就去查 `MERIMEN_LOGIN=on` 和 `MERIMEN_CRED_KEY`（没设或格式不对都会这样）。默认关；还要 `MERIMEN_LOGIN=on`。代码在 `relogin.py` 和 `cdp.mjs login --relogin`。
 
-- 只在 worker **自己新开的一个标签页**里打字（打开 `https://www.merimen.com.my/claims/index.cfm?skip_browsertest=1`，不带这个参数时新标签页只会看到浏览器检测页、没有登录框），别的标签页不导航、不打字、不关（唯一例外：打开自己的标签页失败时，会关掉这期间新出现、地址正好是起始页的那个标签页）。没登录成功（成功或已登录着都会留下）就把自己的标签页关掉（但绝不关最后一个标签页，那会关掉 Chrome 窗口）；超时被杀时 worker 按标签页 id 关掉它。上次成功留下的自己的标签页，下次重试前如果已经退出登录（仍是 Merimen `/claims/` 页面）会被关掉；但它只记在当前 worker 进程里（重启后就不记得），而且是最后一个标签页时也不关。
+- 只在 worker **自己新开的一个标签页**里打字（打开 `https://www.merimen.com.my/claims/index.cfm?skip_browsertest=1`，不带这个参数时新标签页只会看到浏览器检测页、没有登录框），别的标签页不导航、不打字、不关（唯一例外：打开自己的标签页失败时，会关掉这期间新出现、地址正好是起始页的那个标签页）。没登录成功（成功或已登录着都会留下）就把自己的标签页关掉（但绝不关最后一个标签页，那会关掉 Chrome 窗口）；超时被杀时 worker 按标签页 id 关掉它。上次成功留下的自己的标签页，下次重试前如果已经退出登录（仍是 Merimen `/claims/` 页面）会被关掉（它的 id 记在 state 目录的 `relogin_own_tabs.json`，重启后也认得；是最后一个标签页时不关）。
 - 只有保存的登录是 `ok` 且没被封、机构的 gate 是 ready（设置 + 同意书）、`EXT_CONNECT=on`、这个机构在 `WORKER_ACCOUNTS` / `WORKER_ORG_ACCOUNTS` 里有账号和端口、worker 能读到 `MERIMEN_CRED_KEY`（密钥不对时照样会试，每 60 秒写一对 `relogin_try` + `relogin_key_mismatch`，什么都不打）、`worker_sessions` 里这个机构的行是 `wanted='start'`（用户停掉的机构不会试）、Chrome 回答、0 个已登录标签页时才会试。机构映射到 9222（旧的默认值；生产上的自动化 Chrome 用 9322 起的端口，9222 是 owner 自己的 Chrome）时也照样在 9222 那个 Chrome 里试：只用自己新开的标签页，不关窗口；所以不要再在那个窗口里跑 `relogin.mjs` 或手动输密码，那些失败不算在 worker 的限制里。每个 tick 最多一次真正的尝试；被拒的机构把机会让给下一个。
 - 限制（2026-12-15 老板：被踢出后立刻重新登录，没有上限，一直试到成功）：没有冷却、没有每日次数上限、没有「没有明确回复」的封锁、没有连续放回的限制。唯一的等待：3 分钟内刚打过字、还没写下结果行的那一次（比如 worker 在打字后被杀死），会让下一次预约等一等，避免把可能被拒的密码立刻再打一遍。每次尝试之间 loop 至少隔 5 秒；打不了字的情况（密钥不对、保存的登录读不出来）隔 60 秒再问。
 - 没有明确回复：写下 `relogin_typed` + `relogin_unclear`，不封、不停、不发邮件，下一个 tick 再试。密钥不对时 detail 显示 `relogin_stopped`（什么都没打）。
@@ -50,22 +50,28 @@
 - 一个机构只能由一个 worker 进程负责（别给同一个机构再开一个 worker），否则保存时检查和自动重新登录之间没有先后保证。
 - 回退：`MERIMEN_RELOGIN=off` 再重启 worker。注意这会连自动重新登录一起关掉：下次被登出后这个机构停在 `waiting_login`，任务不会被领取，而按 owner 规定没人手动登录，案件会一直等到开关重新打开，所以只在要紧急停掉所有自动登录、并且 owner 同意时用。只想撤回「做到一半被登出」那部分（PR #147），就 revert 那个 PR，自动重新登录照旧开着。回退以后上面那条 SQL 禁令仍然有效；已写下的封锁（blocked）、暂停和审计记录也都保留。
 
-核对保存的登录的规则（`cdp.mjs login` + `login_flow.py`）：
+核对保存的登录的规则（`cdp.mjs login` + `login_flow.py`，由 `loop.verify_once` 调用）：
 
+- 先看已经打开的第一个 Merimen 标签页，不导航它。它没有登录框时（`MERIMEN_RELOGIN=on`），改在 worker 自己新开的标签页里打，规则和自动重新登录的标签页一样。登录成功的标签页留着。
+- **换成另一个 Merimen 用户**：保存的用户名和 worker 上一次在这个机构的 Chrome 里登录成功的不一样时，打开着的标签页可能还是旧账号，所以不看它，直接在自己的标签页里打；成功后把旧账号的已登录标签页关掉，脚本就不会用到旧账号的会话。上一次的用户名只存一个用 `MERIMEN_CRED_KEY` 算的哈希（state 目录的 `session_user.json`），不存名字；还没有记录时，照旧接受已经登录着的会话。
 - 只在 Merimen 自己的登录页上打字。登录页的判定（全部满足才算）：标签页的 origin 正好是 `https://www.merimen.com.my`（解析整个地址，不看地址里有没有这几个字）；页面**不是**已登录页（已登录页 = `/claims/…` 加 `CFID` 和 `RID`，和别处用的是同一条规则）；页面上**恰好一个**可见的密码框；**同一个 form 里**恰好一个可见的用户名文本框和一个可见的登录按钮。隐藏的 input 永远不当按钮。少一样就什么都不打，结果是 `not_login_page`。已登录页上的密码框（例如改密码页）不会被填。绝不点 Logout。
-- `session_live`：Chrome 里已经登录着 Merimen（已登录页，没有任何密码框）。什么都不打，核对按「成功」结束（`verify_state = 'ok'`，不封、不发邮件、不算一次尝试），审计表写一行 `login_session_live`。
+- `session_live`：Chrome 里已经登录着 Merimen（已登录页，没有任何密码框），而且不是上面说的旧账号。什么都不打，核对按「成功」结束（`verify_state = 'ok'`，不封、不发邮件、不算一次尝试），审计表写一行 `login_session_live`。
   注意：这种情况下**保存的密码没有被验证过**，只说明这台机器的 Chrome 现在是登录着的。
 - 提交之后只读不动（不点、不打字），每秒看一次，最多约 15 秒，等地址或页面变了再判断；「Continue Session」之类的页面上什么都不点。等完还看不明白就是 `unknown`。
 - 脚本整体限时 90 秒。超时后先杀掉脚本，再把它已经写出的内容全部读完再判断；超时后读不到输出一律当 `unknown`（没有明确回复，算打过一次）。
 - 脚本在打字**之前**先写一行 `{"submitted": true}`。之后任何失败（读不到结果、超时、脚本崩溃）一律是「没有明确回复」，算打过一次：
   - 第一次、第二次：核对放回 `queued`，次数留着（`login_attempts`），审计写 `login_unclear`，不封、不暂停、不发邮件。隔 1 分钟、20 分钟再试（`login_page.VERIFY_WAITS`；20 分钟比 Merimen 的锁定时间长）。再试时 Chrome 里已经登录着，就什么都不打、直接通过。门铃模式下 worker 会为这两次自己醒来。
   - 第三次：`verify_state = 'unknown'`、`blocked = true`、该机构的 Merimen job 暂停、案子进 `waiting_user`，等用户重新保存登录。时间线和邮件写的是「Merimen 没有明确回复」，不说密码不对。
-- 「什么都没打」的四种情况会把核对放回 `queued`（这一次不算，之前打过的照算；不封、不暂停、不发邮件）：
+- 「什么都没打」的情况会把核对放回 `queued`（这一次不算，之前打过的照算；不封、不暂停、不发邮件给用户）：
   - `key_mismatch`：保存的登录用这台 worker 的 `MERIMEN_CRED_KEY` 解不开（网站和 worker 的密钥不一样，或那一行坏了）。**要修的是密钥，不是用户的密码。**
-  - `not_login_page`：没有打开着的 Merimen 登录页，也不是 `session_live`。
-  - `offline`：Chrome 的调试口连不上，或脚本在提交之前就停了。
+  - `not_login_page`：Merimen 没有显示登录页（开了自动重新登录时，worker 自己的标签页里也没有），也不是 `session_live`。
+  - `offline`：Chrome 的调试口连不上，或脚本在提交之前就停了。固定账号（`WORKER_ACCOUNTS`）的 Chrome 没有开着时，worker 就把它打开，过几秒再核对。
   - `no_account`：这个机构在这台 worker 上没有对应的 Chrome 配置（`WORKER_ACCOUNTS`）。核对只用该机构自己那份配置的调试口，不会借用第一份。
+  - `shared_chrome` / `holder_unknown`：那个 Chrome 里是另一个机构的登录 / 数据库没有回答是谁的（多槽模式）。
+  - `steps_running`：要在自己的标签页里打，但这个机构还有 Merimen 步骤在跑；新登录会把它踢出去，所以等它跑完（核对排着时不会领它的新步骤）。
+  - `other_account_live`：换了用户，但 Merimen 在新标签页里仍显示旧账号登录着。
 - 被放回的核对不会每 2 秒再领一次：同一机构先等 2 秒，每次加倍，最长 60 秒（只记在进程里），其它机构不受影响。原因在 stderr 打一行，并在 `merimen_cred_audit` 写一行 `login_released_<原因>`；同一原因只写一次，不是每个 tick 一行。状态先单独改回 `queued`，审计行之后另写：审计写不进去（例如缺权限）只在 stderr 打一行错误类名，核对照样放回；`login_session_live` 也一样。查法：`SELECT org_id, action, at FROM merimen_cred_audit WHERE action LIKE 'login_released_%' ORDER BY at DESC LIMIT 20;`
+- 一个核对因为我们这边的原因（`offline`、`not_login_page`、`key_mismatch`、`holder_unknown`、`other_account_live`）连续放回 10 分钟，就寄一封邮件到 `WORKER_ALERT_EMAIL`，写明原因；用户不用做事，worker 照样一直试。`no_account` / `shared_chrome` 有自己的「没有 Chrome」邮件。
 
 之后某个案子登录失败（例如用户在 Merimen 改了密码）：该机构的登录标成无效，Phase A / B / checks 暂停，案子状态改为 `waiting_user`，时间线写中英两句。网站在案子页和连接页用当前语言显示横幅。用户重新保存并且核对成功后，暂停的 job 自动回到 `queued`。可选：配置了 `RESEND_API_KEY` 和 `EMAIL_FROM` 时发一封双语邮件，正文里没有密码。
 
@@ -229,7 +235,7 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 每次手动 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
-- 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
+- 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静（登录成功也算）、还有排队的 job（最多 30 分钟）、「稍后再试」的 job 或登录核对到时间了（它自己醒来，再走 180 秒完整的，够重新登录加领案子）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
 - 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样（只有 keepalive 线程例外：review r26 起一直在跑）。R2 出错一律当作门铃响了（走完整一轮）。
 - Merimen 的「Continue Session」点击一直由独立线程负责（两种槽数、开不开门铃都一样；review r26）。
 - 回滚：去掉 `WORKER_DOORBELL`，重启 worker。
