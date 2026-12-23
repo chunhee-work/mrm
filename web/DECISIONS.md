@@ -271,3 +271,6 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - **"Cost this month" for Claude = only what no grant covered**, worked out day by day from Anthropic's bill, not the whole month once a grant ends.
 - **Freshness:** Anthropic's bill lags (usually up to 4 h, at most 24 h), so our own count since its last complete hour is added; the page prints "as of". The Mac mini's and GitHub's own Claude use is only seen once Anthropic bills it. No API reads the bought balance: it stays a hand-read number (`ANTHROPIC_PURCHASED_USD` / `_AS_OF`), less the paid use since.
 - The analytics endpoint takes at most 31 days a request and cuts ranges to whole buckets, so it is asked in 31-day pieces plus hour buckets for the last two days; rows after its "complete until" hour are left out, as our own count starts there (one longer request risked the old report, with no key split and no "complete until").
+
+## 2026-12-23: Health no longer asks for EXT_CONNECT on the website
+- The website's `EXT_CONNECT` only opens the old in-page Merimen window (`/connection`, `/api/ext/browser/*`), off since 2026-11-21. The first-page details card saves the login without it. With it on, the 5-minute sweep would query Neon and keep it awake. The Mac mini worker reads its own `EXT_CONNECT`; the website cannot see that one.
