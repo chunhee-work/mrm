@@ -498,6 +498,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     inFrame(0.42, 0.02, DOCK_DEPTH * 0.55, spare.position);
     spare.intensity = wordUp * look.logo.key;
+    // the word is as bright as a lamp at rest, but it must not glow: its letters stay sharp
+    bloom.threshold = lerp(look.picture.bloom.threshold, look.logo.glows ?? look.picture.bloom.threshold, Math.min(1, wordUp * 1.5));
   }
 
   function resize() {

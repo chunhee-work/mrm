@@ -24,7 +24,8 @@ export type Logo3D = {
   dispose(): void;
 };
 
-const DEPTH = 150;
+// thin enough that the word reads as the flat logo with an edge to it, not as a row of blocks
+const DEPTH = 70;
 const BEVEL = 11;
 /** the ring's hole, and the ball in it */
 const O_INNER = 172;

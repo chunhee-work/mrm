@@ -79,7 +79,8 @@ export type Look = {
   papers: { light: number; sheen: number };
   /** the head lamps when they are on: a small hot core and a soft round halo (strength, and width in metres), the light on the floor, and how many times brighter each of their pieces gets */
   lamps: { color: V3; core: number; coreWide: number; halo: number; haloWide: number; floor: number; up: Record<string, number> };
-  logo: { color: number; roughness: number; coat: number; lift: number; env: number; key: number };
+  /** the 3D wordmark. `lift` is its own light: only well above 1 it shows as white. While it stands there nothing below `glows` glows, so that the word stays crisp and only the lamps have a glow round them */
+  logo: { color: number; roughness: number; coat: number; lift: number; env: number; key: number; glows?: number };
 };
 
 const NIGHT: Look = {
@@ -147,8 +148,8 @@ const NIGHT: Look = {
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
   machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.05, env: 1.3, slot: [0.9, 1.6], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },
-  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.07, up: { drl: 1.7, headGlow: 6, grilleLed: 1.5 } },
-  logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 0.55, env: 0.7, key: 1.0 },
+  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.07, up: { drl: 2.2, headGlow: 8.5, grilleLed: 1.5 } },
+  logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 1.25, env: 0.7, key: 1.0, glows: 2.0 },
 };
 
 export const LOOKS = { night: NIGHT };
