@@ -68,7 +68,7 @@ and is written down in `review_context.md`. No finding was contested.
 | ST-M7 | Major | The Estimate Details page never loads, yet the case ends ready for good | Fixed (d148489) |
 | ST-M8 | Major | A plan file that is not valid JSON fails nine times | Fixed (d148489) |
 | ST-M9 | Major | A bumper sensor row planned at 3 or 4 is set to 2 | Fixed (1c05fa0) |
-| ST-M10 | Major | A case ticked before the record existed: nothing is taken off, the timeline says it was | Fixed (d148489): a note |
+| ST-M10 | Major | A case ticked before the record existed: nothing is taken off, the timeline says it was | Fixed (d148489): a note. The note went away again with 9e91a27 and is not needed (round 4, PH4-M2): no case that can still change was ever ticked by the old version |
 | ST-M11 | Major | The quantity 2 `finish.py` gave one row stays when the other side comes | Fixed (1c05fa0) |
 | ST-N1, N4 | Nit | False or missing lines about manual rows | Fixed (d148489) |
 | ST-N2, N5, N7..N13 | Nit | Record, take-off and labels: rare wrong lines or rows | Fixed (1ec2add, 1c05fa0, 5507e55) |

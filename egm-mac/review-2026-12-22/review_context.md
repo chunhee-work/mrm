@@ -14,6 +14,7 @@ Later owner decisions:
 - 2026-12-15: planner keeps web search; one mail to the operator per stop that only we can fix (built 2026-12-22, `worker/autopilot_worker/alerts.py`;
   the three mail settings of the host are `plan.md` N1.9); slots stay 20.
 - A read-only re-open check after case create and a "close case" button for a blocked plate are separate plans, not built yet.
+- 2026-12-15, built 2026-12-23: nothing is created in Merimen while a case of the plate is open there, whoever made it.
 Host: macOS, the worker's Python is 3.10 or newer (`setup.sh` checks it; CI also compiles the production Python files on 3.9). The database, the
 live host's switch values and Merimen itself cannot be seen by reviewers.
 
@@ -57,18 +58,42 @@ Accepted with the third round (2026-12-23), not findings:
 - Step window: while Phase A runs, it stays on its first Merimen steps, because the batch scripts write their lines at the end.
 - Photo page: two tabs on the same photo can show one "changed elsewhere" message.
 - Chrome: a hanging Chrome is never closed by the worker (`CLAUDE.md`). Two short silences about 30 minutes apart in a quiet night can give one
-  mail too many. For a worker that is stopped the page's sentence stays for up to 35 minutes.
-- Same plate: a second case of one claim is not put back by the operator; a new claim waits until the earlier case has left the worklist
-  (`worker/README.md`). A first case that was deleted or has failed after a Create with no known result holds the plate for 3 days.
-- The marks against a second Merimen case are files on one disk until `plan.md` N1.2 is built; the planner's list of denied folders is made when the run
-  starts (`plan.md` N1.1); the worker does not restart itself after a pull (candidate, `plan.md` §A4).
+  mail too many. For a worker that is stopped the page's sentence goes after 5 minutes.
+- Same plate: a second case of one claim is not put back by the operator; a new claim is released by the operator with the mark
+  `create_ok_<PLATE>` (`worker/README.md`). A first case that was deleted or has failed after a Create with no known result holds the plate for
+  3 days.
+- The marks against a second Merimen case are files on one disk until the rest of `plan.md` N1.2 is built (the database knows since round 4 only that
+  Create was pressed with no known result); the planner's list of denied folders is made when the run starts (`plan.md` N1.1); the worker does not
+  restart itself after a pull (candidate, `plan.md` §A4).
 - `APPLYALL` and `LABOUR_TABLE` are off and stay in the code until the owner decides (`plan.md` N1.11). Findings that need one of them switched on are at
   most a Nit.
 - The candidates in `plan.md` §A4 are known and not decided. Naming one of them again is not a finding.
 - The test case 22322366 of `CLAUDE.md` holds a real claim. The owner was asked on 2026-12-18 which case is allowed for tests.
+
+Accepted with the fourth round (2026-12-23), not findings:
+- Create: a new accident of a car whose earlier case is still open in Merimen stops for our side too; the operator compares the at-fault cars. A create
+  mark of another batch folder that nobody can read holds the plate for 3 days. What the account's personal worklist does not show is not seen (risk
+  row of the design).
+- Documents: while the list does not load nothing is uploaded blindly (owner, 2026-12-14: a list that is short or unreadable never stops a case). While
+  none of the case's documents is in Merimen, Phase A is put back twice, then goes on with a note.
+- Photos of an upload that had to be killed at its time limit are not sent again by any run (never the same photo twice, owner 2026-11-29); a note names
+  what is missing.
+- Step 2: when a ticked part has no row on the estimate, Next is pressed once more on every run, also the first one. In 20 of 217 submitted estimates a
+  ticked part has no row at all, so those cases pay for one more press. On a page where no part was ticked before the run, a Save that lost two or more
+  new parts twice counts as a Save that kept nothing: put back, never passed.
+- Waiting at night: work that nobody can take is looked at after 30 minutes, after 1 more hour, then every 2 hours (`doorbell.py`). A case that waits
+  for another case of its plate costs the same looks. A ring that R2 did not take is made up for by the next query of that website server; when that
+  server gets none, the next write of anybody or the daily look finds the work.
+- The keys of the two AI services stay in the scripts' environment on purpose (`test_agent.py` pins it).
+- Stopped cases are started again with a command (`python -m autopilot_worker.again`), not on a page.
+- The number of planner runs a case with refused plans can use has no limit of its own (candidate, `plan.md` §A4).
 
 Measured, so not to be raised again without a new measurement:
 - In Chromium a page function waits while a form is on its way (a pending main-frame navigation), so a script can neither give up nor press OK
   again in that time. The tests that show it are in `tools/mrm-test`.
 - A new connection to a running Chrome (`connectOverCDP`) waits until every tab of it has its server's answer, and gives up after 30 s. Such a
   script has done nothing, so starting it again is safe (`tools/batch/mrm.py`, `HELD`).
+- A page that uploads goes on sending after the script that opened it is gone; closing the page ends it.
+- Names of parts, on 217 submitted estimates (`tools/mrm-bot/labour_all.json`, 5,429 ticked parts) and the real rows of
+  `tools/merimen-part-prices-data.md`: a label on Select Parts reads `CODE [bracket] Name (number)`, its row on the estimate `Name [bracket]`, without the
+  bracket for `[All]`; "- as above -" is a variant of the item with the same code. `side_guard.part_names` finds the exact row name for 4,776 parts.
