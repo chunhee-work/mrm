@@ -92,6 +92,8 @@ export function buildSurface(look: Look): Surface {
           float d = vCarAt.x - uScan.x;
           vec3 toBall = uBall - vCarAt;
           float faces = smoothstep( -0.04, 0.3, dot( nCar, toBall ) / max( length( toBall ), 1e-3 ) );
+          // low on the far side the car itself stands in the way: without this its inner faces show lit under the near sill
+          faces *= 1.0 - smoothstep( 0.1, 0.3, vCarAt.z ) * smoothstep( 0.0, 0.2, max( - nCar.z, nCar.y ) ) * ( 1.0 - smoothstep( 0.75, 0.9, vCarAt.y ) );
           float wide = max( uScanLine.y * slope, 1.0 * along );
           float line = exp( - sq( d / wide ) );
           float beside = exp( - abs( d ) / ( uScanLine.w * slope * ( d > 0.0 ? 0.6 : 1.4 ) + along ) );
