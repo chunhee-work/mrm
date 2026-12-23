@@ -20,16 +20,21 @@ import { canDrawLive3D } from "@/lib/gpu";
  * and not after a minute without a scroll, a pointer or a key.
  */
 
+// The stage has two settings, for the words and for the 3D room alike: the wide one (words beside the picture) and the upright one
+// (words above it). A phone held sideways gets the wide one. The same rule as `wide:` in tailwind.config.ts and `.poster` in globals.css.
+const WIDE = "(min-width: 768px), (min-aspect-ratio: 3/2)";
 const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 // For each block of words: come in from a to b, hold, leave from c to d (in t). No two are ever on the screen together,
 // and each is gone before the picture moves into its place.
 const WINDOWS: [number, number, number, number][] = [
   [-1, -1, 0.045, 0.105],
-  [0.125, 0.18, 0.25, 0.29],
+  [0.13, 0.185, 0.22, 0.245],
   [0.37, 0.43, 0.49, 0.53],
   [0.62, 0.68, 0.775, 0.83],
   [0.9, 0.96, 2, 2],
 ];
+// Upright, the Upload words stand above the picture and nothing passes behind them: they stay until the last sheets are in.
+const UPLOAD_UPRIGHT: [number, number, number, number] = [0.125, 0.18, 0.25, 0.29];
 // where each of the four progress dots becomes the current one (the last value only closes the list)
 const MARKS = [0.1, 0.33, 0.56, 0.84, 1.1];
 
@@ -64,6 +69,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
   const oRef = useRef<SVGGElement>(null);
   const repaint = useRef<(() => void) | null>(null);
   const [mode, setMode] = useState<Mode>("boot");
+  // how often the phone was turned round, and the stop it was nearest to: the room is built again in its other setting, that stop's picture stands in meanwhile
+  const [turned, setTurned] = useState({ times: 0, stop: 0 });
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -81,17 +88,24 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let alive = true;
     let visible = true;
     let awakeUntil = 0;
-    let t = 0;
-    let target = 0;
+    let t: number = STOPS[turned.stop]; // while the room is being built: the moment of the picture and the words that stand in for it
+    let target = t;
     let last = 0;
     let slow = 0;
+    const light = section.nextElementSibling;
+    let at = 0; // the place in the scroll: 0 to 1 over the four moves, more once they are over
+    let into = 0; // how far into the light part below, as a share of its height
+    let tall = 0; // the stage's height when those two were measured
+    const wide = window.matchMedia(WIDE);
+    const built = wide.matches; // the setting this room is made in
 
     const paint = (tt: number) => {
       for (let i = 0; i < 5; i++) {
         const el = blockRefs.current[i];
         if (!el) continue;
-        const [wa, wb, wc, wd] = WINDOWS[i];
-        const on = alphaAt(tt, WINDOWS[i]) >= 0.01;
+        const when = i === 1 && !wide.matches ? UPLOAD_UPRIGHT : WINDOWS[i];
+        const [wa, wb, wc, wd] = when;
+        const on = alphaAt(tt, when) >= 0.01;
         // a block nobody sees keeps its words for a screen reader, but not its link (see the class on the block)
         el.toggleAttribute("data-on", on);
         el.style.opacity = on ? "1" : "0";
@@ -124,7 +138,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         let x = 0;
         for (let k = 0; k < 4; k++) {
           const dot = dotRefs.current[k];
-          const open = passed(k) - passed(k + 1);
+          const open = (k ? passed(k) : 1) - passed(k + 1); // the first one comes in open: four small dots do not fill the pill
           const w = 8 + 36 * open;
           if (dot) {
             dot.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
@@ -140,11 +154,15 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     };
     repaint.current = () => paint(t);
 
+    // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
+    const travel = () => section.offsetHeight - 2.25 * stage.offsetHeight;
     const measure = () => {
-      const r = section.getBoundingClientRect();
-      // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
-      const travel = r.height - 2.25 * stage.offsetHeight;
-      target = tOfScroll(travel > 0 ? -r.top / travel : 0);
+      // a phone was just turned round: this room is on its way out, and `at` still tells where it was
+      if (wide.matches !== built) return;
+      tall = stage.offsetHeight;
+      at = travel() > 0 ? -section.getBoundingClientRect().top / travel() : 0;
+      into = light ? -light.getBoundingClientRect().top / light.clientHeight : 0;
+      target = tOfScroll(at);
     };
 
     // the loop runs only while the stage is on screen, the tab is showing and someone has touched the page lately
@@ -176,8 +194,26 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     };
     const onPointerGone = () => bay?.setPointer(0, 0);
     const onScroll = () => { measure(); wake(); };
-    const onResize = () => { bay?.resize(); measure(); paint(t); wake(); };
+    // The section is as tall as the window makes it, so in a window of another height (a tablet or a phone turned round, a window dragged)
+    // the same scroll position is another place: a phone turned at Scan landed at the ending. Go to the place p instead, or, once the
+    // light part has begun to come up, as far into that as before.
+    const stay = (p: number) => {
+      if (p < 1.05) window.scrollBy(0, section.getBoundingClientRect().top + p * travel());
+      else if (light) window.scrollBy(0, light.getBoundingClientRect().top + into * light.clientHeight);
+    };
+    const onResize = () => {
+      bay?.resize();
+      if (stage.offsetHeight !== tall && wide.matches === built) stay(at);
+      measure(); paint(t); wake();
+    };
     const onShown = () => { if (!document.hidden) wake(); };
+    const onTurn = () => {
+      const stop = Math.round(clamp01(at) * 4);
+      stay(at < 1.05 ? stop / 4 : at);
+      paint(STOPS[stop]);
+      setMode("boot");
+      setTurned((was) => ({ times: was.times + 1, stop }));
+    };
     // the ending's button can get the keyboard while the light part lies over it: scroll back until it is clear
     const onFocus = () => { const over = 2 * stage.offsetHeight - section.getBoundingClientRect().bottom; if (over > 0) window.scrollBy(0, -over); };
     const io = new IntersectionObserver((es) => {
@@ -188,13 +224,39 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       run();
     });
 
+    // the end of this room: the page goes, the phone was turned, or it could not be built
+    const quit = () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      wide.removeEventListener("change", onTurn);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+      document.removeEventListener("visibilitychange", onShown);
+      document.documentElement.removeEventListener("pointerleave", onPointerGone);
+      stage.removeEventListener("focusin", onFocus);
+      repaint.current = null;
+      bay?.dispose();
+      bay = null;
+    };
+
+    wide.addEventListener("change", onTurn);
+    if (!capture) {
+      // from the start, not only once the room stands: a phone turned while it is still being built keeps its place as well
+      measure();
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", onResize);
+    }
     (async () => {
       try {
         const { createBay } = await import("./bay");
         if (!alive) return;
         // ?still=1&bot=face (or lens): a script may ask for the other ball, to picture the two side by side
         const asked = capture ? new URLSearchParams(window.location.search).get("bot") : null;
-        const made = await createBay(canvas, { mobile: window.matchMedia("(max-width: 767px)").matches, bot: asked === "face" || asked === "lens" ? asked : undefined });
+        const made = await createBay(canvas, { mobile: !wide.matches, bot: asked === "face" || asked === "lens" ? asked : undefined });
         if (!alive) { made.dispose(); return; }
         bay = made;
         measure();
@@ -212,8 +274,6 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
           w.__bayReady = true;
           return;
         }
-        window.addEventListener("scroll", onScroll, { passive: true });
-        window.addEventListener("resize", onResize);
         window.addEventListener("pointermove", onPointer, { passive: true });
         window.addEventListener("pointerdown", wake, { passive: true });
         window.addEventListener("keydown", wake);
@@ -223,26 +283,12 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         io.observe(seenRef.current ?? section);
         wake();
       } catch {
-        if (alive) setMode("still");
+        // the still pictures are an ordinary page: nothing here may move it any more
+        if (alive) { quit(); setMode("still"); }
       }
     })();
-
-    return () => {
-      alive = false;
-      cancelAnimationFrame(raf);
-      io.disconnect();
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
-      window.removeEventListener("pointermove", onPointer);
-      window.removeEventListener("pointerdown", wake);
-      window.removeEventListener("keydown", wake);
-      document.removeEventListener("visibilitychange", onShown);
-      document.documentElement.removeEventListener("pointerleave", onPointerGone);
-      stage.removeEventListener("focusin", onFocus);
-      repaint.current = null;
-      bay?.dispose();
-    };
-  }, []);
+    return quit;
+  }, [turned]);
 
   // another language brings new pieces of text: put them where the scroll has them
   useEffect(() => { repaint.current?.(); }, [c]);
@@ -254,7 +300,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     return (
       <section aria-label={c.h1.join(" ")}>
         {words.map((s, i) => (
-          <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden [--seam:0.1] md:max-h-[100vw]">
+          <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden [--seam:0.1] [--stage:max(100svh,520px)] wide:max-h-[100vw]">
             <Still i={i} />
             <div className={`absolute ${PLACE[i]}`}>
               {!s ? <HeroText c={c} cta={cta} href={href} /> : i === 4 ? <EndText word={s.word} line={s.line} cta={cta} href={href} /> : <StepText n={i} word={s.word} line={s.line} />}
@@ -274,8 +320,10 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(100svh+2px)] top-0" />
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* the first frame as a picture, so the hero is there before the 3D has loaded; the live one fades in on top of it, and then it goes */}
-        <Still i={0} className={`transition-[visibility] duration-700 ${mode === "live" ? "invisible" : ""}`} />
-        <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
+        <Still i={turned.stop} className={`transition-[visibility] duration-700 ${mode === "live" ? "invisible" : ""}`} />
+        <canvas key={turned.times} ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
+        {/* a phone's window grows when its address bar goes away, the stage does not: the black page shows below it, so the picture's last strip fades into that */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(100lvh-100svh)] bg-[linear-gradient(#0000,#000)]" />
 
         {/* the words: they stand on the dark of the picture, nothing is laid behind them */}
         <div data-words="" className="pointer-events-none absolute inset-0">
@@ -291,8 +339,9 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
             </div>
           ))}
 
-          {/* how far along you are: four dots, one for each step, on a small see-through pill, so they read on whatever the picture has there */}
-          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] md:bottom-4">
+          {/* how far along you are: four dots, one for each step, on a small see-through pill, so they read on whatever the picture has there.
+              Not on a phone held sideways: the car stands down to the edge there, and nothing lies on the car */}
+          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] wide:bottom-4 [@media(max-height:480px)]:hidden [@media(max-height:600px)]:bottom-3">
             <div className="relative h-2 w-[92px]">
               {[0, 1, 2, 3].map((k) => (
                 <span key={k} ref={(el) => { dotRefs.current[k] = el; }} className="absolute left-0 top-0 h-2 w-11 bg-white/30">
@@ -302,7 +351,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
             </div>
           </div>
 
-          <div ref={hintRef} aria-hidden="true" className="absolute bottom-[max(32px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 text-mute md:bottom-[22px]">
+          <div ref={hintRef} aria-hidden="true" className="absolute bottom-[max(32px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 text-mute wide:bottom-[22px] [@media(max-height:480px)]:hidden">
             <svg className="float" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 9l7 7 7-7" /></svg>
           </div>
         </div>
@@ -311,33 +360,42 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
   );
 }
 
-// Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. On a wide screen: the hero
-// and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. On a phone: at the top, under the bar.
-const CORNER = "inset-x-5 top-[max(8%,60px)] md:inset-x-[4.5%] md:top-[max(12%,60px)]";
+// Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. In the wide setting: the hero
+// and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. Upright: at the top, under the bar.
+// A window wider than 16:9 shows more room at both sides of the same picture: there Upload stays beside the machine, off the car.
+// On a phone held sideways the words take more of the height: Upload ends higher there, and the hero starts nearer to the bar.
+// An upright tablet has the wide picture in the lower half of a tall stage: the words in the middle stand halfway between it and the bar.
+// The corner starts on the same line as the logo and the cards: 4.5% in, and in a window over 2400px as far in as `.stage-wrap`.
+const CORNER = "inset-x-5 top-[max(8%,60px)] wide:inset-x-[max(4.5%,calc(50%-1200px+4.5vw))] wide:top-[max(12%,60px)]";
 const PLACE = [
-  "inset-x-5 top-[max(8%,60px)] text-center md:top-[max(11%,60px)]",
-  "inset-x-5 top-[max(8%,60px)] md:left-[62%] md:right-[4.5%] md:top-[42%] md:-translate-y-1/2",
+  "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,min(60px,18.5%))] tablet:top-[20%]",
+  "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[42%] wide:-translate-y-1/2 wide:[@media(max-height:480px)]:top-[calc(54%-33px)] wide:[@media(max-height:480px)]:-translate-y-full",
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
-  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(46px,11.7vw)] sm:[--logo:min(60px,11.7svh)] md:[--logo:min(6.6vw,11.7svh,104px)]",
+  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(max(46px,8vw),11.7vw)] wide:[--logo:min(6.6vw,11.7svh,104px)] tablet:top-[calc(25%-var(--logo)/2)]",
 ];
 
-// The still pictures are made in four shapes of window (scripts/landing-posters.mjs): a full-screen phone, a phone with its browser's bars,
-// a wide window and, as the plain file, 16:9. The first that fits is shown; `.poster` in globals.css knows the same four shapes.
+// The ball, the sheets and the claim form keep their distance from the window's edge, so one picture cannot fit all: the stills are made in
+// seven shapes of window (scripts/landing-posters.mjs). The first that fits is shown: a phone held sideways, two wide ones, 16:9 (the plain
+// file), a full-screen phone, a small phone or tablet, and else a phone with its browser's bars. Each gives way to the next one halfway
+// between their two shapes, but a phone whose bar goes away has to stay with its picture.
 const SHAPES = [
-  ["-m", "(max-width: 767px) and (max-aspect-ratio: 1/2)"],
-  ["-s", "(max-width: 767px)"],
-  ["-w", "(min-aspect-ratio: 19/10)"],
+  ["-l", "(min-aspect-ratio: 19/10) and (max-height: 470px)"],
+  ["-w", "(min-aspect-ratio: 101/50)"],
+  ["-x", "(min-aspect-ratio: 93/50)"],
+  ["", WIDE],
+  ["-m", "(max-aspect-ratio: 1/2)"],
+  ["-q", "(min-aspect-ratio: 13/20)"],
 ];
-// Where the middle of each picture stands in the window, from the left and from the top: on a wide screen, then on a phone.
+// Where the middle of each picture stands in the window, from the left and from the top: in the wide setting, then upright.
 // These are the cameras' own numbers (0.5 + `shift` in bay/stage.ts).
 const MIDDLE = [
-  ["54.2%", "62.4%", "54.6%", "62.5%"],
-  ["47%", "56%", "50%", "70%"],
-  ["67.4%", "59.8%", "54.2%", "63%"],
-  ["39%", "65.8%", "52.4%", "45.5%"],
-  ["50%", "72.3%", "50%", "72.5%"],
+  [0.542, 0.624, 0.546, 0.625],
+  [0.47, 0.56, 0.5, 0.7],
+  [0.674, 0.598, 0.542, 0.63],
+  [0.39, 0.658, 0.524, 0.455],
+  [0.5, 0.723, 0.5, 0.725],
 ];
 
 /** A stop as a still picture, lying exactly where the live scene draws the same thing. */
@@ -346,24 +404,27 @@ function Still({ i, className = "" }: { i: number; className?: string }) {
   return (
     <picture className={`poster ${className}`} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
       {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={`/landing/bay-${i}${tail}.jpg`} />)}
-      <img src={`/landing/bay-${i}.jpg`} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
+      <img src={`/landing/bay-${i}-s.jpg`} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
     </picture>
   );
 }
 
-/** A line in its pieces: it breaks between them, not inside one. */
-function Pieces({ line, className }: { line: string[]; className: string }) {
+/** A line in its pieces: it breaks between them, not inside one. They rise into place one after another, or `together` with the block they are in. */
+function Pieces({ line, className, together = false }: { line: string[]; className: string; together?: boolean }) {
   return line.map((x, i) => (
     <Fragment key={i}>
       {i ? gap(line[i - 1]) : ""}
-      <span data-bit="" className={className}>{x}</span>
+      <span data-bit={together ? undefined : ""} className={className}>{x}</span>
     </Fragment>
   ));
 }
 
+// lower where the window is lowest (a small phone held sideways, with its browser's bars), so that it stays off the car's roof
+const STAGE_BUTTON = "btn-pill pointer-events-auto [@media(max-height:320px)]:h-9";
+
 function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
   // two lines on an upright phone, one line where there is the width for it
-  const half = "block md:inline [@media(max-height:480px)]:inline";
+  const half = "block wide:inline";
   return (
     <>
       <h1 data-bit="" className="hero-line">
@@ -371,9 +432,9 @@ function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string 
         {gap(c.h1[0])}
         <span className={half}>{c.h1[1]}</span>
       </h1>
-      <p data-bit="" className="hero-sub mt-2.5 text-balance text-mute md:mt-[min(14px,1.8svh)]">{c.sub}</p>
-      <div data-bit="" className="mt-4 md:mt-[min(28px,3.4svh)]">
-        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+      <p data-bit="" className="hero-sub mt-2.5 text-balance text-mute wide:mt-[min(14px,1.8svh)]">{c.sub}</p>
+      <div data-bit="" className="mt-4 wide:mt-[min(28px,3.4svh)]">
+        <Link href={href} className={STAGE_BUTTON}>{cta}</Link>
       </div>
     </>
   );
@@ -386,7 +447,7 @@ function StepText({ n, word, line }: { n: number; word: string; line: string[] }
         <span className="mr-[0.6em] text-mute">{n}</span>
         {word}
       </span>
-      <span className="statement mt-1.5 block max-w-[12em] md:mt-2.5"><Pieces line={line} className="inline-block" /></span>
+      <span className="statement mt-1.5 block max-w-[12em] wide:mt-2.5"><Pieces line={line} className="inline-block" /></span>
     </h2>
   );
 }
@@ -396,13 +457,13 @@ function EndText({ word, line, cta, href, oRef, live = false }: { word: string; 
   return (
     <>
       <Wordmark className={`mx-auto block h-[var(--logo)] w-auto text-fg ${live ? "opacity-0" : ""}`} oRef={oRef} />
-      <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 md:mt-[min(28px,3.4svh)]">
+      <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 wide:mt-[min(28px,3.4svh)]">
         <svg className="text-go" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 10.8l4.2 4.2 8.8-10" /></svg>
         {word}
       </h2>
-      <p className="mt-2 font-display text-[21px] font-semibold leading-[1.3] md:mt-[min(10px,1.2svh)] md:text-[clamp(19px,4.3svh,28px)]"><Pieces line={line} className="block md:inline-block" /></p>
-      <div data-bit="" className="mt-5 md:mt-[min(24px,3svh)]">
-        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+      <p data-bit="" className="mt-2 text-balance font-display text-[21px] font-semibold leading-[1.3] wide:mt-[min(10px,1.2svh)] wide:text-[clamp(19px,4.3svh,28px)]"><Pieces line={line} className="block wide:inline-block" together /></p>
+      <div data-bit="" className="mt-5 wide:mt-[min(24px,3svh)]">
+        <Link href={href} className={STAGE_BUTTON}>{cta}</Link>
       </div>
     </>
   );

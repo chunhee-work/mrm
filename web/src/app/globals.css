@@ -125,12 +125,8 @@
   :lang(ms) .hero-line { font-size: clamp(38px, 10.8vw, 48px); }
   :lang(ms) .hero-sub { font-size: 17px; }
   :lang(ms) .statement { font-size: clamp(26px, 7.6vw, 37px); }
-  /* a phone lying on its side */
-  @media (max-width: 767px) and (max-height: 480px) {
-    .hero-line, :lang(ms) .hero-line { font-size: 34px; }
-    .statement, :lang(ms) .statement { font-size: 26px; }
-  }
-  @media (min-width: 768px) {
+  /* a wide screen, or a phone held sideways */
+  @media (min-width: 768px), (min-aspect-ratio: 3/2) {
     .kicker { font-size: clamp(17px, 1.46vw, 21px); }
     .hero-line { font-size: clamp(min(44px, 9.9svh), min(5.55vw, 9.9svh), 80px); }
     .hero-sub, :lang(ms) .hero-sub { font-size: 21px; }
@@ -138,7 +134,12 @@
     :lang(ms) .hero-line { font-size: clamp(min(40px, 9svh), min(4.9vw, 9svh), 70px); }
     :lang(ms) .statement { font-size: clamp(min(24px, 6.5svh), min(3.1vw, 6.5svh), 52px); }
   }
-  @media (min-width: 768px) and (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
+  @media (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
+  /* a tablet held upright: the picture leaves room above it for a bigger headline */
+  @media (min-width: 768px) and (orientation: portrait) {
+    .hero-line { font-size: min(8vw, 80px); }
+    :lang(ms) .hero-line { font-size: min(7vw, 70px); }
+  }
   /* short public copy: in Chinese a line breaks after a mark or a space, never inside a word (a piece longer than the line still may) */
   .phrases:lang(zh-CN) { word-break: keep-all; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -219,31 +220,32 @@
 @keyframes float { 0%, 100% { transform: none; } 50% { transform: translateY(5px); } }
 /* A still picture of the stage, lying exactly where the live scene draws the same thing, so nothing moves when one gives way to the other.
    The scene's cameras keep a middle frame whole in every window, 16:9 or on a phone 390:844 (--frame), so a picture is as tall as that frame is
-   here, and its middle stands at --x --y of the window. Where the window shows more of the room than the picture has, its edge fades into the black;
-   in a row of stills each one fades at its top and foot (--seam), so the five read as one dark room. */
+   here, and its middle stands at --x --y of the window. At both sides every picture holds a --wing more of the room (a share of its height, see
+   scripts/landing-posters.mjs), for the windows that are wider than its own; in a window over --most the last one fades into the black.
+   In a row of stills each one fades at its top and foot (--seam), so the five read as one dark room. */
 .poster { position: absolute; inset: 0; display: block; overflow: hidden; container-type: size; }
 .poster img {
-  --frame: 0.4621;
-  --shape: 0.5873; /* 390 x 664 */
+  --frame: calc(390 / 844);
+  --wing: 0.1;
+  --most: 0.9;
   --x: var(--phone-x);
   --y: var(--phone-y);
   --h: min(100cqh, 100cqw / var(--frame));
-  --w: calc(var(--h) * var(--shape));
-  --side: clamp(0px, 100cqw - var(--w), var(--w) * 0.08);
+  --side: clamp(0px, 100cqw - var(--h) * var(--most), var(--h) * 0.15);
   --foot: clamp(var(--h) * var(--seam, 0), 100cqh - var(--h), var(--h) * 0.1);
   position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: var(--w);
+  left: calc(100cqw * var(--x) + var(--h) * var(--wing) * (2 * var(--x) - 1));
+  top: calc((100cqh - var(--h)) * var(--y));
+  width: auto;
   max-width: none;
   height: var(--h);
-  transform: translate(calc(var(--x) * -1), calc(var(--y) * -1));
+  transform: translateX(calc(var(--x) * -100%));
   mask-image: linear-gradient(90deg, #0000, #000 var(--side), #000 calc(100% - var(--side)), #0000), linear-gradient(#0000, #000 var(--foot), #000 calc(100% - var(--foot)), #0000);
   mask-composite: intersect;
 }
-@media (max-width: 767px) and (max-aspect-ratio: 1/2) { .poster img { --shape: 0.4621; } }
-@media (min-width: 768px) { .poster img { --frame: 1.7778; --shape: 1.7778; --x: var(--wide-x); --y: var(--wide-y); } }
-@media (min-width: 768px) and (min-aspect-ratio: 19/10) { .poster img { --shape: 2.1; } }
+@media (min-width: 768px), (min-aspect-ratio: 3/2) { .poster img { --frame: calc(16 / 9); --wing: 0.25; --most: 2.47; --x: var(--wide-x); --y: var(--wide-y); } }
+/* the still version's screens are never lower than 520px: on a phone held sideways the whole of the widest picture has to fit across */
+@media (min-aspect-ratio: 19/10) and (max-height: 519px) { section:not([data-pinned]) .poster img { --frame: 2.27; } }
 /* the light part of the landing page: a sheet with round upper corners. After the pinned stage it starts one screen early, so it slides
    up over the picture while that still stands; after the still pictures it only overlaps the last one by its corners. */
 .light-sheet { position: relative; z-index: 1; border-radius: 28px 28px 0 0; margin-top: -28px; }

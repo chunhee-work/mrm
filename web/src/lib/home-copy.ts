@@ -88,7 +88,7 @@ const en: HomeCopy = {
     items: [
       { name: "Your Merimen login stays yours.", line: "You sign in yourself. We never see your password." },
       { name: "Private by company.", line: "Files and cases are isolated per company." },
-      { name: "PDPA 2010.", line: "Handled under Malaysia's Personal Data Protection Act." },
+      { name: "PDPA 2010.", line: "Handled under Malaysia’s Personal Data Protection Act." },
       { name: "You approve first.", line: "No parts are keyed until you confirm the photo names." },
     ],
   },
@@ -138,7 +138,7 @@ const zh: HomeCopy = {
   how: {
     title: "怎么用",
     steps: [
-      { name: "上传", line: "一个 zip，或 PDF 加照片。" },
+      { name: "上传", line: "一个 zip，或\u00a0PDF 加照片。" }, // fixed space: a narrow card breaks at the comma
       { name: "确认", line: "核对照片名称。" },
       { name: "完成", line: "案件已在你的 Merimen 里。" },
     ],
@@ -155,7 +155,7 @@ const zh: HomeCopy = {
   security: {
     title: "安全",
     items: [
-      { name: "Merimen 登录只属于你。", line: "你自己登录，我们看不到你的密码。" },
+      { name: "Merimen\u00a0登录\u200b只属于你。", line: "你自己登录，我们看不到你的密码。" }, // a narrow card breaks after 登录, not behind Merimen
       { name: "每家公司各自独立。", line: "文件和案件按公司隔离。" },
       { name: "PDPA 2010。", line: "依照马来西亚《个人资料保护法》处理。" },
       { name: "先由你确认。", line: "你确认照片名称之前，不会录入任何零件。" },

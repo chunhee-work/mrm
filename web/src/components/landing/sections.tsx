@@ -131,14 +131,13 @@ export function Steps({ c }: { c: C["how"] }) {
   return (
     <section aria-labelledby="how-h" className="phrases wrap pt-12 lg:pt-20">
       <h1 id="how-h" className="page-title">{c.title}</h1>
-      <ol className="mt-8 grid gap-5 md:grid-cols-3 lg:mt-12">
+      {/* number, name and line sit on rows that the three cards share: the names stand on one line even where the words of one card wrap */}
+      <ol className="mt-8 grid gap-5 md:min-h-[240px] md:grid-cols-3 md:grid-rows-[1fr_auto_auto] lg:mt-12 lg:min-h-[320px]">
         {c.steps.map((s, i) => (
-          <li key={s.name} className={`${CARD} flex flex-col justify-between gap-8 md:min-h-[240px] lg:min-h-[320px]`}>
-            <span className="font-display text-[40px] font-semibold leading-none text-[#86868b] lg:text-[56px]" aria-hidden="true">{i + 1}</span>
-            <div>
-              <h2 className="font-display text-[28px] font-semibold leading-[1.14] lg:text-[40px] lg:leading-[1.1]">{s.name}</h2>
-              <p className="mt-2 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{s.line}</p>
-            </div>
+          <li key={s.name} className={`${CARD} md:row-span-3 md:grid md:grid-rows-subgrid md:gap-0`}>
+            <span className="block font-display text-[40px] font-semibold leading-none text-[#86868b] lg:text-[56px]" aria-hidden="true">{i + 1}</span>
+            <h2 className="mt-8 font-display text-[28px] font-semibold leading-[1.14] lg:text-[40px] lg:leading-[1.1]">{s.name}</h2>
+            <p className="mt-2 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{s.line}</p>
           </li>
         ))}
       </ol>
@@ -149,6 +148,8 @@ export function Steps({ c }: { c: C["how"] }) {
 /** Everything that is keyed: a checklist that ticks itself. */
 export function Keyed({ c }: { c: C["keyed"] }) {
   const row = "flex min-h-16 items-center justify-between gap-4 border-b border-hair text-[17px] tracking-[-0.022em] last:border-0 sm:[&:nth-last-child(2)]:border-0";
+  // every tick in a box of one size, so they stand under each other and the last, round one ends where the line under the row ends
+  const mark = "grid h-6 w-6 shrink-0 place-items-center";
   return (
     <section aria-labelledby="keyed-h" className={`phrases ${SECTION}`}>
       <h2 id="keyed-h" className={`${HEAD} lg:col-span-4`}>{c.title}</h2>
@@ -157,12 +158,12 @@ export function Keyed({ c }: { c: C["keyed"] }) {
           {c.items.map((it, i) => (
             <li key={it} className={row}>
               <span className="text-balance">{it}</span>
-              <span className="text-go" style={css({ "--w": `${i * 90}ms` })}><Tick className="h-[18px] w-[18px]" draw /></span>
+              <span className={`${mark} text-go`} style={css({ "--w": `${i * 90}ms` })}><Tick className="h-[18px] w-[18px]" draw /></span>
             </li>
           ))}
           <li className={`${row} font-semibold`}>
             {c.signoff}
-            <span className="-mr-[3px] grid h-6 w-6 place-items-center rounded-full bg-go text-white" style={css({ "--w": "900ms" })}><Tick className="h-3 w-3" draw /></span>
+            <span className={`${mark} rounded-full bg-go text-white`} style={css({ "--w": "900ms" })}><Tick className="h-3 w-3" draw /></span>
           </li>
         </ul>
       </InView>
@@ -171,16 +172,17 @@ export function Keyed({ c }: { c: C["keyed"] }) {
 }
 
 export function Security({ c, page = false }: { c: C["security"]; page?: boolean }) {
-  const icons = [<IconKey key="k" />, <IconCells key="c" />, <IconShield key="s" />, <IconApprove key="a" />];
+  // each drawing has its own air at the side: above the words it is pulled left by just that, so both start on one line
+  const icons = [[<IconKey key="k" />, "sm:-ml-0.5"], [<IconCells key="c" />, "sm:-ml-[3px]"], [<IconShield key="s" />, "sm:-ml-1.5"], [<IconApprove key="a" />, "sm:-ml-1.5"]] as const;
   const H = page ? "h1" : "h2";
   const N = page ? "h2" : "h3";
   return (
     <section id="security" aria-labelledby="security-h" className={`phrases ${page ? PAGE : SECTION}`}>
       <H id="security-h" className={`${page ? "page-title lg:col-span-12" : `${HEAD} lg:col-span-4`}`}>{c.title}</H>
-      <ul className={`grid gap-5 sm:grid-cols-2 ${page ? "lg:col-span-12 lg:mt-4" : "lg:col-span-8"}`}>
+      <ul className={`grid gap-5 sm:auto-rows-fr sm:grid-cols-2 ${page ? "lg:col-span-12 lg:mt-4" : "lg:col-span-8"}`}>
         {c.items.map((it, i) => (
           <li key={it.name} className={`${CARD} flex gap-5 sm:flex-col sm:gap-14`}>
-            <span className="shrink-0">{icons[i]}</span>
+            <span className={`shrink-0 ${icons[i][1]}`}>{icons[i][0]}</span>
             <div>
               <N className="text-balance font-display text-[21px] font-semibold leading-[1.19] lg:text-[28px] lg:leading-[1.14]">{it.name}</N>
               <p className="mt-2 max-w-[42ch] text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{it.line}</p>
@@ -200,14 +202,14 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
       <div className="faq rounded-[28px] bg-panel px-7 py-2 lg:col-span-8 lg:px-10 lg:py-4">
         {c.items.map((it) => (
           <details key={it.q} className="border-b border-hair last:border-0">
-            <summary className="flex min-h-[68px] items-center justify-between gap-6 py-4 lg:min-h-[76px]">
+            <summary className="-mx-3 flex min-h-[68px] items-center justify-between gap-6 px-3 py-4 focus-visible:rounded-xl focus-visible:-outline-offset-2 lg:min-h-[76px]">
               <span className="phrases text-balance font-display text-[19px] font-semibold leading-[1.21] tracking-[0.004em] lg:text-[21px]">{it.q}</span>
               <svg className="shrink-0 text-link" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <path d="M1 9h16" />
                 <path className="pm-v" d="M9 1v16" />
               </svg>
             </summary>
-            <p className="max-w-[60ch] text-pretty pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
+            <p className="max-w-[60ch] text-balance pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
           </details>
         ))}
       </div>

@@ -9,7 +9,7 @@ import { whatsappHref } from "@/lib/site";
  */
 export default async function WhatsAppFab({ inFlow = false }: { inFlow?: boolean }) {
   const { t } = await getT();
-  return (
+  const button = (
     <a
       href={whatsappHref(t("wa.msg"))}
       target="_blank"
@@ -23,4 +23,6 @@ export default async function WhatsAppFab({ inFlow = false }: { inFlow?: boolean
       </svg>
     </a>
   );
+  // floating, it belongs to no part of the page: a landmark of its own, so someone who moves from landmark to landmark finds it
+  return inFlow ? button : <aside aria-label={t("wa.label")}>{button}</aside>;
 }
