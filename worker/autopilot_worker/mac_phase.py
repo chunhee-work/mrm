@@ -1060,8 +1060,9 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     nxt = ("phase_b" if done else "waiting_user") if moves else None
     rows = _note_rows(now, _plate(case))
     common["script_lines"] = head + _lines(run, room - len(rows), notes=now) + rows
+    part = f" Not complete in Merimen yet: {', '.join(run.unfinished)}." if run.unfinished else ""  # read by the website's step window (step-tasks.ts)
     return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
-                   event="Phase A done by the batch scripts. 照片命名台 ready." + _to_check(now), **common)
+                   event="Phase A done by the batch scripts. 照片命名台 ready." + part + _to_check(now), **common)
 
 
 def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):

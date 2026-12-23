@@ -60,8 +60,9 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
  */
 export async function renameAfterVehicleChange(caseId: string): Promise<boolean> {
   if (!(await caseOpen(caseId))) return false;
+  // named_by too: the worker names only what is not the model's own yet (store.py load "needs", apply)
   await db.execute(sql`
-    UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
+    UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL, named_by = NULL, model_name = NULL
     WHERE case_id = ${caseId} AND final_name IS NULL AND named_by = 'dinov2' AND name_state = 'named'`);
   return queuePhotoModel(caseId);
 }

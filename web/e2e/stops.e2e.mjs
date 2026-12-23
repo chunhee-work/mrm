@@ -122,6 +122,32 @@ try {
     assert.equal(await left(C.again), await left(C.late));
   });
 
+  await step("a queued case that waits says the same on its own page as on the list, and no ring turns there", async () => {
+    const p = await desk.newPage();
+    const own = async () => {
+      await p.goto(`${BASE}/cases/${C.again}`);
+      const box = p.getByTestId("case-next");
+      await box.waitFor();
+      return [await box.innerText(), await box.locator(".case-spin").count()];
+    };
+    const [runs, ring] = await own();
+    assert.match(runs, /正在录入配件和工时/);
+    assert.equal(ring, 1);
+    for (const [detail, words] of [["chrome_full", "排队中"], ["chrome_start_failed", "等待中：我们正在修工作电脑"]]) {
+      await db.query(`INSERT INTO worker_sessions (org_id, status, detail, last_seen_at) VALUES ($1,'waiting_chrome',$2,now()) ON CONFLICT (org_id) DO UPDATE SET detail = EXCLUDED.detail, last_seen_at = now()`, [orgId, detail]);
+      const [says, turning] = await own();
+      assert.ok(says.startsWith(words), says);
+      assert.match(says, /下一步：录入配件和工时/);
+      assert.equal(turning, 0, words);
+      await shot(p, `case-waits-${detail}-desktop`);
+      await p.goto(`${BASE}/dashboard`);
+      await p.getByTestId("home-list").waitFor();
+      assert.ok((await line(p, C.again).innerText()).includes(words), words);
+    }
+    await db.query(`DELETE FROM worker_sessions WHERE org_id = $1`, [orgId]);
+    await p.close();
+  });
+
   await step("a name or workshop stop is a link straight to that box on the Details page", async () => {
     assert.equal(await line(page, C.manager).getByTestId("home-stop").getAttribute("href"), "/details?fix=manager");
     assert.equal(await line(page, C.workshop).getByTestId("home-stop").getAttribute("href"), "/details?fix=workshop");

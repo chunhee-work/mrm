@@ -29,6 +29,11 @@ test("B09 missing docs: long AI sentences collapse to the fixed list", () => {
   assert.equal(docKey("police report of the third party"), "atfault_report");
   assert.equal(docKey("our client's police report (third party claim)"), "client_report");
   assert.equal(docKey("police report"), "client_report");
+  // what stands in brackets explains, and never names another document
+  assert.equal(docKey("our client's police report (only the at-fault driver's report is in the bundle)"), "client_report");
+  assert.equal(docKey("at-fault driver's police report (NRIC, address, policy holder)"), "atfault_report");
+  assert.equal(docKey("third party's police report (the car that hit our client)"), "atfault_report");
+  for (const s of ["third-party police report", "at fault driver's police report", "other driver's police report", "police report of the opposing vehicle"]) assert.equal(docKey(s), "atfault_report", s);
   for (const l of ["en", "zh", "ms"] as const) for (const k of ["police_result", "atfault_report", "isearch", "insurance", "jpj_rc", "client_report", "other"]) assert.ok((DICTS[l] as Record<string, string>)[`doc.${k}`], `${l} doc.${k}`);
 });
 
@@ -227,6 +232,7 @@ test("worker lines: what the batch-script worker writes now (2026-12-22), with a
   const cases: [string, string, string, string, string][] = [ // line, key, title, facts, mark
     ["Phase A done by the batch scripts. 照片命名台 ready.", "ev.w.saved", "Saved in Merimen", "", "ok"],
     ["Phase A done by the batch scripts. 照片命名台 ready. 1 to check in Merimen before submitting, one line each.", "ev.w.saved", "Saved in Merimen", "", "ok"],
+    ["Phase A done by the batch scripts. 照片命名台 ready. Not complete in Merimen yet: documents, photos. 1 to check in Merimen before submitting, one line each.", "ev.w.saved", "Saved in Merimen", "", "ok"],
     // owner 2026-12-23: "when done then it's done": how many findings the case's record holds is for us, the user reads "Done" only
     ["Ready to submit in Merimen by hand (Phase B done by the batch scripts).", "dash.done", "Done", "", "ok"],
     ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). 12 to check in Merimen before submitting, one line each.", "dash.done", "Done", "", "ok"],
@@ -282,7 +288,7 @@ test("every sentence the website's own read puts on a case has a title: never ra
     [SC, ASK, `Please check at-fault plate: first read "DCD4004", check read "DCD4O04" (police result)`, `At-fault plate: we used "DCD4004", a second look reads "DCD4O04" (police result)`],
     [SC, ASK, String.raw`Please check claim type (collType): first read "KFK", check read "\"OD\", KFK" (our policy)`, `Claim type: we used "KFK", a second look reads ""OD", KFK" (our policy)`],
     [SC, ASK, `Please check claimant phone: first read "", check read "0123456789" (police report)`, `Claimant phone: not found at first, a second look reads "0123456789" (police report)`],
-    [SC, ", the check read was unsure of it: please look", "JPJ log book no. was empty in the first read; filled from the check read (RC), the check read was unsure of it: please look", "JPJ log book no.: hard to read (RC), check it"],
+    [SC, ", the check read was unsure of it: please look", "JPJ log book no. was empty in the first read; filled from the check read (RC), the check read was unsure of it: please look", "JPJ log book no.: hard to read (RC)"],
     [SC, "was empty in the first read; filled from the check read (${f.doc})", "claimant phone was empty in the first read; filled from the check read (police report)", "Claimant phone: taken from police report"],
     [SC, "the first read left the owner empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: the first read left the owner empty; the check read of the I-SEARCH says "900101115555", used (the same number as the driver's)`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
     [SC, " is the driver's number or empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: first read "900101115555" is the driver's number or empty; the check read of the I-SEARCH says "1234567-X", used`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
@@ -303,6 +309,7 @@ test("every sentence the website's own read puts on a case has a title: never ra
     const got = show(line);
     assert.deepEqual([got.head, got.sub, eventKind(line)], [want, "", "note"], line);
     for (const l of ["en", "zh", "ms"] as const) assert.ok(show(line, l).head && !/[{}]/.test(show(line, l).head), `${l} ${line}`);
+    for (const l of ["en", "zh", "ms"] as const) assert.doesNotMatch(show(line, l).head, /请|check it|please|sila/i, "it is said, nobody is asked to look"); // owner 2026-12-22
   }
   // a new sentence in the read needs a line above
   assert.deepEqual([SC, RD, CF].map((f) => src(f).match(/\b(?:notes|changes)\.push\(/g)?.length), [8, 3, 1]);

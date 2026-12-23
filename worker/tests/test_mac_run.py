@@ -478,6 +478,7 @@ def test_a_document_that_did_not_arrive_is_a_note_without_a_third_try(tmp_path, 
     """Owner 2026-12-14 (a short list never stops a case) and 2026-11-30 (never skip silently). phase_a.py sends what is missing once more by itself."""
     run, redo = _phase_a_runs(_batch(tmp_path), GOOD_A.replace("PDF rows in Merimen = 3 of 3", line))
     assert run.ok and redo == [None] and run.left == ([f"BNN6055: {words}: check this in Merimen before submitting"] if words else [])
+    assert run.unfinished == (["documents"] if words and not words.endswith("one may be there twice") else [])   # the website's tick
 
 
 def test_a_document_list_that_did_not_load_is_looked_at_once_more(tmp_path):
@@ -521,6 +522,15 @@ def test_a_phase_a_that_left_no_document_in_merimen_is_put_back_twice_then_goes_
                 assert f"NOTE {note}" in o.script_lines and "line 0" in o.script_lines
 
 
+def test_the_line_of_a_finished_phase_a_names_the_jobs_that_are_not_whole_in_merimen(tmp_path):
+    """The website's step window ticks its jobs from this line (web step-tasks.ts merimenDone): one that was left gets no tick."""
+    READY = "Phase A done by the batch scripts. 照片命名台 ready."
+    for unfinished, said in (([], ""), (["documents"], " Not complete in Merimen yet: documents."), (["report", "photos"], " Not complete in Merimen yet: report, photos.")):
+        run = mac_run.MacRun(phase="A", code=0, case_id="22549300", ext_id="1", left=["BNN6055: x"], unfinished=unfinished)
+        o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: run)
+        assert o.job_state == "done" and o.event == f"{READY}{said} 1 to check in Merimen before submitting, one line each."
+
+
 def test_the_document_line_of_the_first_run_counts_when_other_steps_run_again(tmp_path):
     b, short = _batch(tmp_path), GOOD_A.replace("Merimen = 3 of 3", "Merimen = 2 of 3, missing RC   [not blocking, carrying on]")
     run, redo = _phase_a_runs(b, short.replace("540:✓T", "540:✓0"), "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T\n")
@@ -532,9 +542,10 @@ def test_a_photo_list_that_is_not_finished_after_phase_a_is_left_to_phase_b(tmp_
     b = _batch(tmp_path)
     short = GOOD_A + "BNN6055 photos 2 plan 3 mismatch 0\nBNN6055 photos still short (playbook 06)\n"
     run, redo = _phase_a_runs(b, short, "BNN6055 re-uploaded missing photos 3 (once)\nBNN6055 photos 3 plan 3 mismatch 0\n")
-    assert run.ok and redo == [None, "10"] and not run.left and not any("Phase B finishes" in l for l in run.lines)
+    assert run.ok and redo == [None, "10"] and not run.left and not run.unfinished and not any("Phase B finishes" in l for l in run.lines)
     run, redo = _phase_a_runs(b, short, short)
     assert run.ok and redo == [None, "10"] and not run.left and run.lines[-1] == "BNN6055: the photo list in Merimen is not finished: Phase B finishes it after 完成"
+    assert run.unfinished == ["photos"]
 
 
 def test_a_phase_a_that_broke_or_was_cut_off_is_not_judged(tmp_path):
@@ -1078,7 +1089,7 @@ def test_a_manager_and_adjuster_list_that_did_not_load_is_nobodys_wrong_name(tmp
     assert [x.split(": ", 1)[1] for x in run.left] == ["the Adjuster Report was saved without its Manager and Adjuster (their list did not load): "
                                                        "check this in Merimen before submitting"]
     run, _ = _phase_a_runs(b, refused, _who(again, "mgr=? adj=?").replace("dsp_selection ✅", "undefined ⛔"))
-    assert run.ok and not run.stops and "the Adjuster Report was not saved" in run.left[0]
+    assert run.ok and not run.stops and "the Adjuster Report was not saved" in run.left[0] and run.unfinished == ["report"]
     no_name = _who(again, "mgr=0 adj=1")   # the list did load the second time and has no such name; also when Merimen refused that Save
     for first, then in ((refused, no_name), (saved, no_name), (saved, no_name.replace("dsp_selection ✅", "undefined ⛔"))):
         run, _ = _phase_a_runs(b, first, then)

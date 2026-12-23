@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useT } from "@/components/lang-provider";
 import { Tick } from "@/components/app/marks";
 import { STEP_IDS, stepsOf, type StepId, type StepState } from "@/lib/case-steps";
-import { stepTasks, type CaseForTasks } from "@/lib/step-tasks";
+import { jobNow, stepTasks, type CaseForTasks } from "@/lib/step-tasks";
 
 /** One colour rule for every step circle: green done, amber the step a case waits at, red a step that failed, grey later. */
 export const circleOf = (s: { state: StepState; open: boolean }, failedHere: boolean) =>
@@ -170,7 +170,7 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
             {STEP_IDS.map((id, i) => (
               <div key={id} className={`min-w-0 rounded-[14px] p-3 ${id === open.step ? "bg-panel2" : ""}`} data-step={id}>
                 <StepHead n={i + 1} id={id} tasks={tasks[id]} here={id === open.step} stack />
-                <TaskList tasks={tasks[id]} loading={id === "merimen" && events === null} working={busy && cur?.id === id} />
+                <TaskList tasks={tasks[id]} loading={id === "merimen" && events === null} at={busy && cur?.id === id ? c.status : undefined} />
               </div>
             ))}
           </div>
@@ -178,7 +178,7 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
       ) : (
         <Float ref={pop} id={`tasks-${c.id}`} label={`${STEP_IDS.indexOf(open.step) + 1}. ${t(`steps.${open.step}`)}`} anchor={btns.current[STEP_IDS.indexOf(open.step)]} point={null} width={MENU_W} onEnter={() => window.clearTimeout(leave.current)} onLeave={hide}>
           <StepHead n={STEP_IDS.indexOf(open.step) + 1} id={open.step} tasks={tasks[open.step]} here />
-          <TaskList tasks={tasks[open.step]} loading={open.step === "merimen" && events === null} working={busy && cur?.id === open.step} />
+          <TaskList tasks={tasks[open.step]} loading={open.step === "merimen" && events === null} at={busy && cur?.id === open.step ? c.status : undefined} />
         </Float>
       ))}
     </>
@@ -226,11 +226,11 @@ const Float = forwardRef<HTMLDivElement, { id: string; label: string; anchor: HT
   },
 );
 
-/** One job: a green tick and green words once done, a grey ring and grey words before. */
-function TaskList({ tasks, loading, working = false }: { tasks: { id: string; done: boolean }[]; loading: boolean; working?: boolean }) {
+/** One job: a green tick and green words once done, a grey ring and grey words before. `at`: the case's status while the system works on this step. */
+function TaskList({ tasks, loading, at }: { tasks: { id: string; done: boolean }[]; loading: boolean; at?: string }) {
   const { t } = useT();
-  // owner 2026-11-29: the job the system is doing now spins, so the user sees it is working (the first job not done yet)
-  const now = working && !loading ? tasks.find((x) => !x.done)?.id : undefined;
+  // owner 2026-11-29: the job the system is doing now spins, so the user sees it is working
+  const now = at && !loading ? jobNow(tasks, at) : undefined;
   return (
     <ul className="space-y-1.5" data-testid="step-tasks">
       {tasks.map((x) => (

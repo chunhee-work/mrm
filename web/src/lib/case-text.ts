@@ -99,15 +99,20 @@ export type DocKey = (typeof DOC_KEYS)[number];
 /** A missing-document sentence written by the reader (English, often long) -> one of a fixed list. */
 export function docKey(text: string): DocKey {
   const s = text.toLowerCase();
+  // these two first, in the whole sentence: the second check writes the document's name inside the brackets
   if (/keputusan|investigation result|penyiasatan|police result/.test(s)) return "police_result"; // "police result" = the second check's word for it
   if (/i-?search|jpj search/.test(s)) return "isearch"; // "JPJ SEARCH" = the worker's and the playbook's name for it
+  // the reader names the document first and explains in brackets ("our client's police report (only the at-fault driver's is in the bundle)")
+  return paperOf(s.split("(")[0]) ?? paperOf(s) ?? "other";
+}
+
+function paperOf(s: string): DocKey | null {
   if (/jpj|rc\b|sijil pemilikan|log ?book|chassis|registration/.test(s)) return "jpj_rc";
   if (/insurance|schedule|policy|cover note|polisi/.test(s)) return "insurance";
-  if (/at-?fault.*(police|report)|(police|report).*at-?fault|disalahkan/.test(s)) return "atfault_report";
+  if (/at[- ]?fault.*(police|report)|(police|report).*at[- ]?fault|disalahkan/.test(s)) return "atfault_report";
   // playbook 01's own words for it; "our client's report of a third party claim" is still ours
-  if (/(other|third) party/.test(s) && /police|report/.test(s) && !/\b(our|client|claimant)\b/.test(s)) return "atfault_report";
-  if (/police|polis/.test(s)) return "client_report";
-  return "other";
+  if (/(other|third|opposing)[- ](party|driver|vehicle|car)/.test(s) && /police|report/.test(s) && !/\b(our|client|claimant)\b/.test(s)) return "atfault_report";
+  return /police|polis/.test(s) ? "client_report" : null;
 }
 
 /** `cases.error` -> a reason in plain words. "bad_file:<name>" is written by the reader for an empty, corrupt or too large PDF. */

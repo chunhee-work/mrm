@@ -25,6 +25,7 @@ import { timelineFor } from "@/lib/screenshots/server";
 import { missingRelation } from "@/lib/ext/worker-gate";
 import { notDeleted } from "@/lib/case-delete";
 import { stopsOf } from "@/lib/case-stop-server";
+import { chromeWaitIds } from "@/lib/ext/chrome-wait";
 import { scriptLine } from "@/lib/case-text";
 
 /** R4-B04: the tab says which case it is ("WXY9999 · Case · Autopilotclaim"), so several open cases can be told apart.
@@ -104,6 +105,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     insurer: c.insurer,
     carModel: c.carModel,
     inMerimen: !!c.merimenCaseId,
+    chromeWait: ["naming", "phase_a", "phase_b", "waiting_user"].includes(c.status) ? (await chromeWaitIds(orgId, [id])).get(id) : undefined,
     totalRm: c.totalRm,
     sides: c.status === "done" ? await sidesForCases([c.id]).then((m) => m.get(c.id) ?? []).catch(() => undefined) : undefined,
     // the read's own list (its sentences may hold a "; "); empty when the worker found out later: then the case row names the document

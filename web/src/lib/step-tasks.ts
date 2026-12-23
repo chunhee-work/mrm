@@ -29,10 +29,22 @@ export function merimenDone(message: string): TaskId[] {
   if (/Photos: upload \d+ · relabel \d+ · reorder \d+/.test(message) && !/photo step failed|Photos not touched/.test(message)) out.push("photosUp");
   if (/(?:Parts and labour[^:]*: |ticked )\d+ parts/.test(message) && !/could not be ticked|Parts and labour not touched/.test(message)) out.push("parts");
   if (/Estimate details (set|saved)/.test(message) && !/Estimate details stopped/.test(message)) out.push("estimate");
-  // the batch scripts (the way every case runs now) say one line when a phase is through, not one per job
-  if (/^Phase A done by the batch scripts\b/.test(message)) out.push("created", "report", "docsUp", "photosUp");
-  if (/\(Phase B done by the batch scripts\)/.test(message)) out.push("parts", "estimate");
+  // the batch scripts (the way every case runs now) say one line when a phase is through, not one per job. Phase A names in it the jobs
+  // that Merimen did not take whole in two tries (worker mac_run.py _TICKS); Phase B finishes the photos before the parts
+  if (/^Phase A done by the batch scripts\b/.test(message)) {
+    const left = /Not complete in Merimen yet: ([a-z, ]+)\./.exec(message)?.[1].split(", ") ?? [];
+    out.push("created");
+    for (const [word, job] of [["report", "report"], ["documents", "docsUp"], ["photos", "photosUp"]] as const) if (!left.includes(word)) out.push(job);
+  }
+  if (/\(Phase B done by the batch scripts\)/.test(message)) out.push("photosUp", "parts", "estimate");
   return out;
+}
+
+/** The job the system is at now, the one whose ring turns: the first without a tick that no later job has overtaken. A job Phase A had to
+ * leave keeps no tick while the case goes on, and Phase B goes back to the photos only. */
+export function jobNow(tasks: { id: string; done: boolean }[], status: string): string | undefined {
+  const behind = (id: string, i: number) => tasks.slice(i + 1).some((x) => x.done) || (status === "phase_b" && (id === "report" || id === "docsUp"));
+  return tasks.find((x, i) => !x.done && !behind(x.id, i))?.id;
 }
 
 /** Every job of every step, each done or not. `events`: null while the activity is not read yet (the Merimen jobs then come from the case alone). */

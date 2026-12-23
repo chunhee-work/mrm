@@ -126,6 +126,8 @@ _FINISH_OFF = "the final checks were switched off (FINISH=0): check the estimate
 _REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",),
            "documents": (), "document list": ("8",)}
 _STEPS_A = ("5", "6", "12", "7", "8", "10")  # the order they are done in
+# the ones that are a job of their own in the website's step window (web step-tasks.ts merimenDone): no tick there while they are left
+_TICKS = {"report": "report", "documents": "documents", "document list": "documents", "photos": "photos"}
 # in the words of _checks_a: none of the case's documents is known to be in Merimen (not after an upload that may still go on)
 NO_DOCS = re.compile(r"this run sent no PDF document|only 0 of \d+ PDF documents are in Merimen(?!.*ran over)")
 _SOFT_A = re.compile(r": ERR |STOP no betterment read")  # a page that broke in one of these steps
@@ -153,6 +155,7 @@ class MacRun:
     ext_id: str | None = None
     timing: dict = field(default_factory=dict)
     left: list[str] = field(default_factory=list)  # phase A: what did not go through in two tries, in words (told again on the ready event)
+    unfinished: list[str] = field(default_factory=list)  # phase A: what of _TICKS is not whole in Merimen
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
@@ -738,6 +741,7 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", port: int | None
                 run.lines.append(f"{plate}: {words}: Phase B finishes it after 完成")
             else:
                 run.left.append(f"{plate}: {words}: check this in Merimen before submitting"[:400])
+        run.unfinished = list(dict.fromkeys(_TICKS[k] for k, words in left.items() if k in _TICKS and not words.endswith("one may be there twice")))
     return run
 
 

@@ -835,6 +835,24 @@ test("photo model: a missing heartbeat or a failed job never hands the photos to
   });
 });
 
+test("photo model: another car model in the full read: the model's own names are asked for again as if there had been none, the adjuster's stay", opts, async () => {
+  const pm = await import("../src/lib/photos/photo-model");
+  const { db, sql } = await kit();
+  await withWorker(async () => {
+    const { id } = await newCase("naming", 3);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'named', model_name = 'Rear Bumper', named_by = 'dinov2' WHERE case_id = ${id}`);
+    await db.execute(sql`UPDATE case_photos SET final_name = 'Tail Gate' WHERE case_id = ${id} AND orig_n = 1`);
+    await db.execute(sql`UPDATE case_photos SET model_name = 'Front View Right', named_by = 'claude' WHERE case_id = ${id} AND orig_n = 2`);
+    assert.equal(await pm.renameAfterVehicleChange(id), true);
+    assert.deepEqual((await rows(id)).map((r) => [r.nameState, r.namedBy, r.modelName, r.finalName]).sort(),
+      [["named", "claude", "Front View Right", null], ["named", "dinov2", "Rear Bumper", "Tail Gate"], ["pending", null, null, null]]);
+    // the worker's own question (store.py load): only a photo whose name is not the model's own yet is given to the model
+    const need = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos p JOIN cases c ON c.id = p.case_id WHERE p.case_id = ${id} AND p.orig_n = 3
+      AND p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL)`);
+    assert.deepEqual((need as { rows?: unknown[] }).rows, [{ n: 1 }]);
+  });
+});
+
 test("photo model: Claude's answers are marked as Claude's; the state tells the page where the model stands", opts, async () => {
   const { s, db, sql } = await kit();
   await withWorker(async () => {

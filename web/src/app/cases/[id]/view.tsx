@@ -28,6 +28,7 @@ export type CaseDetail = {
   insurer: string | null;
   carModel: string | null;
   inMerimen?: boolean; // the case was made in Merimen
+  chromeWait?: "full" | "broken" | "car"; // its Merimen step waits (lib/ext/chrome-wait.ts), nothing runs now
   totalRm: string | null;
   sides?: Side[]; // undefined: could not be loaded
   missing: string[];
@@ -78,7 +79,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // Fast only while something is in progress: the system is working, or "Read again" was pressed and its answer is still out.
   // On the user's turn nothing here waits for the system, but it still works behind (photos are still being brought in, the
   // worker makes the case in Merimen): a look now and then is enough, and the photo count can be up to SLOW_MS behind.
-  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn || c.status === "waiting_user" ? SLOW_MS : REFRESH_MS;
+  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn || c.chromeWait || c.status === "waiting_user" ? SLOW_MS : REFRESH_MS;
   useEffect(() => {
     if (!everyMs) return;
     // stop at any other status, pause in a hidden tab and while offline (a refresh that cannot reach the server makes Next
@@ -140,8 +141,11 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // where the case is and what comes next (owner 2026-11-27: after "Read" the page said nothing about what happens now,
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
-  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? (!c.cred?.complete ? "pf.needTitle" : loginLine(c.cred)) : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  // a case that waits says so as on the first page (home.tsx useAct; keep the two in step), and no ring turns: nothing runs
+  const waits = yourTurn ? undefined : c.chromeWait;
+  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : waits ? { full: "list.s.chromeFull", car: "list.s.chromeCar", broken: "list.s.chromeBroken" }[waits] : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? (!c.cred?.complete ? "pf.needTitle" : loginLine(c.cred)) : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
+    : waits && c.status === "phase_b" ? "case.next.phase_b" : waits && !c.inMerimen ? "case.next.phase_a"
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")
     : c.status === "phase_b" ? "case.next.checking" : c.status === "checking" ? "case.next.done" : null;
@@ -245,7 +249,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
     // A: one line of what is happening now, one line of what comes next, and the button when it is the user's turn
     <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-band"}`} role="status" data-testid="case-next">
       <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-[3px]">{yourTurn ? <span aria-hidden="true" className="block h-[10px] w-[10px] rounded-full bg-amber" /> : Busy()}</span>
+        <span className="mt-[3px]">{yourTurn || waits ? <span aria-hidden="true" className={`block h-[10px] w-[10px] rounded-full ${yourTurn ? "bg-amber" : "bg-mute"}`} /> : Busy()}</span>
         <div className="min-w-0">
           <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{t(nowKey!)}</p>
           {nextKey && <p className="mt-1 text-[14px] text-mute">{t(nextKey)}</p>}
