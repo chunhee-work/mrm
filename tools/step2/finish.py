@@ -81,6 +81,10 @@ def one(p):
     if any(len(x) < 7 for x in R):
         R = rows(c, e) or R
     R0 = R
+    # what is set here because ONE row stands for both sides is noted before it is written (replan.py): when changed photo names bring the
+    # other side's own row, apply_plan.py takes it back. The worker only
+    rec_f = f"{B}/ticked_{p}.json" if os.environ.get("MRM_WORKER") == "1" else None; was = replan.load(rec_f)
+    if was and R: replan.note_typed(rec_f, was, replan.typed_since(R, was, P, replan.last_read(rf, was)))   # before the rows file is written again
     # every finish.py run, the finish-only run after a hand fix too (a person's own Select Parts Save brings Thatcham's rows back);
     # a part the plan ticked (s2/apply_<P>.json) is never one of them
     keep = side_guard.cp_labels(H, p)
@@ -120,7 +124,8 @@ def one(p):
         # plan #246 A: the manual prices a person should look at, against the page: said once per run (never a stop, owner 2026-12-22).
         # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price a person typed on the copy row
         R = R or rows(c, e)
-        manual_prices.settle(B, p, R, out=lambda l: print(l, flush=True), from_apply=os.environ.get("FINISH_FROM_APPLY") == "1")
+        # from_apply: apply_plan.py priced this plate's rows against the page in this same run (an EMPTY PLAN is not; review 2026-12-23)
+        manual_prices.settle(B, p, R, out=lambda l: print(l, flush=True), from_apply=p in os.environ.get("FINISH_FROM_APPLY", "").split(","))
     # R is what the page shows now (read above, or applyall's read-back with nothing changed since): fillprices takes the rows file
     # (ROWS_STATE) instead of a second read. A failed read is never written (the file is removed): fillprices then reads the page
     side_guard.save_rows(rf, R)
@@ -171,11 +176,15 @@ def one(p):
         # the comments on the page are not known: nothing here may write a comment where one could already stand
         cm = []; print(f"{p} comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting", flush=True)
     has = {n for n, v in cm if v.strip()}
+    said_there = lambda x: str(x[6] or "").strip() if len(x) > 6 else _key(x) in has  # noqa: E731  the row's own comment, not that of another row of its name
     fix = {}
-    # what is set here because ONE row stands for both sides is noted before it is written (replan.py): when changed photo names bring the
-    # other side's own row, apply_plan.py takes it back. The worker only
-    rec_f = f"{B}/ticked_{p}.json" if os.environ.get("MRM_WORKER") == "1" else None
     at = {id(x): f"{r.first}#{r.nth}" for x, r in zip(R, replan.page(R))}
+    # review r20: keyed by the row's full text ("=" in setcmt.mjs, as the hinge rule), '#n' = the n-th row of that full text: exactly this row. A plain
+    # key only matches the cell's first text, so it is every row of that name, another [bracket] too (all there is for a short row)
+    fk = lambda x: "=" + x[4] if len(x) > 4 and x[4] else _key(x)  # noqa: E731
+    exact, nf = {}, {}
+    for x in R:
+        nf[fk(x)] = nf.get(fk(x), 0) + 1; exact[id(x)] = f"{fk(x)}#{nf[fk(x)]}"
     pair_q, pair_c = {}, {}
     Q, said = {}, []   # every quantity to set: written by ONE setqty.mjs below (2026-12-22: was up to four saves, each with its own page load)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
@@ -191,26 +200,27 @@ def one(p):
     # down after manual rows were inserted mid-table) are set back to the catalogue price in one page load and read again.
     # 2026-12-22: applyall.mjs compares the same prices on its last page load (priceOff); an empty list on an unchanged case = done already
     if not (F and p not in DIRTY and F.get("priceOff") == []):
-        lp = safe("listprice.mjs", "session_base.txt", c, e)
-        try:
-            lpr = json.loads(lp[lp.rindex("{\"set\""):lp.rindex("}") + 1])
-            if lpr.get("set"):
-                out.append(f"catalogue prices put back: {lpr['set']} rows" + (f", STILL OFF {lpr['after_mismatch']}" if lpr.get("after_mismatch") else ""))
-                DIRTY.add(p)
-            if lpr.get("after_mismatch"):   # review r18: a note on the ready event (mac_run _NOTE), never only in the summary
-                print(p, "CATALOGUE PRICES STILL OFF:", str(lpr["after_mismatch"])[:160], flush=True)
-        except ValueError:
+        put, lpr = 0, None
+        for _ in range(2):   # review 2026-12-23: once more when it gave no result, or rows still differ after its Save (a lost Save looks like that)
+            lp = safe("listprice.mjs", "session_base.txt", c, e)
+            try:
+                lpr = json.loads(lp[lp.rindex("{\"set\""):lp.rindex("}") + 1])
+            except ValueError:
+                lpr = None; DIRTY.add(p)   # review r19: it may have saved part of it before the page broke
+                continue
+            put = max(put, lpr.get("set") or 0)
+            if not lpr.get("after_mismatch"): break
+        off = (lpr or {}).get("after_mismatch")
+        if put:
+            out.append(f"catalogue prices put back: {put} rows" + (f", STILL OFF {off}" if off else "")); DIRTY.add(p)
+        if off:   # review r18: a note on the ready event (mac_run _NOTE), never only in the summary
+            print(p, "CATALOGUE PRICES STILL OFF:", str(off)[:160], flush=True)
+        if lpr is None:
             out.append("catalogue price check gave no result (listprice.mjs)")
-            DIRTY.add(p)   # review r19: it may have saved part of it before the page broke
             print(p, "CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result (it may have saved part of it)", flush=True)
     # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
-    # review r20: keyed by the row's full text ("=" in setcmt.mjs, as the hinge rule): a plain key only matches the cell's first text
-    fk = lambda x: "=" + x[4] if len(x) > 4 and x[4] else x[0]  # noqa: E731
-    # Only a side comment (review 2026-12-22: any comment went, also one a person wrote), row by row: '#n' = the n-th row of that full text
-    fpu, nf = {}, {}
-    for x in R:
-        ff = fk(x); nf[ff] = nf.get(ff, 0) + 1
-        if one_part(x[0]) and len(x) > 6 and re.search(r"\b(LH|RH)\b", str(x[6] or ""), re.I): fpu[f"{ff}#{nf[ff]}"] = ""
+    # Only a side comment (review 2026-12-22: any comment went, also one a person wrote), row by row
+    fpu = {exact[id(x)]: "" for x in R if one_part(x[0]) and len(x) > 6 and re.search(r"\b(LH|RH)\b", str(x[6] or ""), re.I)}
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0")]
     if cq:
@@ -229,23 +239,25 @@ def one(p):
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
     if rq:
         Q.update(rq); said.append("hinge/strut qty 2 " + ", ".join(rq))
-        for x in R:
-            if _key(x) in rq: x[1] = pair_q[at[id(x)]] = "2"
+        for x in R:   # not a row of that name a person set to 0: setqty.mjs leaves it too
+            if _key(x) in rq and str(x[1]).strip() != "0": x[1] = pair_q[at[id(x)]] = "2"
     if Q:
         DIRTY.add(p); replan.note_pairs(rec_f, pair_q, {})
+        side_guard.save_rows(rf, R)   # with the new quantities: cut off after the Save, the next run must not take them for a person's (typed_since)
         o = side_guard.until(lambda: safe("setqty.mjs", c, e, "session_base.txt", json.dumps(Q)), r"^set\b").strip(); out.append("; ".join(said) + ": " + (o[-240:] or json.dumps(Q)))
         ran = re.search(r"^set\b", o, re.M)   # as apply_plan.set_qty: without that line no quantity was set
         for k in (re.findall(r"^NOT SET (.+)$", o, re.M) if ran else Q):
             print(f"{p} quantity NOT SET {k.strip()}" + ("" if ran else " (setqty did not run)"), flush=True)
     for k, d in rp.items():
         if d["cmt"] and cm_read:
-            fix[k] = d["cmt"]; pair_c.update({at[id(x)]: d["cmt"] for x in R if _key(x) == k})
+            for x in R:   # the one row rear_pairs() found, not a row of its name that a person set to 0
+                if _key(x) == k and str(x[1]).strip() not in ("0", ""): fix[exact[id(x)]] = pair_c[at[id(x)]] = d["cmt"]
         if d.get("note"): print(f"{p} comment NOT SET {k} ({d['note']})", flush=True)
     for x in R:
         key = _key(x)
-        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has and cm_read:
+        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and not said_there(x) and cm_read:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
-            if ax: fix[key] = pair_c[at[id(x)]] = f"{ax} LH & {ax} RH"
+            if ax: fix[exact[id(x)]] = pair_c[at[id(x)]] = f"{ax} LH & {ax} RH"
     # Mac b19 2026-12-16 (BQV446 Estima, 4 rear sensors): the plan's sensor comments carry the position "(Inner)" / "(Outer)" but its
     # keys ("... RH#1") did not match the page names ("... LH") -> when the axle's sensor rows equal the plan's positioned comments,
     # write them in page order where a row has no position yet
@@ -256,12 +268,8 @@ def one(p):
                                          and re.search(r"\((Inner|Outer|Centre)\)", str(cmts[k]))), key=nth)]
         sr = [x for x in R if re.search(rf"Bumper {ax}\b.*Sensor|{ax} Bumper Sensor", x[0], re.I) and str(x[1]).strip() not in ("0", "")]
         if vals and len(vals) == len(sr):
-            cnt = {}
-            for x in R:
-                k = _key(x); cnt[k] = cnt.get(k, 0) + 1
-                ix = [i for i, y in enumerate(sr) if y is x]   # review 2026-12-18: identical rows are equal lists -> match by identity
-                if ix and not re.search(r"\((Inner|Outer|Centre)\)", str(x[6] if len(x) > 6 else "")):
-                    fix[f"{k}#{cnt[k]}"] = pair_c[at[id(x)]] = vals[ix[0]]
+            for x, v in zip(sr, vals):
+                if not re.search(r"\((Inner|Outer|Centre)\)", str(x[6] if len(x) > 6 else "")): fix[exact[id(x)]] = pair_c[at[id(x)]] = v
     # Mac b19 2026-12-16 (BHX8151, CCJ5558, JPT8273): a manual row's own comment (plan manual[4]) was lost in the apply save; write it
     # again by the row's full text ('=...#n': n-th row of that text in page order), manual copies in group order, only where the row's comment
     # is still blank (or is a Front Panel Upper side comment that goes off below)
@@ -269,17 +277,15 @@ def one(p):
     for m in sorted(P.get("manual") or [], key=lambda m: int(str(m[0]) or 0) if str(m[0]).isdigit() else 0):
         if len(m) > 4 and m[4]:
             want.setdefault(side_guard.base_name(m[1]), []).append(str(m[4]))
-    seen_f, used = {}, {}
+    used = {}
     for x in R:
-        k = _key(x); ff = fk(x); seen_f[ff] = seen_f.get(ff, 0) + 1
+        k = _key(x)
         if len(x) > 6 and x[5] == "manual" and k in want:
             i = used.get(k, 0); used[k] = i + 1
             if i >= len(want[k]) or (one_part(k) and re.search(r"\b(LH|RH)\b", want[k][i])):   # one part: no side comment, planned or not
                 continue
-            if fpu.pop(f"{ff}#{seen_f[ff]}", None) is not None:   # its planned comment replaces the side comment
-                fix[f"{ff}#{seen_f[ff]}"] = want[k][i]
-            elif not str(x[6] or "").strip():
-                fix[f"{ff}#{seen_f[ff]}"] = want[k][i]
+            if fpu.pop(exact[id(x)], None) is not None or not str(x[6] or "").strip():   # its planned comment replaces the side comment
+                fix[exact[id(x)]] = want[k][i]
     # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
     hk, rec = set(), None
     if hinge_rule_on():
@@ -299,10 +305,10 @@ def one(p):
     # setcmt.mjs writes a row by the most exact of its keys ("=full#n", "=full", "name#n", "name") and says NOT SET for a key no row was written by.
     # Review 2026-12-23: a manual qty-2 row whose own comment is written again has two, and the case said NOT SET for a comment that was there
     for k in hk: fix.pop(k + "#1", None)   # the one row of that text: its comment is the hinge rule's, never the plan's
-    both, nf, nk, used, less = {**fpu, **fix}, {}, {}, {}, set()
+    both, nk, used, less = {**fpu, **fix}, {}, {}, set()
     for x in R:
-        ff, k = fk(x), _key(x); nf[ff] = nf.get(ff, 0) + 1; nk[k] = nk.get(k, 0) + 1
-        ks = [y for y in (f"{ff}#{nf[ff]}", ff, f"{k}#{nk[k]}", k) if y in both]; less.update(ks[1:])
+        k = _key(x); nk[k] = nk.get(k, 0) + 1
+        ks = [y for y in dict.fromkeys((exact[id(x)], fk(x), f"{k}#{nk[k]}", k)) if y in both]; less.update(ks[1:])
         if ks: used[at[id(x)]] = ks[0]
     for k in less - set(used.values()): fix.pop(k, None)
     pair_c = {a: v for a, v in pair_c.items() if both.get(used.get(a)) == v}   # only what is written: the plan's own comment is no pair's
@@ -310,7 +316,10 @@ def one(p):
         both = {**fpu, **fix}
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(both, open(f, "w"))
         DIRTY.add(p); replan.note_pairs(rec_f, {}, pair_c)
-        o = side_guard.until(lambda: safe("setcmt.mjs", c, e, "session_base.txt", f), r"^VERIFY")
+        for x in R:   # as the quantities above
+            if len(x) > 6 and at[id(x)] in used: x[6] = both.get(used[at[id(x)]], x[6])
+        side_guard.save_rows(rf, R)
+        o = side_guard.until(lambda: safe("setcmt.mjs", c, e, "session_base.txt", f), lambda o: cmt_verify.landed(both, o))
         if fix: out.append("comments: " + json.dumps(fix, ensure_ascii=False))
         told = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o, re.M))
         unread = cmt_verify.unread(o)

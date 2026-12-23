@@ -239,7 +239,7 @@ def row_comments(rows):
 def rear_pairs(rows, cmts=None):
     """Playbook 07 (user 2026-10-29; b19 QCL288 Yaris: catalogue had ONE value "Tailgate Hinge LH", apply left qty 1, no comment): ONE
     Boot Lid / Tailgate Hinge row (or ONE Tailgate Support Strut row), even if its name says LH or RH -> qty 2 + "Rear LH & Rear RH".
-    Separate LH + RH rows are left alone. rows = rows.mjs rows [name, qty, ...]; cmts = {row name: comment} (cmtread). Returns
+    Separate LH + RH rows are left alone. rows = rows.mjs rows [name, qty, ..., comment]; cmts = {name: comment}, for rows read without theirs. Returns
     {key: {"qty": "2" or None, "cmt": text or None}} for the rows that need a change (empty = nothing to do)."""
     cmts = cmts or {}
     out = {}
@@ -249,7 +249,7 @@ def rear_pairs(rows, cmts=None):
             continue
         k = base_name(hit[0][0])
         need_q = str(hit[0][1]).strip() == "1"   # only qty 1 -> 2 (a qty 3/4 row was set on purpose: leave it)
-        old = str(cmts.get(k, "")).strip()
+        old = str(hit[0][6] or "" if len(hit[0]) > 6 else cmts.get(k, "")).strip()   # the row's own, not that of another row of its name
         need_c = not old   # playbook 07: never strip or overwrite a comment the user already put on a row
         note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"it says '{old}', not LH & RH: kept"
         if need_q or need_c or note:
@@ -430,18 +430,21 @@ def plan_deletes(deletes, rows, done=(), keep=()):
 
 
 def until(go, mark, tries=2):
-    """What a script prints that only sets what it is told (quantities, comments, empty conditions: a second run adds nothing). Without its
-    result line (`mark`) it broke on the way, by a page that did not load or a closed tab: started once more (review 2026-12-22)."""
+    """What a script prints that only sets what it is told (quantities, comments, empty conditions: a second run adds nothing). Started once
+    more when it broke on the way, by a page that did not load or a closed tab (no result line: `mark`), or when what it read back does not
+    show what it was told: a lost Save (`mark` = a function of what it printed; review 2026-12-22, 2026-12-23)."""
+    done = mark if callable(mark) else lambda o: re.search(mark, o, re.M)
     for _ in range(tries):
         o = go() or ""
-        if re.search(mark, o, re.M):
+        if done(o):
             break
     return o
 
 
 # ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----
-def parse_rows(fetch, tries=3, sleep=None):
-    """rows.mjs output -> rows: cut at the first "[" (it sometimes prints noise first), `tries` reads; [] when none parsed."""
+def read_rows(fetch, tries=3, sleep=None):
+    """rows.mjs output -> rows: cut at the first "[" (it sometimes prints noise first), `tries` reads. [] = the page was read and shows no row,
+    None = it could not be read."""
     import time
     for _ in range(tries):
         o = (fetch() or "").strip()
@@ -458,7 +461,12 @@ def parse_rows(fetch, tries=3, sleep=None):
         except ValueError:
             pass
         (sleep or time.sleep)(5)
-    return []
+    return None
+
+
+def parse_rows(fetch, tries=3, sleep=None):
+    """read_rows() for a caller to whom an estimate without a row and one that cannot be read are the same: []."""
+    return read_rows(fetch, tries, sleep) or []
 
 
 def load_rows(path):

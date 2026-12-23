@@ -6,7 +6,8 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
 import replan  # noqa: E402
-MRM = '''import json, os
+MRM = '''import json, os, time
+time.sleep = lambda s: None   # the pauses before a page is read again
 OLD_COPIES_FIX = ""
 def old_select_parts_copies(): return []
 def wait_login(*a, **k): return True
@@ -18,16 +19,24 @@ def safe(*a, env=None, **k):
     v = json.load(open(os.environ["ANSWERS"])).get(n, "")
     if isinstance(v, int): raise SystemExit(v)   # Merimen logged out: the real safe() ends the run with 75 on the worker
     v = v[min(k, len(v)) - 1] if isinstance(v, list) else v   # a list = one answer per call
+    if isinstance(v, dict):   # addparts.mjs: its record of the prices it moved is there afterwards (moved = the case id) or gone (moved = "")
+        f = os.path.expanduser("~/mrm-bot/s2/moved_TST1234.json")
+        if v["moved"]: json.dump({"cid": v["moved"]}, open(f, "w"))
+        elif os.path.exists(f): os.remove(f)
+        v = v["out"]
     if n == "setcmt.mjs" and not v: v = "VERIFY x -> y\\nVERIFYK " + open(str(a[-1])).read()   # every comment is on the page after the Save
     return v
 run = safe
 '''
 LOOKUP = 'DATA, OTHER_TIER = "", "other"\ndef load(): return []\ndef ref_info(*a): return None\n'   # no reference prices: only the fixed ones
-FIN = 'import os, sys\nopen(os.environ["CALLS"] + ".fresh", "w").write(os.environ.get("FRESH", "?"))\nopen(os.environ["CALLS"] + ".plates", "w").write(" ".join(sys.argv[1:]))\n'
+FIN = '''import os, sys   # finish.py: what it was started with; ROWS_AT_THE_END = the rows file as checkall.py leaves it
+for name, v in (("fresh", os.environ.get("FRESH", "?")), ("plates", " ".join(sys.argv[1:])), ("priced", os.environ.get("FINISH_FROM_APPLY", "?"))): open(os.environ["CALLS"] + "." + name, "w").write(v)
+if os.environ.get("ROWS_AT_THE_END"): open(os.path.expanduser("~/mrm-bot/state/rows_TST1234_now.json"), "w").write(os.environ["ROWS_AT_THE_END"])
+'''
 SEL = {"CP": ["Bumper Front (1)"], "CL": ["N Bumper Front"], "CLR": [], "CM": [], "btns": ["Save"]}
 ROW = [["Bumper Front", "1", "100", "Dented", "Bumper Front", "catalogue", ""]]
 TWO = ["applyall.mjs", "applyall.mjs"]   # Select Parts + Next, then the details page
-CHAIN = ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "estfill.mjs", "setqty.mjs", "setcmt.mjs", "fillempty.mjs", "rows.mjs"]
+CHAIN = ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "rows.mjs", "estfill.mjs", "setqty.mjs", "setcmt.mjs", "fillempty.mjs", "rows.mjs"]
 MODULES = ("apply_plan.py", "side_guard.py", "manual_prices.py", "hinge_cmt.py", "labour_table.py", "labour_table.json", "tick_check.py", "cmt_verify.py", "replan.py")
 
 class Case(unittest.TestCase):
@@ -57,17 +66,22 @@ class Case(unittest.TestCase):
     def again(self, plates=("TST1234",), code=0):
         """apply_plan.py on the case of the last go() (its files stay); with an exit code other than 0 the text has what went to stderr too"""
         t = self.t; open(f"{t}/calls", "w").close()
+        for f in ("fresh", "plates", "priced"):
+            if os.path.exists(f"{t}/calls.{f}"): os.remove(f"{t}/calls.{f}")
         r = subprocess.run([sys.executable, f"{t}/tools/step2/apply_plan.py", *plates], capture_output=True, text=True, cwd=t, env=self.env)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         calls = [json.loads(l) for l in open(f"{t}/calls")]
         return [c[0] for c in calls], calls, r.stdout + (r.stderr if code else "")
     def js(self, f): return json.load(open(f"{self.t}/mrm-bot/{f}"))
     def fresh(self): return open(f"{self.t}/calls.fresh").read()
-    def then(self, plan, answers):
+    def then(self, plan, answers, code=0):
         """the plan was made again for this case, and what the scripts print from now on"""
         json.dump({"CM": [], "qty": {}, "cmt": {}, **plan}, open(f"{self.t}/mrm-bot/s2/final_plan_TST1234.json", "w"))
         a = json.load(open(f"{self.t}/answers.json")); json.dump({**a, **answers}, open(f"{self.t}/answers.json", "w"))
-        return self.again()
+        return self.again(code=code)
+    def ran_on(self): return os.path.exists(f"{self.t}/calls.fresh")   # the last run started finish.py
+    def adds(self, calls): return [c[-1] for c in calls if c[0] == "addparts.mjs"]   # "save", or "heal": nothing is added
+    def priced(self): return open(f"{self.t}/calls.priced").read()   # the plates finish.py is told their manual rows were priced in this run
 
 class ApplyPlan(Case):
     def test_clean_case_runs_one_script(self):
@@ -117,7 +131,7 @@ class ApplyPlan(Case):
     def test_a_manual_copy_above_its_catalogue_row_keeps_its_own_comment(self):
         n, _, out = self.go({"ok": True}, self.COPY, env={"APPLYALL": ""}, answers={"rows.mjs": json.dumps(self.MAN_FIRST)})
         self.assertEqual(self.js("s2/cmt_TST1234.json"), {**self.SWAPPED, "Headlamp": "LH"}, out)
-        self.assertEqual(n.count("rows.mjs"), 2, "one read for the order, one at the end")
+        self.assertEqual(n.count("rows.mjs"), 3, "one after Next, one for the order, one at the end")
     def test_a_short_repair_writes_only_the_comment_that_did_not_stick(self):
         n, _, out = self.go({"why": ["comment not saved: Door Striker"], "rows": self.MAN_FIRST}, self.COPY)
         self.assertEqual(n, TWO + ["setcmt.mjs", "rows.mjs"], out); self.assertEqual(self.js("s2/cmt_TST1234.json"), self.SWAPPED)
@@ -199,8 +213,50 @@ class ApplyPlan(Case):
         n, _, out = go(ok); self.assertEqual(n.count("addparts.mjs"), 1); self.assertNotIn("PRICE", out); self.assertNotIn("prices put back", out)
         _, _, out = go('added 1 of 1 (existing 0)\nprices put back ["Grille Net 120.00 (page 55.00)"]\nVERIFY 2 rows: x'); self.assertIn('TST1234 prices put back ["Grille Net 120.00 (page 55.00)"]', out); self.assertNotIn("NOT", out)
         _, _, out = go('added 1 of 1 (existing 0)\nPRICE NOT PUT BACK ["Grille Net 120.00"]\nVERIFY 2 rows: x'); self.assertIn('\nTST1234 MANUAL PRICE NOT SET: ["Grille Net 120.00"]\n', out)
-        n, _, out = go("added 1 of 1 (existing 0)\nError: the price boxes did not fill"); self.assertEqual(n.count("addparts.mjs"), 1, "it saved: never a second row"); self.assertIn(note, out)
-        n, _, out = go("", ok); self.assertEqual(n.count("addparts.mjs"), 2, "its tab was closed before it did anything"); self.assertNotIn(note, out)
+        # cut off after its Save: its record is still there. Started again only to put the prices back (review 2026-12-23), never with the list
+        cut = {"out": "added 1 of 1 (existing 0)\nError: the price boxes did not fill", "moved": "7000001"}; healed = {"out": 'prices put back ["Grille Net 120.00 (page 55.00)"]\nVERIFY 2 rows: x', "moved": ""}
+        _, calls, out = go(cut, healed); self.assertEqual(self.adds(calls), ["save", "heal"], out); self.assertIn("TST1234 prices put back [", out); self.assertNotIn(note, out)
+        _, calls, out = go(cut, {"out": "", "moved": "7000001"}, healed); self.assertEqual(self.adds(calls), ["save", "heal", "heal"], out); self.assertNotIn(note, out)
+        _, calls, out = go(cut, {"out": "", "moved": "7000001"}); self.assertEqual(self.adds(calls), ["save", "heal", "heal"], "never a third time"); self.assertEqual(out.count(note), 1)
+        _, calls, out = go("", ok); self.assertEqual(self.adds(calls), ["save", "save"], "its tab was closed before it did anything"); self.assertNotIn(note, out)
+    def test_prices_a_broken_run_moved_go_back_before_anything_reads_them(self):   # review 2026-12-23: the next run took them for right, and a copy row its price from them
+        cp = ["10@1", "20@2"]; cat = [[cp[0], "LT0001 [All] Bumper Front (1)", ""], [cp[1], "LT0002 [All] Grille Net (2)", ""]]; two = [row("Bumper Front"), row("Grille Net")]; two[1][2] = "120.00"
+        A, B = ({"CP": cp, "CM": [], "cmt": {}, "qty": {}, "manual": [["40", n, "", "1", ""]]} for n in ("Bumper Clips", "Grille Net")); copy = lambda n: json.dumps(two + [row(n, "manual")])
+        stuck = {"out": "added 1 of 1 (existing 0)\nError: closed", "moved": "7000001"}; back = {"out": "VERIFY 3 rows: x", "moved": ""}; ok = "added 1 of 1 (existing 0)\nVERIFY 3 rows: x"
+        first = lambda add: self.go({"ok": True}, A, cat=cat, env={"MANUAL_PRICES": "on", "APPLYALL": ""}, answers={**ticked(cp, []), "addparts.mjs": add, "rows.mjs": [json.dumps(two), copy("Bumper Clips")]})
+        unread = lambda: json.load(open(f"{self.t}/batch/manual_prices_TST1234.json")).get("unread")
+        for one_tab in ("", "1"):
+            with self.subTest(applyall=one_tab):
+                first(stuck); self.env["APPLYALL"] = one_tab
+                n, calls, out = self.then(B, {"addparts.mjs": [back, ok], "rows.mjs": [json.dumps(two), copy("Grille Net")]}); self.assertEqual(n[:5], ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "addparts.mjs", "rows.mjs"], out)
+                self.assertEqual(self.adds(calls), ["heal", "save"], out); self.assertEqual(self.js("s2/man_TST1234.json")[0][2], "120.00", "a copy costs what its catalogue row does"); self.assertFalse(unread()); self.assertNotIn("PRICES NOT CHECKED", out)
+        first(stuck); _, calls, out = self.then(B, {"rows.mjs": [json.dumps(two), copy("Grille Net")]}); self.assertEqual(self.adds(calls)[:2], ["heal", "heal"], out)
+        self.assertNotEqual(self.js("s2/man_TST1234.json")[0][2], "120.00", "it can be the price of another row"); self.assertTrue(unread()); self.assertIn("NOTE TST1234 PRICES NOT CHECKED", out)
+        first(ok); json.dump({"cid": "7000099"}, open(f"{self.t}/mrm-bot/s2/moved_TST1234.json", "w")); _, calls, out = self.again(); self.assertEqual(self.adds(calls), ["save"], "the record of another case of the plate")
+    def test_finish_is_told_whose_prices_were_looked_at(self):   # review 2026-12-23: for the others a price a person typed was "not the price it was given"
+        on = {"MANUAL_PRICES": "on"}; self.go({"ok": True}, self.MAN, env={**on, "APPLYALL": ""}); self.assertEqual(self.priced(), "TST1234")
+        self.go({"ok": True}, self.MAN, env=on); self.assertEqual((self.priced(), self.fresh()), ("TST1234", "TST1234"))
+        self.go({"ok": True}, env={**on, "APPLYALL": ""}); self.assertEqual(self.priced(), "", "no manual row"); self.go({"ok": True}, self.MAN, env={"APPLYALL": ""}); self.assertEqual(self.priced(), "", "MANUAL_PRICES off")
+    def test_the_line_about_the_manual_rows(self):   # review 2026-12-23: "manual []" (the script printed nothing) also stood there for a row that was added once more
+        there = ROW + [["Bumper Clips", "15", "10.00", "Necessary", "Bumper Clips", "manual", ""]]; ok = "added 1 of 1 (existing 0)\nVERIFY 2 rows: x"
+        def go(added, *rows, **env):
+            _, _, out = self.go({"ok": True}, self.MAN, env={"APPLYALL": "", **env}, answers={"addparts.mjs": added, "rows.mjs": [json.dumps(r) for r in rows]}); return [l.strip() for l in out.splitlines() if l.startswith("  manual ")]
+        self.assertEqual(go(ok, there), ["manual ['added 1 of 1 (existing 0)']"]); self.assertEqual(go("", there), ["manual ['on the page']"]); self.assertEqual(go("", ROW), ["manual []"])
+        self.assertEqual(go(["", "", ok], ROW, ROW, there, MANUAL_PRICES="on"), ["manual ['added 1 of 1 (existing 0)']"], "added once more after the first read")
+    # review 2026-12-23: a Save Merimen lost was only written down when the read-back showed it
+    def test_what_the_page_does_not_show_after_a_save_is_set_once_more(self):
+        go = lambda **answers: self.go({"ok": True}, {"cmt": {"Headlamp": "LH", "Bumper Front": "Lower"}}, env={"APPLYALL": ""}, answers={k + ".mjs": v for k, v in answers.items()}, worker=True)
+        keyed = lambda **d: "VERIFYK " + json.dumps({"Headlamp": ["LH"], "Bumper Front": ["Lower"], **{k.replace("_", " "): v for k, v in d.items()}}) + "\nVERIFY x -> y"
+        lost = keyed(Headlamp=[""]); n, _, out = go(setcmt=[lost, keyed()]); self.assertEqual(n.count("setcmt.mjs"), 2, out); self.assertNotIn("NOT SET", out)
+        self.assertEqual(self.js("s2/cmt_TST1234.json"), {"Headlamp": "LH", "Bumper Front": "Lower"}, "the whole file both times: a plain name alone would also go on the row of another key")
+        n, _, out = go(setcmt=lost); self.assertEqual(n.count("setcmt.mjs"), 2, "never a third time"); self.assertEqual([l for l in out.splitlines() if "NOT SET" in l], ["TST1234 APPLY comment NOT SET Headlamp (not on the page after Save)"])
+        n, _, out = go(setcmt=["VERIFY NOTLOADED", keyed()]); self.assertEqual(n.count("setcmt.mjs"), 2); self.assertNotIn("not checked", out)
+        n, _, out = go(setcmt="NOT SET Headlamp\n" + keyed().replace('"Headlamp": ["LH"], ', "")); self.assertEqual(n.count("setcmt.mjs"), 1, "no such row: another Save finds none either"); self.assertEqual(out.count("comment NOT SET Headlamp"), 1)
+        n, _, out = go(fillempty=["filled 3\nempty left 5", "empty left 0"]); self.assertEqual(n.count("fillempty.mjs"), 2); self.assertIn("  fillempty ['empty left 0']", out)
+        n, _, out = go(fillempty="empty left 5"); self.assertEqual(n.count("fillempty.mjs"), 2); self.assertIn("  fillempty ['empty left 5']", out)
+        paint = "TST1234 VERIFY PDC filled=1 empty=0\nTST1234 PAINT NOT SET (man=x)"
+        n, _, out = go(estfill=[paint, "TST1234 VERIFY PDC filled=1 empty=0"]); self.assertEqual(n.count("estfill.mjs"), 2); self.assertNotIn("PAINT NOT SET", out)
+        n, _, out = go(estfill=paint); self.assertEqual(n.count("estfill.mjs"), 2); self.assertEqual(out.count("PAINT NOT SET"), 1, out)
     def test_the_owners_own_second_run_adds_the_row_that_is_missing(self):   # addparts.mjs takes the first of a name in its list for the one that stands
         two = [["100", "Door Striker", "8.80", "1", c] for c in ("Front RH", "Rear RH")]; page = lambda *cmts: json.dumps(ROW + [["Door Striker", "1", "8.80", "Bent", "Door Striker", "manual", c] for c in cmts])
         n, _, out = self.go({"ok": True}, {**self.MAN, "manual": two}, env={"APPLYALL": "", "MANUAL_PRICES": "on"}, answers={"rows.mjs": [page("Rear RH"), page("Rear RH", "Front RH")]})
@@ -220,7 +276,6 @@ class ApplyPlan(Case):
         both = [row("Bumper Front"), row("Headlamp LH")]
         return self.go({"ok": True}, self.PARTS, cat=cat, worker=True, env={"APPLYALL": "", **(env or {})},
                        answers={**ticked([self.A, self.B], ["Bumper Front"]), "rows.mjs": json.dumps(both if rows is None else rows), **answers})
-    def ran_on(self): return os.path.exists(f"{self.t}/calls.fresh")   # finish.py was started
     NOTE = "NOTE TST1234 Select Parts was not confirmed twice, the worker went on: check the parts and labour before submitting ("
     def test_a_press_that_was_not_confirmed_twice_is_passed_and_said(self):
         ok = ticked([self.A, self.B], ["Bumper Front"])["tickall.mjs"].replace("at x", "")
@@ -236,13 +291,28 @@ class ApplyPlan(Case):
             with self.subTest(cause=cause): n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{s: f"STOP: {cause}"}); self.assertEqual(n[-1], s); self.assertIn(f"TST1234 STOP: {cause}", out); self.assertNotIn("NOTE", out); self.assertFalse(self.ran_on())
         n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{"selcheck.mjs": ""}); self.assertIn("TST1234 STOP: selcheck.mjs gave no result", out); self.assertFalse(self.ran_on())
     def test_a_passed_next_needs_the_parts_on_the_estimate(self):
-        go = lambda *rows, **env: self.pressed(env=env, **{"gonext.mjs": "STOP: Next did not reach the estimate page in 30 s (x)", "rows.mjs": [json.dumps(r) for r in rows]})
+        go = lambda *rows, **env: self.pressed(env=env, **{"gonext.mjs": "STOP: Next did not reach the estimate page in 30 s (x)", "rows.mjs": [r if r == "" else json.dumps(r) for r in rows]})
         gone = "TST1234 STOP: none of the ticked parts is on the estimate (Next did not go through)"
-        for none in ([], [row("Bumper Clips", "manual")]):
+        for none in ([], [row("Bumper Clips", "manual")], [row("Grille")], ""):   # "" = nobody can read them: nothing shows then that the press went through
             with self.subTest(none=none): n, _, out = go(none, PASS_UNSURE="1"); self.assertIn(gone, out); self.assertNotIn("estfill.mjs", n); self.assertFalse(self.ran_on())
         n, _, out = go([row("Bumper Clips", "manual")], [row("Bumper Front"), row("Headlamp LH")], PASS_UNSURE="1"); self.assertEqual(n.count("gonext.mjs"), 2, "Next once more"); self.assertNotIn(gone, out); self.assertTrue(self.ran_on())
         n, _, out = go([row("Bumper Front")], PASS_UNSURE="1"); self.assertNotIn(gone, out); self.assertTrue(self.ran_on(), "one part that did not land is a note of the worker, no stop")
-        n, _, out = self.pressed(rows=[], env={"PASS_UNSURE": "1"}); self.assertNotIn(gone, out); self.assertTrue(self.ran_on(), "Next was confirmed: rows that cannot be read prove nothing")
+        n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{"rows.mjs": ""}); self.assertNotIn(gone, out); self.assertTrue(self.ran_on(), "Next was confirmed: rows that cannot be read prove nothing")
+    # review 2026-12-23: only a run after a press that was passed looked at the rows after Next; any other finished an estimate without its parts
+    def test_every_run_looks_whether_the_ticked_parts_have_their_rows(self):
+        A, B = row("Bumper Front"), row("Headlamp LH"); gone = "TST1234 STOP: none of the ticked parts is on the estimate (Next did not go through)"; note = "NOTE TST1234 ticked on Select Parts, but not on the estimate after Next was pressed once more: "
+        go = lambda *rows: self.pressed(**{"rows.mjs": [json.dumps(r) for r in rows]})
+        for none in ([], [row("Bumper Clips", "manual")]):
+            with self.subTest(none=none): n, _, out = go(none); self.assertEqual(n, ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "rows.mjs"] + ["gonext.mjs", "rows.mjs"], out); self.assertIn(gone, out); self.assertFalse(self.ran_on())
+        n, _, out = go([A], [A, B]); self.assertEqual(n.count("gonext.mjs"), 2, "Next once more"); self.assertNotIn("NOTE", out); self.assertNotIn("STOP", out); self.assertTrue(self.ran_on())
+        n, _, out = go([A]); self.assertEqual(n.count("gonext.mjs"), 2, "never a third time"); self.assertIn(note + '["Headlamp LH"]', out); self.assertTrue(self.ran_on())
+        n, _, out = go([row("Grille"), row("Roof Panel")]); self.assertIn(note + '["Bumper Front", "Headlamp LH"]', out); self.assertTrue(self.ran_on(), "rows of parts are there: the page may write the names another way")
+        n, _, out = go([A, B]); self.assertEqual(n.count("gonext.mjs"), 1); self.assertNotIn("NOTE", out)
+    def test_an_estimate_without_a_row_at_the_end_is_not_done(self):
+        both = [row("Bumper Front"), row("Headlamp LH")]; line = "TST1234 ESTIMATE DETAILS NOT SET: "; go = lambda last, **env: self.pressed(env=env, **{"rows.mjs": [json.dumps(both), last]})[2]
+        self.assertTrue(go("[]").endswith(line + "the estimate shows no row\n")); self.assertTrue(self.ran_on()); self.assertTrue(go("").endswith(line + "the rows of the estimate could not be read\n"))
+        self.assertNotIn(line, go("", ROWS_AT_THE_END=json.dumps(both))); self.assertNotIn(line, go(json.dumps(both)))   # checkall.py could read them
+        _, _, out = self.go({"ok": True}, {"cmt": {}, "qty": {}}, env={"APPLYALL": ""}, answers={"rows.mjs": "[]"}); self.assertNotIn(line, out, "a plan without a part or a manual row")
     def test_a_long_cause_never_cuts_the_note(self):
         _, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{"gonext.mjs": "STOP: Apply & Submit did not finish in 30 s (" + "x" * 500 + ")"})
         note = [l for l in out.splitlines() if l.startswith("NOTE ")]; self.assertEqual(len(note), 1); self.assertTrue(note[0].startswith(self.NOTE + "Apply & Submit did not finish")); self.assertLessEqual(len(note[0]), 390)
@@ -303,7 +373,7 @@ class ChangedNames(Case):
     def rec(self): return json.load(open(f"{self.t}/batch/ticked_TST1234.json"))
     def second(self, rows, **answers):
         """the plan was made again (NEW), rows.mjs answers these one after the other"""
-        return self.then(NEW, {**ticked([LAMP], ["Headlamp Assembly LH"], [BUM, LAMP], ["Bumper Front", "Fender Front LH"], "off 1|2|0|0\n"), "rows.mjs": [json.dumps(r) for r in rows], **answers})
+        return self.then(NEW, {**ticked([LAMP], ["Headlamp Assembly LH"], [BUM, LAMP], ["Bumper Front", "Fender Front LH"], "off 1|2|0|0\n"), "rows.mjs": [r if r == "" else json.dumps(r) for r in rows], **answers})
 
     def test_the_first_run_writes_down_what_it_brought_in(self):
         r = self.first(); self.assertEqual((r["plan"], r["added"]), ({"CP": [BUM, LAMP], "N": ["Bumper Front"], "R": [], "CM": []}, {"CP": [], "N": ["Fender Front LH"], "R": [], "CM": []}))
@@ -338,9 +408,35 @@ class ChangedNames(Case):
         n, _, out = self.second([stuck + CLEAN[1:2], CLEAN]); self.assertEqual(n.count("delrow.mjs"), 1); self.assertNotIn("NOT TAKEN OFF", out); self.assertEqual(self.rec()["manual"], NEW["manual"])
 
     def test_rows_that_cannot_be_read_prove_nothing(self):
-        self.first(); n, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], []]); self.assertEqual(n.count("delrow.mjs"), 1)
+        self.first(); n, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], ""]); self.assertEqual(n.count("delrow.mjs"), 1)
         self.assertIn('NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting): ["Bumper Front", "Bumper Clips", "(rows unreadable after the delete)"]', out)
         self.assertEqual(self.rec()["manual"], OLD["manual"] + NEW["manual"])
+
+    # review 2026-12-23: with ticks from before this run on the page a lost Save never showed as "nothing is ticked": the new parts became manual rows
+    # (billed twice when the Save landed later), the new labour was never saved, and the case finished
+    def test_a_save_that_kept_none_of_the_new_ticks(self):
+        C, D = "20@33333CCC", "20@44444DDD"; cat = CATALOGUE + [[C, "LT0002 [All] Fender Front LH (33333CCC)", ""], [D, "LT0003 [All] Grille (44444DDD)", ""]]
+        new = {**NEW, "CP": [C, D], "N": ["Fender Front RH"], "manual": []}; done = [row("Fender Front LH"), row("Grille")]
+        def page(cp, n, was=(BUM, LAMP), wasn=("Bumper Front",), plan=new):   # what the two scripts print with these ticked after the Save
+            t = ticked(cp, n, was, wasn); s = json.loads(t["selcheck.mjs"]); s["miss"] = [f"CP {v}" for v in plan["CP"] if v not in cp] + [f"N {l}" for l in plan["N"] if l not in n]
+            return t["tickall.mjs"].replace(f"ticked {len(cp)}|", f"ticked {len(plan['CP'])}|"), json.dumps(s)
+        def go(*pages, plan=new, env=None):
+            self.first(cat=cat); self.env.update(env or {}); return self.then(plan, {"tickall.mjs": [p[0] for p in pages], "selcheck.mjs": [p[1] for p in pages], "rows.mjs": json.dumps(done)})
+        lost, landed = page([BUM, LAMP], ["Bumper Front"]), page([C, D], new["N"]); stop = "TST1234 STOP: Select Parts kept none of the new ticks (2 new part(s) not ticked after two Saves)"
+        n, _, out = go(lost, landed); self.assertEqual(n[:5], ["tickall.mjs", "selcheck.mjs", "tickall.mjs", "selcheck.mjs", "gonext.mjs"], out); self.assertNotIn("STOP", out); self.assertNotIn("AUTO MANUAL", out)
+        self.assertEqual(self.js("s2/apply2_TST1234.json"), {"CP": [C, D], "N": new["N"], "R": [], "CM": [], "OFF": {"CP": [BUM, LAMP], "N": ["Bumper Front", "Fender Front LH"], "R": [], "CM": []}}, "the labour too: none of it is there")
+        n, _, out = go(lost); self.assertEqual(n, ["tickall.mjs", "selcheck.mjs"] * 2, out); self.assertIn(stop, out); self.assertFalse(self.ran_on()); self.assertEqual(self.rec()["plan"]["CP"], [BUM, LAMP, C, D], "the record keeps both plans")
+        n, _, out = go(lost, env={"PASS_UNSURE": "1"}); self.assertNotIn(stop, out); self.assertIn(f"{ApplyPlan.NOTE}Select Parts kept none of the new ticks (", out); self.assertTrue(self.ran_on())
+        self.assertIn('AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 20@33333CCC", "CP 20@44444DDD"] -> ["Fender Front LH", "Grille"]', out, "Merimen never keeps them: the worker's second run goes on")
+        # one box alone may be one Merimen never keeps: a manual row at once, and its labour is not clicked a second time
+        more = {**OLD, "CP": [BUM, LAMP, C]}; n, _, out = go(page([BUM, LAMP], OLD["N"], plan=more), plan=more); self.assertNotIn("STOP", out); self.assertEqual(self.js("s2/apply2_TST1234.json"), {"CP": [C], "N": [], "R": [], "CM": []}); self.assertIn('-> ["Fender Front LH"]', out)
+        # something of it is there: that Save landed
+        n, _, out = go(page([LAMP], new["N"])); self.assertNotIn("STOP", out); self.assertEqual(self.js("s2/apply2_TST1234.json")["N"], [])
+    def test_a_save_that_kept_nothing_beside_somebody_elses_labour_is_never_passed(self):   # no part was ticked: as an empty page, a slow Save would bill parts that are manual rows by then
+        sel = ticked([], ["Roof Panel"], [], ["Roof Panel"]); s = {**json.loads(sel["selcheck.mjs"]), "miss": [f"CP {v}" for v in OLD["CP"]] + ["N Bumper Front"]}
+        for env in ({}, {"PASS_UNSURE": "1"}):
+            n, _, out = self.go({"ok": True}, OLD, worker=True, cat=CATALOGUE, env={"APPLYALL": "", **env}, answers={"tickall.mjs": sel["tickall.mjs"].replace("ticked 0|", "ticked 2|"), "selcheck.mjs": json.dumps(s), "rows.mjs": json.dumps(ALL)})
+            self.assertIn("TST1234 STOP: Select Parts Save did not keep the ticks (2 new part(s) not ticked after two Saves)", out); self.assertEqual(n, ["tickall.mjs", "selcheck.mjs"] * 2); self.assertFalse(self.ran_on())
 
     def test_a_save_that_did_not_go_through_leaves_both_plans_in_the_record(self):
         self.first(); n, _, out = self.second([ALL], **{"tickall.mjs": "STOP: Save not confirmed"}); self.assertEqual(n, ["tickall.mjs"], out)
@@ -381,6 +477,19 @@ class ChangedNames(Case):
                 n, calls, out = self.then(B, {**now, "gonext.mjs": "at x", "rows.mjs": [page(self.FRONT), page(None), page(self.REAR)]})
                 self.assertEqual({c[0]: c for c in calls}["delrow.mjs"][4], "=Door Striker#1", out); self.assertEqual([m[4] for m in self.js("s2/man_TST1234.json")], ["Rear RH"])
                 self.assertLess(n.index("delrow.mjs"), n.index("addparts.mjs")); self.assertEqual([m[4] for m in self.rec()["manual"]], ["Rear RH"])
+
+    # review 2026-12-23: addparts.mjs goes by the name only: it took the row that is left for the new plan's, and that one was never added
+    def test_a_row_a_person_changed_is_not_taken_for_the_new_plans_row(self):
+        A, B = ({**NEW, "manual": [m]} for m in (self.FRONT, self.REAR)); now = ticked([LAMP], NEW["N"], [LAMP], NEW["N"]); mine = row("Door Striker", "manual", qty="3", cmt="Front RH")
+        for prices in ("off", "on"):   # on: looked at again at the end, and the row that is still not there is asked for once more
+            self.first(A, env={"APPLYALL": "", "MANUAL_PRICES": prices}, answers={**ticked([LAMP], NEW["N"]), "rows.mjs": json.dumps(CLEAN[:1] + [row("Door Striker", "manual", cmt="Front RH")])})
+            n, _, out = self.then(B, {**now, "rows.mjs": json.dumps(CLEAN[:1] + [mine])}); self.assertNotIn("delrow.mjs", n); self.assertIn('NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting): ["Door Striker"]', out)
+            self.assertEqual([[m[1], *m[3:]] for m in self.js("s2/man_TST1234.json")], [["Door Striker", "3", "Front RH"], ["Door Striker", "1", "Rear RH"]], "the one that stands comes first"); self.assertEqual(n.count("addparts.mjs"), 2 if prices == "on" else 1)
+    def test_a_row_a_person_changed_is_known_after_a_run_that_had_no_reason_to_touch_it(self):   # review 2026-12-23: that run read it as its own, and the next changed names deleted it
+        self.first(); mine = ALL[:2] + [row("Bumper Clips", "manual", "20")] + ALL[3:]; now = ticked([BUM, LAMP], OLD["N"], [BUM, LAMP], OLD["N"])
+        _, _, out = self.then(OLD, {**now, "rows.mjs": json.dumps(mine)}); self.assertEqual(self.rec()["typed"]["rows"], [["Bumper Clips", "20", ""]], out)
+        n, calls, out = self.second([mine[1:], [CLEAN[0], *mine[2:]]]); self.assertNotIn("delrow.mjs", n, out); self.assertIn('check before submitting): ["Bumper Clips"]', out)
+        self.first(); self.then(OLD, {**now, "rows.mjs": json.dumps(mine), "estfill.mjs": 75}, code=75); self.assertEqual(self.rec()["typed"]["rows"], [["Bumper Clips", "20", ""]], "also when that run is cut off")
 
     def test_a_price_a_person_typed_goes_with_the_row_that_is_added_again(self):   # review 2026-12-22 (M6)
         A, B = ({**NEW, "manual": [m]} for m in (self.FRONT, self.REAR)); now = ticked([LAMP], NEW["N"], [LAMP], NEW["N"]); f = lambda *a: self.js("s2/man_TST1234.json")

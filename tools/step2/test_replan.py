@@ -312,6 +312,28 @@ class KeepTyped(unittest.TestCase):
         A = plan(manual=[CLIPS]); self.assertEqual(self.go([man("Bumper Clips", "15")], {"Bumper Clips": "20"}, [man("Bumper Clips", "20")], A=A, B=plan(manual=[CLIPS])), ({"Bumper Clips": "20"}, []))
 
 
+class TypedSince(unittest.TestCase):
+    """review 2026-12-23: every run looks for what a person typed, also when it has no reason to touch that row"""
+    A = plan([BUMPER], manual=[CLIPS], qty={"Bumper Front": "2"}, cmt={"Bumper Front": "Lower"})
+    LEFT = [cat("Bumper Front", "2", "Lower"), man("Bumper Clips", "15")]
+
+    def go(self, *rows, seen=LEFT, **rec): return replan.typed_since(list(rows), {**replan.both({}, self.A), **rec}, self.A, seen)
+
+    def test_what_the_worker_left_there_is_not_a_persons(self):
+        bumper, clips = self.LEFT; self.assertEqual(self.go(bumper, clips), {}); self.assertEqual(self.go(cat("Bumper Front"), man("Bumper Clips", "15")), {}, "the default")
+        self.assertEqual(self.go(cat("Bumper Front", "9"), seen=[]), {}, "never read: nobody knows who typed it")
+        both = {"pairs": {"qty": {"Bumper Clips#1": "2"}, "cmt": {"Bumper Clips#1": "LH & RH"}}}; pair = man("Bumper Clips", "2", "LH & RH")
+        self.assertEqual(self.go(bumper, pair, **both), {}, "finish.py's, for both sides"); self.assertEqual(self.go(bumper, pair)["rows"], [["Bumper Clips", "2", "LH & RH"]])
+
+    def test_what_a_person_typed(self):
+        bumper, clips = self.LEFT
+        self.assertEqual(self.go(cat("Bumper Front", "5", "Lower"), clips), {"qty": {"Bumper Front": ["5"]}}); self.assertEqual(self.go(cat("Bumper Front", "0", "Lower"), clips), {"qty": {"Bumper Front": ["0"]}})
+        self.assertEqual(self.go(cat("Bumper Front", "2", "Lower, cracked"), clips), {"cmt": {"Bumper Front": ["Lower, cracked"]}})
+        # a manual row counts as a whole: leftover() deletes rows, and never one a person changed or added
+        self.assertEqual(self.go(bumper, man("Bumper Clips", "20")), {"qty": {"Bumper Clips": ["20"]}, "rows": [["Bumper Clips", "20", ""]]})
+        self.assertEqual(self.go(bumper, clips, man("Fog Lamp Cover")), {"rows": [["Fog Lamp Cover", "1", ""]]})
+
+
 class Undo(unittest.TestCase):
     A = plan([BUMPER, LAMP, GRILLE], qty={"Bumper Front": "2", "Grille": "3"}, cmt={"Headlamp Assembly LH": "Lower", "Grille Front": "Upper"})
 

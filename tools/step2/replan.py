@@ -187,6 +187,25 @@ def note_typed(path, was, found):
         save(path, {**rec, "typed": typed})
 
 
+def typed_since(rows, was, P, seen):
+    """What a person typed since the worker last read the rows (seen), for note_typed(). Looked for in every run, before the rows file is written
+    again: a run with no reason to touch such a row put it into that file, and the next changed plan took it for the worker's own (review
+    2026-12-23). A manual row counts as a whole: leftover() deletes rows, never one a person changed."""
+    pg, last, found = page(rows), page(seen), {}
+    if not last:
+        return found
+    for f, none in FIELDS.items():
+        keep_typed(rows, {f"{r.first}#{r.nth}": none for r in pg}, f, was, P, seen, found)
+    ours = {(r.name, r.qty, r.cmt) for r in last} | {(*_row(m)[:2], c) for m in _manual(was) + _manual(P) for c in (_row(m)[2], "")}
+
+    def same(r):   # as the worker left it, also with what finish.py sets for both sides
+        q, c = _pairs(was, "qty", r.first), _pairs(was, "cmt", r.first)
+        return any(n == r.name and r.qty in {x} | q and r.cmt in {y} | c for n, x, y in ours)
+
+    changed_rows = [[name_of(r), r.qty, r.cmt] for r in pg if r.kind != "catalogue" and not same(r)]
+    return {**found, **({"rows": changed_rows} if changed_rows else {})}
+
+
 def before(out):
     """tickall.mjs's line `before {...}` ({} when it did not get that far)."""
     for l in (out or "").splitlines():
@@ -216,8 +235,8 @@ def page(rows):
 
 
 def last_read(path, was):
-    """The estimate rows as the worker last read them on this case (state/rows_<P>_now.json); [] when it has not read them yet: a file from
-    before the record was begun is of another case of the plate."""
+    """The estimate rows as the worker last read or wrote them on this case (state/rows_<P>_now.json; finish.py writes its new quantities and
+    comments into the file before their Save); [] when it has not read them yet: a file from before the record was begun is of another case of the plate."""
     try:
         if not was.get("since") or os.path.getmtime(path) + 1 < was["since"]:   # + 1: a file's time can be a few ms behind the clock
             return []

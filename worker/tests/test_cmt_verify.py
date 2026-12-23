@@ -58,3 +58,14 @@ def test_keyed_lists_check_every_row_a_plain_key_wrote():
     """review r23: setcmt writes a plain key into every row of that text; one row that did not take it is missing."""
     out = 'VERIFYK {"Sensor Rear": ["Rear LH & Rear RH", ""], "Bonnet": ["LH"]}\nVERIFY '
     assert cmt_verify.missing({"Sensor Rear": "Rear LH & Rear RH", "Bonnet": "LH"}, out) == ["Sensor Rear"]
+
+
+def test_landed_is_nothing_left_to_do_for_a_second_start():
+    """review 2026-12-23: a lost Save shows the old comments; a key without a row (NOT SET) would find none the second time either."""
+    want = {"Headlamp": "LH", "Roof Rack": "RH"}
+    keyed = lambda **d: "VERIFYK " + __import__("json").dumps({"Headlamp": ["LH"], "Roof Rack": ["RH"], **d}) + "\nVERIFY "
+    assert cmt_verify.landed(want, keyed()) and not cmt_verify.landed(want, keyed(Headlamp=[""]))
+    gone = keyed().replace(', "Roof Rack": ["RH"]', "")
+    assert cmt_verify.landed(want, "NOT SET Roof Rack\n" + gone) and not cmt_verify.landed(want, gone)
+    for broke in ("", "page did not load", "comments set on Headlamp\nVERIFY NOTLOADED"):
+        assert not cmt_verify.landed(want, broke)

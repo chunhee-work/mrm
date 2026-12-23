@@ -64,8 +64,9 @@ def test_labour_and_auto_manual_lines_are_not_case_stops(tmp_path):
 def test_apply_plan_rereads_and_reticks_once():
     src = (ROOT / "tools/step2/apply_plan.py").read_text()
     body = src[src.index("def tick_readback"):src.index("def price_manual")]
-    assert body.count("_tickall(p,c,e,{'CP':mv('CP')") == 1
+    assert body.count("_tickall(p,c,e,") == 2 and body.count("'apply2'") == 1   # the ticks once more, and the untick
     assert "m.startswith(('CP ','CM '))" in body   # labour alone never runs tickall again
+    assert "if none else {'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM')}" in body   # nor goes with the parts, but for a Save that kept nothing
     assert "tick_readback(p,c,e,o,P,C)" in src[src.index("def one(p):"):]
     assert "parts not ticked" not in body   # owner 2026-12-06: no hand-tick stop any more
 
@@ -449,4 +450,4 @@ def test_an_auto_row_not_on_the_estimate_is_said_once():
     P = {"manual": [["9", "Wiper Cowl", "", "1", ""], auto], "_auto": {"manual": [auto]}}
     assert g["_plan_manual"](P)["manual"] == [["9", "Wiper Cowl", "", "1", ""]] and len(P["manual"]) == 2
     said = [l for l in src.splitlines() if "missing_after_apply(" in l and "out=lambda l: None" not in l]
-    assert len(said) == 2 and all("missing_after_apply(_plan_manual(P)" in l for l in said)
+    assert len(said) == 2 and all("missing_after_apply(_plan_manual(" in l for l in said)

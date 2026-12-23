@@ -49,6 +49,14 @@ def unread(out: str) -> bool:
     return bool(re.search(r"^VERIFY NOTLOADED\s*$", out or "", re.M)) and _keyed(out) is None   # review r23: no VERIFY at all = setcmt died, not "unread"
 
 
+def landed(planned: dict, out: str) -> bool:
+    """setcmt.mjs has nothing left to do: the page shows every planned comment, or has no row for its key (NOT SET). False = the Save was lost, or the
+    page was not read back: setcmt.mjs is started once more with the same file (review 2026-12-23). The whole file: with only the lost keys a plain
+    `Name` would also be written on the row of `Name#2`."""
+    told = {k.strip() for k in re.findall(r"^NOT SET (.+)$", out or "", re.M)}
+    return bool(re.search(r"^VERIFY", out or "", re.M)) and not unread(out) and all(k.strip() in told for k in missing(planned, out))
+
+
 def _ok(k: str, want: str, val, side_ok: bool) -> bool:
     if want == "":
         return not val   # taken off: an empty box, or the box is gone

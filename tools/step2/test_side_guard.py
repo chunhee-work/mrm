@@ -8,7 +8,7 @@ sys.path.insert(0, HERE)
 import side_guard
 
 SC = os.path.join(REPO, "tools", "naming-desk", "sync_check.py")
-row = lambda n, q="1": [n, q, "100.00", "Bent", n, "catalogue", ""]
+row = lambda n, q="1", cmt="": [n, q, "100.00", "Bent", n, "catalogue", cmt]
 
 
 class RearPairs(unittest.TestCase):
@@ -21,7 +21,8 @@ class RearPairs(unittest.TestCase):
         self.assertEqual(r, {"Boot Lid Hinge": {"qty": None, "cmt": "Rear LH & Rear RH"}})
 
     def test_already_right(self):
-        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "2")], {"Tailgate Hinge LH": "Rear LH & Rear RH"}), {})
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "2", "Rear LH & Rear RH")]), {})
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "2")[:6]], {"Tailgate Hinge LH": "Rear LH & Rear RH"}), {}, "a row without its comment: the ones read with cmtread")
 
     def test_lh_and_rh_rows_untouched(self):
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH"), row("Tailgate Hinge RH")], {}), {})
@@ -31,7 +32,7 @@ class RearPairs(unittest.TestCase):
         self.assertEqual(r, {"Tailgate Support": {"qty": "2", "cmt": "Rear LH & Rear RH"}})
 
     def test_user_comment_kept(self):   # review 2026-12-17: never overwrite the user's own comment (playbook 07)
-        r = side_guard.rear_pairs([row("Tailgate Hinge LH")], {"Tailgate Hinge LH": "Upper RH"})
+        r = side_guard.rear_pairs([row("Tailgate Hinge LH", cmt="Upper RH")])
         self.assertEqual(r["Tailgate Hinge LH"]["cmt"], None); self.assertEqual(r["Tailgate Hinge LH"]["qty"], "2")
         self.assertEqual(r["Tailgate Hinge LH"]["note"], "it says 'Upper RH', not LH & RH: kept")
 
@@ -40,7 +41,7 @@ class RearPairs(unittest.TestCase):
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Support Bracket")], {}), {})
 
     def test_qty3_left_alone(self):
-        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "3")], {"Tailgate Hinge LH": "Rear LH & Rear RH"}), {})
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "3", "Rear LH & Rear RH")]), {})
 
     def test_two_struts_untouched(self):
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Support Strut LH"), row("Tailgate Support Strut RH")], {}), {})
@@ -50,6 +51,8 @@ class RearPairs(unittest.TestCase):
 
     def test_unticked_row_ignored(self):
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "0")], {}), {})
+        r = side_guard.rear_pairs([row("Tailgate Hinge", "0", "not this one"), row("Tailgate Hinge")], {"Tailgate Hinge": "not this one"})
+        self.assertEqual(r, {"Tailgate Hinge": {"qty": "2", "cmt": "Rear LH & Rear RH"}}, "nor does its comment count for the other row of that name")
 
 
 class Sensors(unittest.TestCase):
@@ -169,12 +172,28 @@ class Guard(unittest.TestCase):
 
 class Until(unittest.TestCase):
     """until(): a script that broke on the way (no result line) is started once more, never a third time"""
-    def go(self, *answers):
-        n = []; o = side_guard.until(lambda: (n.append(1), answers[len(n) - 1])[1], r"^set\b"); return len(n), o
+    def go(self, *answers, mark=r"^set\b"):
+        n = []; o = side_guard.until(lambda: (n.append(1), answers[len(n) - 1])[1], mark); return len(n), o
 
     def test_it(self):
         self.assertEqual(self.go("x\nset a=1"), (1, "x\nset a=1")); self.assertEqual(self.go("page did not load", "set a=1"), (2, "set a=1"))
         self.assertEqual(self.go(None, "", "set a=1"), (2, "")); self.assertEqual(self.go("offset 1", "NOT set"), (2, "NOT set"))
+
+    def test_what_it_read_back_can_ask_for_the_second_start(self):   # review 2026-12-23: a lost Save
+        shows = lambda o: "a=1" in o
+        self.assertEqual(self.go("set a=0", "set a=1", mark=shows), (2, "set a=1")); self.assertEqual(self.go("set a=1", mark=shows), (1, "set a=1")); self.assertEqual(self.go(None, None, "set a=1", mark=shows), (2, ""))
+
+
+class ReadRows(unittest.TestCase):
+    """rows.mjs as printed -> rows; an estimate without a row is not one that could not be read (review 2026-12-23)"""
+    def go(self, f, *answers):
+        n, pauses = [], []; r = f(lambda: (n.append(1), answers[min(len(n), len(answers)) - 1])[1], sleep=pauses.append); return r, len(n), pauses
+
+    def test_it(self):
+        R = [["Bumper Front", "1"]]; one = json.dumps(R); read = side_guard.read_rows
+        self.assertEqual(self.go(read, one), (R, 1, [])); self.assertEqual(self.go(read, "[]"), ([], 1, [])); self.assertEqual(self.go(read, "(node) [DEP0040] a warning\n" + one), (R, 1, []))
+        self.assertEqual(self.go(read, "", "Error: page closed [x", one), (R, 3, [5, 5])); self.assertEqual(self.go(read, None), (None, 3, [5, 5, 5])); self.assertEqual(self.go(read, "TypeError: reading 'value'")[0], None)
+        for said, r in (("[]", []), ("", []), (one, R)): self.assertEqual(self.go(side_guard.parse_rows, said)[0], r)
 
 
 class Deletes(unittest.TestCase):

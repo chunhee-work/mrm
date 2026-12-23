@@ -109,8 +109,9 @@ _NOTE = [re.compile(r"^NOTE |PRICES NOT WRITTEN|NOT DELETED|NOT TAKEN OFF|EMPTY 
 _APPLY_NOTE = re.compile(r"^NOTE |did not fully land|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
                          r"no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|APPLY comment not checked|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing|the manual row is not on the estimate: add it")
-# a press in Select Parts that Merimen did not confirm: the job runs once more, then apply_plan.py passes it (its UNSURE, PASS_UNSURE=1)
-_UNSURE = re.compile(r"Apply & Submit|Next did not reach|applyall Select Parts not confirmed")
+# a press in Select Parts that Merimen did not confirm, or a changed plan of which no new tick stayed: the job runs once more, then
+# apply_plan.py passes it (its UNSURE, PASS_UNSURE=1)
+_UNSURE = re.compile(r"Apply & Submit|Next did not reach|applyall Select Parts not confirmed|Select Parts kept none")
 # planned labour Merimen took off or does not list (apply_plan.py): a timeline line the website shows as a note, kept for such a run too
 _LABOUR = re.compile(r" (?:LABOUR NOT TICKED \(|planned but not on the page: )")
 # a price / door hinge comment a person should look at before submitting (tools/step2/manual_prices.py, finish.py, apply_plan.py,
@@ -1060,9 +1061,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     went = done_branch is False and code == 0 and not cut   # apply_plan.py ran to its end
     if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}")
-    # Put back by itself, as often as any failure on our side (mac_phase): the run wrote nothing after Select Parts, or one of the two pages was
-    # not there. A finished case says "done" and nothing else (owner 2026-12-23), so an estimate without its parts or its conditions is
-    # never passed (review 2026-12-23; until then the second time was a note and the case was done)
+    # Put back by itself, as often as any failure on our side (mac_phase): the run wrote nothing after Select Parts, one of the two pages was
+    # not there, or the estimate shows no row at the end. A finished case says "done" and nothing else (owner 2026-12-23), so an estimate
+    # without its parts or its conditions is never passed (review 2026-12-23; until then the second time was a note and the case was done)
     # Every "<PLATE> STOP:" line of apply_plan.py is a Select Parts one except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
     why, stop_m, no_code = "", line(r"STOP: (?!CP not in catalogue)(.*)$"), line("STOP: CP not in catalogue")
     if went and stop_m:
@@ -1071,14 +1072,16 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             _write(nn_mark, names)
     elif went:
         _put_back(nn_mark, None)   # "a second time" means the next run of these names, nothing in between (review round 12)
-    if went and not why and not clean:
-        part = (plan_now or {}).get("CP")
-        if part and line(r"tick \['ticked 0\|0\|0\|0'\]") and not line("planned but not on the page:"):
-            # tickall.mjs found not one box of the plan and the read-back did not miss one either: the page was not ready
+    if went and not why:
+        part, details = (plan_now or {}).get("CP"), line(r"ESTIMATE DETAILS NOT SET: ?(.*)$")
+        if not clean and part and line(r"tick \['ticked 0\|0\|0\|0'\]") and not line(r'planned but not on the page:.*"CP '):
+            # tickall.mjs found not one box of the plan and the read-back did not miss a part either: the page was not ready
             why = "the Select Parts page did not load, the parts were not ticked"
-        elif (part or (plan_now or {}).get("manual")) and line("ESTIMATE DETAILS NOT SET:"):   # an estimate with no row at all: a note
-            why = "the estimate details page did not load (conditions, misc prices and paint are not written)"
-        elif no_code and "CP_LEAVE_OUT" not in env:
+        elif details and (part or (plan_now or {}).get("manual")):
+            # also when every step before it looks right (`clean` does not see an estimate without a row; review 2026-12-23): apply_plan.py
+            # says "the estimate shows no row" / "the rows of the estimate could not be read", or which page did not load
+            why = details[1].strip() if details[1].startswith("the ") else "the estimate details page did not load (conditions, misc prices and paint are not written)"
+        elif not clean and no_code and "CP_LEAVE_OUT" not in env:
             # nothing was ticked (review round 11). A planner error that the same plan repeats: the plan made for these names is dropped and
             # the next run plans again (owner: try once). The mark tells that run to leave such a code out (CP_LEAVE_OUT above). The head
             # start (mac_headstart.plan) would hand back the same plan: its snapshot goes too, so the next run makes a full plan

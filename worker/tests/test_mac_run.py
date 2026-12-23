@@ -1196,6 +1196,9 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     gone = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0") + 'BNN6055 planned but not on the page: ["CP 1@1"]\n'
     run = mac_run.phase_b(batch("g"), "BNN6055", planner=ok, runner=only_apply(gone))
     assert run.ok and not run.again and "did not fully land" in run.notes[0]
+    # only a labour item is not on the page: that says nothing about the parts, of which not one box was found (review 2026-12-23)
+    run = mac_run.phase_b(batch("l"), "BNN6055", planner=ok, runner=only_apply(gone.replace("CP 1@1", "N Bumper Front")))
+    assert run.ok and run.again and run.again_why == "the Select Parts page did not load, the parts were not ticked"
     crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
     run = mac_run.phase_b(batch("c"), "BNN6055", planner=ok, runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert "apply_plan.py ended with code 1" in run.stops[0]
@@ -1218,6 +1221,11 @@ def test_an_estimate_details_page_that_never_loaded_is_never_passed(tmp_path, mo
         assert not run.again or run.again_why == "the estimate details page did not load (conditions, misc prices and paint are not written)"
     run = go(b, B_OK)
     assert run.ok and not run.again and run.notes == [] and os.path.exists(done)
+    # review 2026-12-23: every step before it looks right, and still the estimate has no row at the end (or nobody could read it): never done
+    for why in ("the estimate shows no row", "the rows of the estimate could not be read"):
+        n = _nc_batch(tmp_path, why[-4:].strip())
+        run = go(n, B_OK + f"BNN6055 ESTIMATE DETAILS NOT SET: {why}\n")
+        assert run.ok and run.again and run.again_why == why and not run.stops and not os.path.exists(os.path.join(n, "plan_done_BNN6055.txt"))
     # a plan with no part and no manual row: an estimate without a row has no such page, whatever is tried
     home = tmp_path / "home"
     (home / "mrm-bot" / "s2").mkdir(parents=True)
@@ -1471,8 +1479,8 @@ def test_a_next_that_did_not_go_through_runs_once_more_by_itself(tmp_path):
 
 def test_every_select_parts_stop_puts_the_job_back_and_only_a_press_is_passed_the_next_time(tmp_path):
     """Round 7 + owner 2026-12-06, and review 2026-12-23: each STOP text gonext.mjs / tickall.mjs / apply_plan.py can print puts the job back.
-    A press Merimen did not confirm is passed by the next run of these names (PASS_UNSURE=1); a page that was not there, or a Save that
-    kept nothing, never is."""
+    A press Merimen did not confirm, or a changed plan of which no new tick stayed beside the older ones, is passed by the next run of these
+    names (PASS_UNSURE=1); a page that was not there, or a Save that kept nothing, never is."""
     root = os.path.join(os.path.dirname(__file__), "..", "..")
     js = open(os.path.join(root, "tools", "mrm-bot", "gonext.mjs"), encoding="utf-8").read()
     js += open(os.path.join(root, "tools", "mrm-bot", "tickall.mjs"), encoding="utf-8").read()
@@ -1481,7 +1489,9 @@ def test_every_select_parts_stop_puts_the_job_back_and_only_a_press_is_passed_th
     assert "gonext.mjs failed:" in texts
     py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
     texts += [t[1].split("{")[0].strip() for t in re.findall(r"""(['"])STOP: (.+?)\1""", py) if not t[1].startswith("CP not")]
-    texts = [t for t in texts if t]
+    texts = [t for t in texts if t and t != "Select Parts"]
+    how = re.search(r"how='([^']+)' if .+ else '([^']+)'", py)   # one line, two texts: `Select Parts {how} (…)`
+    texts += [f"Select Parts {h} (2 new part(s) not ticked after two Saves)" for h in how.groups()]
     assert any(t.startswith("Select Parts Save did not keep the ticks") for t in texts)  # round 11 read-back, round 12
     assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
     assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
@@ -1496,7 +1506,7 @@ def test_every_select_parts_stop_puts_the_job_back_and_only_a_press_is_passed_th
             assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t
         assert told[0] is None
         passed += [t] if told[1] else []
-    assert passed == [t for t in texts if t.startswith(("Apply & Submit", "Next did not reach"))] and len(passed) >= 5, passed
+    assert passed == [t for t in texts if t.startswith(("Apply & Submit", "Next did not reach", "Select Parts kept none"))] and len(passed) >= 6, passed
     # apply_plan.py passes the same ones (its UNSURE looks at the whole line)
     assert f"UNSURE=re.compile(r'STOP: (?:{mac_run._UNSURE.pattern})')" in py
 
@@ -1925,8 +1935,8 @@ def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
 
 def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     """Every row `NOTE …` of a finished case is something to look at: a script prints the tag only for that (labour_table.py, a press in Select
-    Parts that was not confirmed twice, and step 1 of phase_a.py: an uncertain car model, its second check), and then it is counted and
-    carried over like the other notes."""
+    Parts that was not confirmed twice, prices nobody could put back, a ticked part without a row, and step 1 of phase_a.py: an uncertain car
+    model, its second check), and then it is counted and carried over like the other notes."""
     line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
     run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
     assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)
@@ -1935,7 +1945,7 @@ def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     tagged = [f.name for d in ("batch", "step2", "naming-desk", "mrm-bot") for f in sorted((tools / d).iterdir())
               if f.suffix in (".py", ".mjs") and not f.name.startswith("test_")
               for l in f.read_text(encoding="utf-8").splitlines() if re.search(r"""(print|console\.log|return|=>)\s*\(?\s*f?["'`]\s*NOTE """, l)]
-    assert tagged == ["phase_a.py", "phase_a.py", "apply_plan.py", "apply_plan.py"]
+    assert tagged == ["phase_a.py"] * 2 + ["apply_plan.py"] * 4
 
 
 def test_a_photo_name_our_rules_never_use_is_kept_and_noted_never_a_stop(tmp_path):

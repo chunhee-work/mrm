@@ -111,8 +111,16 @@ def main():
                 if not m[2]:
                     print(f"   {p}: NOT ADDED (no price) {m[1]} -> give it a price: \"price\" in the input (tools/price_lookup.py ref on a near name)", flush=True)
             json.dump([m for m in man if m[2]], open(f"{H}/s2/addman_{p}.json", "w"))
-            print("  ", [l for l in safe("addparts.mjs", c, e, "session_base.txt", f"{H}/s2/addman_{p}.json", "save").splitlines() if "added" in l][:1])
-        subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "fillprices.py"), d, p], env={**os.environ, "APPLY": "1", "ROWS_STATE": "0"}, capture_output=True)
+            o = safe("addparts.mjs", c, e, "session_base.txt", f"{H}/s2/addman_{p}.json", "save")
+            print("  ", [l for l in o.splitlines() if l.startswith("added")][:1])
+            # review 2026-12-23: only that line was shown, not a row or a price that did not go in
+            for l in o.splitlines():
+                if " ERR " in l or l.startswith(("prices put back", "PRICE NOT PUT BACK")): print("  ", p, l[:300], flush=True)
+            if not re.search(r"^VERIFY", o, re.M):
+                print(f"   {p}: addparts.mjs did not finish: the prices of other rows may have moved -> run add_missing.py again for {p} (it puts them back first)", flush=True)
+        r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "fillprices.py"), d, p], env={**os.environ, "APPLY": "1", "ROWS_STATE": "0"}, capture_output=True, text=True)
+        for l in r.stdout.splitlines(): print("  ", l, flush=True)
+        if r.returncode: print(f"   {p}: fillprices.py failed ({(r.stderr.strip().splitlines() or ['no output'])[-1][:160]}): check the rows without a price", flush=True)
         safe("fillempty.mjs", c, e, "session_base.txt")
         open(f"{H}/state/rows_{p}_now.json", "w").write(safe("rows.mjs", c, e, "session_base.txt"))
         print(f"   {p} done in {__import__('time').time() - t0:.0f} s", flush=True)
