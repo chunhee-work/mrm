@@ -6,6 +6,9 @@ export const seg = (t: number, a: number, b: number) => smooth((t - a) / (b - a)
 /** Rises a→b, holds, falls c→d. */
 export const pulse = (t: number, a: number, b: number, c: number, d: number) => seg(t, a, b) * (1 - seg(t, c, d));
 
+/** The smaller of two numbers, rounded off where they meet over a width of `r`: what runs into such a limit slows down, it does not stop dead. */
+export const softMin = (a: number, b: number, r: number) => { const near = Math.max(0, 1 - Math.abs(a - b) / r); return Math.min(a, b) - near * near * r * 0.25; };
+
 /** Seeded random numbers: the picture must be the same on every load. */
 export function rng(seed: number) {
   let s = seed >>> 0;

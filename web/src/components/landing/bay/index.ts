@@ -17,7 +17,7 @@ import { capSurfaces, ditherOutput, guardBloom, guardMirror, guardOutput } from 
 import { buildLamps } from "./lamps";
 import { buildLogo } from "./logo";
 import { light, LOOKS, type LookName } from "./looks";
-import { clamp01, lerp, pulse, seg, smooth } from "./math";
+import { clamp01, lerp, pulse, seg, smooth, softMin } from "./math";
 import { buildOutlines } from "./outlines";
 import { keepReflections } from "./reflections";
 import { buildEnvironment, buildRoom } from "./room";
@@ -87,6 +87,8 @@ const SET_OUT = new THREE.Vector3(SCAN_FROM, 1.95, -1.3);
 const DOCK_DEPTH = 2.6;
 /** how much of the top of the frame the page's menu bar covers, in pixels */
 const MENU = 46;
+/** how far to the right the ball may stand while it scans, in fractions of the frame */
+const EDGE = 0.955;
 
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   if (opts.ink) return (await import("./ink")).createInkBay(canvas);
@@ -291,11 +293,15 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const cut = scanAt(tt);
     const f = smooth(clamp01((cut - SCAN_FROM) / (SCAN_REST - SCAN_FROM)));
     out.set(cut, lerp(SET_OUT.y, perch.y, f), lerp(SET_OUT.z, perch.z, f)).applyMatrix4(car.group.matrixWorld);
-    // it is turned from the viewer toward the car, a good half of the way and never past a profile, so its face stays in view
+    // the light starts on the tail, and over the tail is outside the picture: until the light has come to it, the ball waits at the edge
+    spotOf(out, hop);
+    hop.x = softMin(hop.x, EDGE - BOT_R / (tall(hop.depth) * (W / H)), 0.1);
+    spot(hop, out);
+    // it is turned from the viewer toward the car, but only so far that its face still is one: lower down on the ball the visor looks like a mouth
     va.set(cut * 0.6, 0.7, 0).applyMatrix4(car.group.matrixWorld).sub(out).normalize();
     vb.copy(camera.position).sub(out).normalize();
     const between = Math.max(-1, Math.min(1, va.dot(vb)));
-    const turn = Math.min(Math.acos(between) * 0.5, 38 * RAD);
+    const turn = Math.min(Math.acos(between) * 0.36, 26 * RAD);
     vc.copy(va).addScaledVector(vb, -between); // the side of the picture the car is on, seen from the ball
     if (vc.lengthSq() < 1e-6) vc.copy(right);
     vc.normalize();
@@ -431,9 +437,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the scan: a sheet of light from the ball's face across the car, and what it leaves on the paint and the floor
     car.group.worldToLocal(surface.ball.copy(muzzle));
-    const ahead = scanAhead(t), at = (on > 0 ? surface.ball.x : cut) + ahead;
+    const at = cut + scanAhead(t);
     surface.scan(at, on);
-    sheet.set(surface.ball, on, ahead);
+    sheet.set(surface.ball, on, at - surface.ball.x);
     room.scan(at, on);
 
     // ── the car comes apart, is keyed, and goes back together
@@ -452,7 +458,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     car.group.updateMatrixWorld(true);
     car.damaged.forEach((p, i) => surface.amber(p.name, amberAt(t, i)));
-    outlines.set(t > 0.5 ? 9 : cut + ahead + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
+    outlines.set(t > 0.5 ? 9 : at + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
     // each damaged part sends its light to its row, one after another
     const pixel = tall(1) / H;
     car.damaged.forEach((p, i) => {
