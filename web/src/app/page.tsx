@@ -32,11 +32,13 @@ export default async function Home() {
       <SiteNav authed={authed} overlay />
       <main id="main">
         <Journey c={JOURNEY[lang]} cta={authed ? labels.cases : labels.start} href={app + (authed ? "/dashboard" : "/signup")} poster={POSTER} />
-        {/* the detail lives on pages of its own (How it works, Security, FAQ): this page stays short */}
-        <Proof c={c.time} />
-        <More c={c} label={t("nav.more")} />
+        {/* the light part: it slides up over the stage. The detail lives on pages of its own (How it works, Security, FAQ): this page stays short */}
+        <div data-light-part="" className="light-part light-sheet bg-bay text-fg">
+          <Proof c={c.time} />
+          <More c={c} label={t("nav.more")} />
+        </div>
       </main>
-      <SiteFooter />
+      <div data-light-part="" className="light-part"><SiteFooter wide /></div>
       <WhatsAppFab />
       <script
         type="application/ld+json"
