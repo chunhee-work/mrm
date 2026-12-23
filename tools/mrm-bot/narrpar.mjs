@@ -24,12 +24,15 @@ async function one(ctx,PLATE){
     await page.goto(url,{waitUntil:'domcontentloaded'});
     if(!(await pollUntil(page,OPEN,{timeout:10000,arg:slots,settle:300}))) console.log(PLATE+': WAIT TIMEOUT narrative boxes not all drawn (10 s), going on as before');
   }
-  // The slots as they stand on the page. "ours" = ticked, our text (spaces and line breaks do not count) and, for 530 / 550, our title; the
-  // other slots keep their own title.
-  const TITLE={530:'WITHOUT PREJUDICE',550:'TOTAL LOSS'}, sp=x=>(x||'').replace(/\s+/g,' ').trim();
+  // Save posts the whole report form, not the narratives alone. The page's own script fills the Manager and Adjuster lists (reportpar.mjs waits for
+  // them too): sent before that, the report would lose both names. A list that is not on the page is not waited for
+  const FORM=()=>['ddlbMGRNAME','ddlbADJNAME'].every(function(n){var s=document.querySelector('select[name='+n+']');return !s||s.options.length>1||!!s.value;});
+  // The slots as they stand on the page. "ours" = ticked, our text (letters and digits only: Merimen may store it a little differently) and, for
+  // 530 / 550, our title; the other slots keep their own title.
+  const TITLE={530:'WITHOUT PREJUDICE',550:'TOTAL LOSS'}, sp=x=>(x||'').replace(/\s+/g,' ').trim(), key=x=>(x||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
   const READ=(slots)=>slots.map(function(s){var q=function(x){return document.querySelector(x);},cb=q('input[name=cbxNarr][value="'+s+'"]'),p=q('[name=mlePara'+s+']'),t=q('[name=AWTitle'+s+']');return {s:s,on:!!cb&&cb.checked,text:p?p.value:'',title:t?t.value:null};});
   const read=async()=>(await page.evaluate(READ,slots)).map(r=>({...r,text:sp(r.text),title:r.title===null?null:sp(r.title)}));
-  const titled=r=>!TITLE[r.s]||r.title===null||r.title===TITLE[r.s], ours=r=>r.on&&r.text===sp(N[r.s])&&titled(r);
+  const titled=r=>!TITLE[r.s]||r.title===null||r.title===TITLE[r.s], like=r=>key(r.text)===key(N[r.s]), ours=r=>r.on&&like(r)&&titled(r);
   // all ours, and still 300 ms later (a box the page redraws would lose it)
   const holds=async(ms)=>{const t=Date.now();let n=0;while(Date.now()-t<ms){if((await read().catch(()=>[{}])).every(ours)){if(++n>1)return true;await page.waitForTimeout(300);}else{n=0;await page.waitForTimeout(150);}}return false;};
   try{
@@ -41,8 +44,9 @@ async function one(ctx,PLATE){
     // its box: waited for 1 s; a slot that is still empty then has no text to compare with, so there only our own text counts
     const before={},t0=Date.now();
     for(;;){for(const r of await read())before[r.s]=r.text; if(slots.every(s=>before[s])||Date.now()-t0>1000)break; await page.waitForTimeout(150);}
-    const saved=r=>r.text===sp(N[r.s])||!!before[r.s]&&r.text.length>5&&r.text!==before[r.s];
+    const saved=r=>like(r)||!!before[r.s]&&r.text.length>5&&r.text!==before[r.s];
     for(let attempt=0;attempt<2;attempt++){
+      if(!(await pollUntil(page,FORM,{timeout:20000}))) throw new Error('the report form did not load (not saved)');
       // save once; save again only when the reload check below says it did not stick
       const FILL=(N)=>{var isTL=!N[540];Object.keys(N).forEach(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');if(cb&&!cb.checked)cb.click();var para=document.querySelector('[name=mlePara'+slot+']');if(para){para.value=N[slot];para.dispatchEvent(new Event('change',{bubbles:true}));}if(slot==='530'){var tt=document.querySelector('[name=AWTitle530]');if(tt){tt.value='WITHOUT PREJUDICE';tt.dispatchEvent(new Event('change',{bubbles:true}));}}if(slot==='550'){var t5=document.querySelector('[name=AWTitle550]');if(t5){t5.value='TOTAL LOSS';t5.dispatchEvent(new Event('change',{bubbles:true}));}}});};
       let same=false;

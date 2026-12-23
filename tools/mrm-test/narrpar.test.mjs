@@ -35,6 +35,7 @@ function assertFull(r, tl = false) {
       assert.ok(p.checked.includes(String(s)), `slot ${s} not ticked in a save` + r.note);
     }
     assert.equal(p.title[530], 'WITHOUT PREJUDICE', r.note);
+    assert.deepEqual(p.who, ['900', '901'], 'the report went out without its Manager and Adjuster' + r.note);
     for (const s of [500, 510, 520, 540]) assert.equal(p.title[s], PRESET[s], `the preset title of ${s} was changed` + r.note);
     if (tl) { assert.ok(p.para[550].includes('TOTAL LOSS'), r.note); assert.equal(p.title[550], 'TOTAL LOSS', r.note); }
   }
@@ -110,6 +111,22 @@ describe('narrpar', { concurrency: 8 }, () => {
     const r = await run({ upper: true });
     assert.equal(r.c.saves, 1, r.note);
     assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK} (reads back changed: 500, 510, 520, 530, 540)`), r.note);
+  });
+  // review 2026-12-23: step 7 can run again for another reason (REDO=5,6,7), and what stood there "before" was then our own text in capitals
+  test('texts Merimen stored in capitals in an earlier run are ours: one save, no "not confirmed"', async () => {
+    const r = await run({ stored: Object.fromEntries(Object.entries(TEXT).map(([k, v]) => [k, v.toUpperCase()])), checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'WITHOUT PREJUDICE' }, upper: true });
+    assert.equal(r.c.saves, 1, r.note); assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK} (reads back changed: 500, 510, 520, 530, 540)`), r.note);
+  });
+  test('the Manager and Adjuster lists come after the narrative boxes: the save waits for them', async () => {
+    const r = await run({ people: 5000 });
+    assert.equal(r.c.saves, 1, r.note); assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  test('the lists never come: nothing is saved over the report, and the line says so', async () => {
+    const r = await run({ people: null });
+    assert.equal(r.c.saves, 0, r.note);
+    assert.ok(r.out.split('\n').includes(`${r.plate}: ERR the report form did not load (not saved)`), r.note);
   });
   test('the title of the Without Prejudice slot never lands: said in the VERIFY line, no stop', async () => {
     const r = await run({ stored: { ...TEXT }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'MARKET VALUE' }, drop: 99 });

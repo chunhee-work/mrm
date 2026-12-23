@@ -10,7 +10,9 @@
 //     under test, draws them), and a paragraph drawn late shows the STORED text. Today's script skips a slot whose textarea is
 //     not there yet (`if(para)`), so a save made too early posts a half-filled form: this fake records exactly what is posted.
 //   - a save answers after `lat` ms: answer 'page' = the page moves on (live), 'ok' = an OK box on the same page (how a refusal shows), 'none' = nothing shows;
-//   - an empty slot shows its template text ("... xxx ...", memory notes) until something is stored; `upper` = Merimen stores the text in capitals.
+//   - an empty slot shows its template text ("... xxx ...", memory notes) until something is stored; `upper` = Merimen stores the text in capitals;
+//   - the report's own fields are in the same form (SaveReport posts all of them); its Manager and Adjuster lists are filled `people` ms after load
+//     with the saved names (null = never), as on the report page.
 import { fuse, sleep } from './fake.mjs';
 
 export const SLOTS = [500, 510, 520, 530, 540, 550];
@@ -23,7 +25,7 @@ export function newNarrCase(o = {}) {
     late: 0,                                      // ms from a slot's box to its text
     drop: 0,                                      // the first n saves are answered "saved" but not stored (a save that does not stick)
     tickOnly: 0,                                  // the first n saves keep the ticks and lose the texts and titles
-    upper: false,
+    upper: false, people: 300,
     ...o,
   };
 }
@@ -31,8 +33,10 @@ const url = (fa, id) => `/claims/index.cfm?fusebox=MTRadjuster&fuseaction=${fa}&
 
 function page(c, id) {
   return `<html><body><div><span onclick="mseClick('narr')">Narratives</span> <span onclick="mseClick('other')">Other tab</span></div>
+<select name=ddlbMGRNAME><option value=""></option></select><select name=ddlbADJNAME><option value=""></option></select>
 <div id=panel style="display:none"></div>
 <script>
+if(${c.people !== null})setTimeout(function(){document.querySelectorAll('select').forEach(function(s,i){s.innerHTML='<option value=""></option><option value="90'+i+'" selected>A name</option>';});},${c.people});
 var STORED=${JSON.stringify(c.stored)},CHK=${JSON.stringify([...c.checked])},TIT=${JSON.stringify({ ...PRESET, ...c.titles })},ANSWER=${JSON.stringify(c.answer)},SLOTS=${JSON.stringify(SLOTS)},INIT=false,SHOWN=false;
 setTimeout(function(){INIT=true;},${c.tabInit});
 function mseClick(w){if(!INIT||w!=='narr'||SHOWN)return;SHOWN=true;document.getElementById('panel').style.display='block';
@@ -43,7 +47,7 @@ function draw(s){var d=document.createElement('div');
   document.getElementById('panel').appendChild(d);var t=STORED[s]||'Template text of slot '+s+': xxx ...',a=d.querySelector('textarea');if(${c.late})setTimeout(function(){if(!a.value)a.value=t;},${c.late});else a.value=t;d.querySelector('[name=AWTitle'+s+']').value=TIT[s];}
 function SaveReport(n){var p=new URLSearchParams();
   document.querySelectorAll('input[name=cbxNarr]').forEach(function(e){if(e.checked)p.append('cbxNarr',e.value);});
-  document.querySelectorAll('textarea,input[name^=AWTitle]').forEach(function(e){p.append(e.name,e.value);});
+  document.querySelectorAll('textarea,input[name^=AWTitle],select').forEach(function(e){p.append(e.name,e.value);});
   if(ANSWER==='page'){var f=document.createElement('form');f.method='POST';f.action='${url('act_save', id)}';p.forEach(function(v,k){var h=document.createElement('input');h.type='hidden';h.name=k;h.value=v;f.appendChild(h);});
     document.body.appendChild(f);f.submit();return;}
   fetch('${url('act_save', id)}',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:p.toString()}).then(function(){if(ANSWER==='none')return;
@@ -57,7 +61,7 @@ export function narrRoutes(cases) {
     { match: (u) => fuse(u) === 'dsp_estmain' && get(u), handle: ({ url: u }) => { const c = get(u); c.loads++; return page(c, u.searchParams.get('caseid')); } },
     { match: (u, m) => fuse(u) === 'act_save' && m === 'POST' && get(u), handle: async ({ url: u, body }) => {
       const c = get(u), q = new URLSearchParams(body.toString()); await sleep(c.lat);
-      const post = { checked: q.getAll('cbxNarr'), para: {}, title: {} };
+      const post = { checked: q.getAll('cbxNarr'), para: {}, title: {}, who: [q.get('ddlbMGRNAME'), q.get('ddlbADJNAME')] };
       for (const [k, v] of q) { if (k.startsWith('mlePara')) post.para[k.slice(7)] = v; else if (k.startsWith('AWTitle')) post.title[k.slice(7)] = v; }
       c.posts.push(post); c.saves++;
       if (c.saves > c.drop) {
