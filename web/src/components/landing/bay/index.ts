@@ -191,6 +191,14 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   guardOutput(output);
   ditherOutput(output);
   if (room.reflector) guardMirror(room.reflector);
+  // every shader of the whole stretch and the photos of the case file are made ready now, behind the still picture: made at
+  // the moment a thing first shows, they would hold the page up in the middle of a scroll
+  renderer.setRenderTarget(target);
+  const ready = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  for (const photo of [casefile, casefileHero]) renderer.initTexture(photo);
+  await ready;
+  for (const p of renderer.info.programs ?? []) p.getUniforms(); // asked for once, a shader is truly finished
 
   const spots = narrow ? BALL_TALL : BALL_WIDE;
   const formAt = narrow ? FORM_TALL : FORM_WIDE;
