@@ -125,12 +125,8 @@
   :lang(ms) .hero-line { font-size: clamp(38px, 10.8vw, 48px); }
   :lang(ms) .hero-sub { font-size: 17px; }
   :lang(ms) .statement { font-size: clamp(26px, 7.6vw, 37px); }
-  /* a phone lying on its side */
-  @media (max-width: 767px) and (max-height: 480px) {
-    .hero-line, :lang(ms) .hero-line { font-size: 34px; }
-    .statement, :lang(ms) .statement { font-size: 26px; }
-  }
-  @media (min-width: 768px) {
+  /* a wide screen, or a phone held sideways */
+  @media (min-width: 768px), (min-aspect-ratio: 3/2) {
     .kicker { font-size: clamp(17px, 1.46vw, 21px); }
     .hero-line { font-size: clamp(min(44px, 9.9svh), min(5.55vw, 9.9svh), 80px); }
     .hero-sub, :lang(ms) .hero-sub { font-size: 21px; }
@@ -138,7 +134,7 @@
     :lang(ms) .hero-line { font-size: clamp(min(40px, 9svh), min(4.9vw, 9svh), 70px); }
     :lang(ms) .statement { font-size: clamp(min(24px, 6.5svh), min(3.1vw, 6.5svh), 52px); }
   }
-  @media (min-width: 768px) and (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
+  @media (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
   /* short public copy: in Chinese a line breaks after a mark or a space, never inside a word (a piece longer than the line still may) */
   .phrases:lang(zh-CN) { word-break: keep-all; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums lining-nums; }
@@ -241,9 +237,12 @@
   mask-image: linear-gradient(90deg, #0000, #000 var(--side), #000 calc(100% - var(--side)), #0000), linear-gradient(#0000, #000 var(--foot), #000 calc(100% - var(--foot)), #0000);
   mask-composite: intersect;
 }
-@media (max-width: 767px) and (max-aspect-ratio: 1/2) { .poster img { --shape: 0.4621; } }
-@media (min-width: 768px) { .poster img { --frame: 1.7778; --shape: 1.7778; --x: var(--wide-x); --y: var(--wide-y); } }
-@media (min-width: 768px) and (min-aspect-ratio: 19/10) { .poster img { --shape: 2.1; } }
+@media (max-aspect-ratio: 1/2) { .poster img { --shape: 0.4621; } }
+@media (min-width: 768px), (min-aspect-ratio: 3/2) { .poster img { --frame: 1.7778; --shape: 1.7778; --x: var(--wide-x); --y: var(--wide-y); } }
+@media (min-aspect-ratio: 19/10) { .poster img { --shape: 2.1; } }
+/* in the low window of a phone held sideways the live scene's camera stands further off at the hero, so the car keeps clear of the words
+   (`low` in bay/index.ts): the picture that stands in for it while it loads does the same */
+@media (min-aspect-ratio: 17/10) and (max-height: 470px) { [data-pinned] .poster img { --h: max(80cqh, 147cqh - 222px); top: min(72.9cqh, 38cqh + 116px); } }
 /* the light part of the landing page: a sheet with round upper corners. After the pinned stage it starts one screen early, so it slides
    up over the picture while that still stands; after the still pictures it only overlaps the last one by its corners. */
 .light-sheet { position: relative; z-index: 1; border-radius: 28px 28px 0 0; margin-top: -28px; }
