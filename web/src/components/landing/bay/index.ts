@@ -402,9 +402,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
         lookY = lerp(0, Math.max(-1, Math.min(1, aim.y * 1.6)), led);
       }
     }
+    // from how far above, or below, the viewer looks at the face: it is drawn so that it is straight from there
     va.copy(camera.position).sub(ball).applyQuaternion(headQ.copy(bot.group.quaternion).invert());
     const bend = Math.max(-1.2, Math.min(1.2, va.y / Math.max(va.z, 0.4 * va.length(), 1e-3)));
-    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY], bend: bend || 1e-3 };
+    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY], bend };
     bot.setFace(face);
     bot.light.intensity = (look.ball.light + on * look.scan.lamp) * scale * scale;
     bot.halo.opacity = look.ball.halo * (1 - toDock);
