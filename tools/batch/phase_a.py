@@ -29,7 +29,7 @@ WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the 
 LANES = not switched_off("LANES")
 LANE_TAGS = not WORKER   # `L1| ` / `L2| ` in front of a lane's lines on the Mac only
 # website worker, 2026-12-22 (owner: "try for 1 time only, if can't then just pass"): REDO=5,6,7 = the steps 1-4 as always (they find the case
-# that is there and make none), then only these of 5, 6, 12, 7, 10, once more, one after the other. The worker asks for it at once after a
+# that is there and make none), then only these of 5, 6, 12, 7, 8, 10, once more, one after the other. The worker asks for it at once after a
 # run whose lines say that such a step did not go through (mac_run.phase_a), then goes on with a note.
 REDO = [x for x in os.environ.get("REDO", "").split(",") if x]
 _TL = threading.local()   # .lane = "L1"/"L2" inside a lane thread, .step = the step it is in (for the error line)
@@ -1134,7 +1134,7 @@ def main():
                     open(lostf[p], "w").write("\n".join(m[1].split(",")) if m else "")
             return out, "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
 
-        send = list(ok); full = {p: list(U[p]["files"]) for p in ok}
+        send = list(ok); full = {p: list(U[p]["files"]) for p in ok}; late = set()   # late = the upload ran over: what it sent may still land
         if True:
             # 2026-11-29 website worker: a job put back after a logout runs this step again; uploadpar.mjs does not look first
             # Mac 2026-12-15: the owner's runs too (b18: a stopped phase_a re-run uploaded BRT3706/CCC2817/CDT2000's first PDF a second time)
@@ -1157,7 +1157,7 @@ def main():
                     U[p]["files"] = miss
                     json.dump(U, open(uf, "w"), indent=1)
         if send:
-            out, over = _upload(send)
+            out, over = _upload(send); late |= set(send if over else ())
             print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
             # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
             # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
@@ -1175,14 +1175,15 @@ def main():
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
                 if _upload([p])[1]:
-                    print(f"   {p}: the second upload ran over 2400 s")
+                    late.add(p); print(f"   {p}: the second upload ran over 2400 s")
                 _pdf_rows(p)
         # what each case's list holds in the end. Short, not read or one too many never stops the case; the website worker makes this line a note
-        # on the finished case (mac_run.py _checks_a; playbook 06 "carries on with a note")
+        # on the finished case (mac_run.py _checks_a; playbook 06 "carries on with a note"), and does this step once more when the list did not load
         for p in ok:
             n, rows = last[p]; want = len(full[p]); miss = docs_missing(full[p], n, rows, _lost(p), say=True) if n >= 0 else []
+            how = ", nothing was sent" if n < 0 and p not in send else ", the upload ran over its time" if n < want and p in late else ""
             print(f"   {p}: PDF rows in Merimen = {'?' if n < 0 else n} of {want}" + (f", missing {', '.join(x['fdesc'] for x in miss)}" if miss else "")
-                  + ("" if n >= want else "   [not blocking, carrying on]"))
+                  + how + ("" if n >= want else "   [not blocking, carrying on]"))
 
     @step("10 photo upload")
     def s10():
@@ -1248,7 +1249,7 @@ def main():
         open(f, "w").write("\n".join(rows) + "\n"); print("\n".join(rows))
 
     if REDO:
-        for n, fn in (("5", s5), ("6", s6), ("12", lambda: (s12(), headstart_early())), ("7", s7), ("10", s10)):
+        for n, fn in (("5", s5), ("6", s6), ("12", lambda: (s12(), headstart_early())), ("7", s7), ("8", s8), ("10", s10)):
             if n in REDO: fn()
     elif not LANES:
         # LANES=0: one step after the other, the order before the lanes

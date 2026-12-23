@@ -639,6 +639,7 @@ _USER = re.compile(_NAMES + r"|another website case already made|new open cases 
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
 UNCLEAR_TRIES = 4  # the first such answer included; 30 s, 2 min and 10 min apart when it is the job's first try
+DOC_TRIES = 3  # Phase A tries this often while none of the case's documents is in Merimen (30 s and 2 min apart), then goes on with a note
 # ours to look at, and said at once: trying again finds the same (phase_a.py step 1)
 _NEVER = re.compile(r"is not in Merimen's list of makes")
 WHY_MAX = 200
@@ -1014,6 +1015,11 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
             pass
     if writes and run.ok and (why := _no_catalogue(batch, _plate(case), run.left)):
         run.stops.append(why)
+    # a case is not done without its documents (playbook 06), and nobody is shown the note of a finished case: while there are tries, Phase A
+    # is put back (it sends only what Merimen's list lacks); then the case goes on with the note, never a stop (owner 2026-12-14)
+    if writes and run.ok and (getattr(driver, "attempts", None) or DOC_TRIES) < DOC_TRIES \
+            and (none := next((x for x in run.left if mac_run.NO_DOCS.search(x)), None)):
+        run.again, run.again_why = True, none.rsplit(": ", 1)[0]
     if writes and _no_colour(batch, _plate(case)):
         run.left.append(f"{_plate(case)}: the car's colour could not be read from the photos: check it in the Adjuster Report before submitting")
     odo = _photo_cost.pop(str(case.get("id") or ""), "")
@@ -1052,6 +1058,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _failed(run, "A", driver, common, batch)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
+    if run.again:
+        return _again("A", run.again_why, driver, common, tries=DOC_TRIES)
     try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
         mac_headstart.start(batch, _plate(case))
     except Exception:  # noqa: BLE001  (no head start: Phase B plans in full, as before)

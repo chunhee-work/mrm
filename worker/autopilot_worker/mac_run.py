@@ -120,10 +120,14 @@ _CHECK = re.compile(r"^(?:PRICE|HINGE) CHECK (\S+) (.+)$")
 _FINISH_OFF = "the final checks were switched off (FINISH=0): check the estimate before submitting"
 # Phase A's steps on a case Merimen has already. What did not go through is done once more at once (phase_a.py with REDO = only these
 # steps), then it is a note and the case goes on (owner 2026-12-06 14:40 "try for 1 time only, if can't then just pass", 2026-12-22 "it
-# all should be automatic, should never stop and ask user"). The rates step (6) and the documents step (8) have their own second try; a
+# all should be automatic, should never stop and ask user"). The rates step (6) and the documents step (8) have their own second try; the
+# documents step runs again only when Merimen's list of documents did not load (it reads the list first and sends what is missing). A
 # report that was not saved leaves no catalogue (12). _checks_a says each of them in words.
-_REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",), "documents": ()}
-_STEPS_A = ("5", "6", "12", "7", "10")  # the order they are done in
+_REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",),
+           "documents": (), "document list": ("8",)}
+_STEPS_A = ("5", "6", "12", "7", "8", "10")  # the order they are done in
+# in the words of _checks_a: none of the case's documents is known to be in Merimen (not after an upload that may still go on)
+NO_DOCS = re.compile(r"this run sent no PDF document|only 0 of \d+ PDF documents are in Merimen(?!.*ran over)")
 _SOFT_A = re.compile(r": ERR |STOP no betterment read")  # a page that broke in one of these steps
 _RATES_OK = re.compile(r"10(\.0+)? 0(\.0+)? 30(\.0+)?(/30(\.0+)?){3}")  # playbook 05: Part Discount 10, Special 0, labour 30 x 4
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
@@ -154,7 +158,7 @@ class MacRun:
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
     again_why: str = ""   # why the job is put back (run.again), in words
     notes: list[str] = field(default_factory=list)  # phase B: what Step 2 tried once and could not do (owner 2026-12-06): shown, no stop
-    again: bool = False  # phase B: Step 2 did not get through Select Parts or the estimate details: the job runs again by itself
+    again: bool = False  # the job runs again by itself. Phase B: Step 2 did not get through Select Parts or the estimate details; phase A: NO_DOCS
 
     @property
     def ok(self) -> bool:
@@ -619,14 +623,16 @@ def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
             left["narratives"] = "the narratives (500-540) were not confirmed"
     elif (odd := re.search(r"\(not our title: ([\d, ]+)\)", seen[-1])):
         left["narratives"] = f"Merimen kept another title on narrative {odd[1]}"
-    docs = re.findall(rf"^\s*{p}: PDF rows in Merimen = (\d+|\?) of (\d+)(?:, missing (.+?))?(?:\s+\[.*)?$", out, re.M)
-    if not docs or docs[-1][0] == "?":
-        left["documents"] = "Merimen's list of documents could not be read"
-    elif int(docs[-1][0]) < int(docs[-1][1]):
-        n, m, miss = docs[-1]
-        left["documents"] = f"only {n} of {m} PDF documents are in Merimen" + (f" (missing {miss})" if miss else "")
-    elif int(docs[-1][0]) > int(docs[-1][1]) or docs[-1][2]:   # as many rows as files, but one file is there twice and another one is not
-        n, m, miss = docs[-1]
+    docs = re.findall(rf"^\s*{p}: PDF rows in Merimen = (\d+|\?) of (\d+)(?:, missing (.+?))?(?:, (nothing was sent|the upload ran over its time))?(?:\s+\[.*)?$", out, re.M)
+    n, m, miss, _ = docs[-1] if docs else ("", "", "", "")
+    over = ", the upload ran over its time" if any(d[3].startswith("the upload") for d in docs) else ""
+    if n == "?" and all(d[3] == "nothing was sent" for d in docs):   # in no run: the list is read before anything is sent
+        left["document list"] = "Merimen's list of documents did not load, this run sent no PDF document"
+    elif n in ("", "?"):
+        left["document list" if n and not over else "documents"] = f"Merimen's list of documents could not be read{over}"
+    elif int(n) < int(m):
+        left["documents"] = f"only {n} of {m} PDF documents are in Merimen" + (f" (missing {miss})" if miss else "") + over
+    elif int(n) > int(m) or miss:   # as many rows as files, but one file is there twice and another one is not
         left["documents"] = f"{n} PDF documents are in Merimen, this case has {m}: one may be there twice" + (f" (missing {miss})" if miss else "")
     return stops, left
 

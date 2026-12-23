@@ -646,11 +646,27 @@ class Documents(unittest.TestCase):
 
     def test_an_upload_that_ran_over_is_never_sent_again(self):
         for up in (subprocess.TimeoutExpired("uploadpar.mjs", 2400), "AAA1 RANOVER: the upload run passed its 2200 s limit"):
-            self.assertEqual(len(self.step8(["0\n", self.rows("RC")], [up])), 1); self.assertEqual(self.last, "1 of 3, missing P.REPORT, JPJ SEARCH   [not blocking, carrying on]")
+            self.assertEqual(len(self.step8(["0\n", self.rows("RC")], [up])), 1)
+            self.assertEqual(self.last, "1 of 3, missing P.REPORT, JPJ SEARCH, the upload ran over its time   [not blocking, carrying on]")
+            self.step8(["0\n", "-1\n"], [up]); self.assertEqual(self.last, "? of 3, the upload ran over its time   [not blocking, carrying on]")
+            self.step8(["0\n", self.rows("RC", "P.REPORT", "JPJ SEARCH")], [up]); self.assertEqual(self.last, "3 of 3")      # all came
+        # the second upload, with only the missing one
+        self.step8([self.rows("RC", "JPJ SEARCH")], ["AAA1: uploaded 0/1 docsInList=2", "AAA1 RANOVER: the upload run passed its 2200 s limit"])
+        self.assertEqual((len(self.sent), self.last), (2, "2 of 3, missing P.REPORT, the upload ran over its time   [not blocking, carrying on]"))
 
     def test_a_list_nobody_could_read_sends_nothing_and_says_so(self):
-        self.assertEqual(self.step8(["-1\n"]), []); self.assertEqual((self.last, self.reads), ("? of 3   [not blocking, carrying on]", 2))
+        self.assertEqual(self.step8(["-1\n"]), []); self.assertEqual((self.last, self.reads), ("? of 3, nothing was sent   [not blocking, carrying on]", 2))
         self.assertEqual(self.step8(["0\n", "-1\n"]), [["RC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "? of 3   [not blocking, carrying on]")
+
+    def test_the_worker_can_ask_for_this_step_alone(self):
+        """review round 4 (2026-12-23): a list that did not load in the first run was never looked at again, and the case ended without a document"""
+        t = Redo(); self.addCleanup(t.doCleanups); lists = ["0\n", "0\n", self.rows("RC", "P.REPORT", "JPJ SEARCH")]
+        def safe(name, *a, **k):
+            return lists.pop(0) if name == "listdocs_pdf.mjs" else "AAA1: uploaded 3/3 docsInList=3\n" if name == "uploadpar.mjs" else None
+        with mock.patch.dict(os.environ, {"MRM_WORKER": "1", "TEST": ""}):
+            self.assertEqual(t.main(["8"], safe=safe, files=self.FILES), "ended", t.out)
+        self.assertEqual(t.ran, ["wl.mjs", "listdocs_pdf.mjs", "listdocs_pdf.mjs", "uploadpar.mjs", "listdocs_pdf.mjs"])      # an empty list is read twice first
+        self.assertIn("   AAA1: PDF rows in Merimen = 3 of 3\n", t.out)
 
     def test_rows_that_match_no_file_leave_it_open_which_one_is_missing(self):
         self.assertEqual(self.step8([self.rows("SCAN")]), []); self.assertEqual(self.last, "1 of 3   [not blocking, carrying on]")

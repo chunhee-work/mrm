@@ -465,7 +465,10 @@ def test_rates_that_merimen_did_not_keep_are_a_note_without_a_third_try(tmp_path
     ("PDF rows in Merimen = 1 of 3, missing DOC, P.REPORT   [not blocking, carrying on]", "only 1 of 3 PDF documents are in Merimen (missing DOC, P.REPORT)"),
     ("PDF rows in Merimen = 2 of 3   [not blocking, carrying on]", "only 2 of 3 PDF documents are in Merimen"),  # it is not known which one
     ("PDF rows in Merimen = 0 of 1, missing DOC   [not blocking, carrying on]", "only 0 of 1 PDF documents are in Merimen (missing DOC)"),
-    ("PDF rows in Merimen = ? of 3   [not blocking, carrying on]", "Merimen's list of documents could not be read"),
+    # an upload that ran over may still go on: what it sent is not sent a second time at once
+    ("PDF rows in Merimen = 1 of 3, missing DOC, INS, the upload ran over its time   [not blocking, carrying on]",
+     "only 1 of 3 PDF documents are in Merimen (missing DOC, INS), the upload ran over its time"),
+    ("PDF rows in Merimen = ? of 3, the upload ran over its time   [not blocking, carrying on]", "Merimen's list of documents could not be read, the upload ran over its time"),
     ("the second upload ran over 2400 s", "Merimen's list of documents could not be read"),  # no count: the check did not run
     ("PDF rows in Merimen = 3 of 3", ""),
     ("PDF rows in Merimen = 4 of 3", "4 PDF documents are in Merimen, this case has 3: one may be there twice"),
@@ -475,6 +478,47 @@ def test_a_document_that_did_not_arrive_is_a_note_without_a_third_try(tmp_path, 
     """Owner 2026-12-14 (a short list never stops a case) and 2026-11-30 (never skip silently). phase_a.py sends what is missing once more by itself."""
     run, redo = _phase_a_runs(_batch(tmp_path), GOOD_A.replace("PDF rows in Merimen = 3 of 3", line))
     assert run.ok and redo == [None] and run.left == ([f"BNN6055: {words}: check this in Merimen before submitting"] if words else [])
+
+
+def test_a_document_list_that_did_not_load_is_looked_at_once_more(tmp_path):
+    """review 2026-12-23: with a list that did not load before the upload nothing is sent at all (owner 2026-12-14: an unread list is not
+    uploaded again), and no later step looks at the documents: the case ended without one."""
+    line = "   BNN6055: PDF rows in Merimen = {}\n".format
+    unread, sent = line("? of 3, nothing was sent   [not blocking, carrying on]"), line("? of 3   [not blocking, carrying on]")
+    first = lambda said: GOOD_A.replace(line("3 of 3"), said)  # noqa: E731
+    b = _batch(tmp_path)
+    none, nobody = "Merimen's list of documents did not load, this run sent no PDF document", "Merimen's list of documents could not be read"
+    for said, more, words, left in ((unread, line("3 of 3"), none, ""), (unread, unread, none, none), (sent, line("3 of 3"), nobody, ""), (sent, unread, nobody, nobody),
+                                    (unread, line("2 of 3, missing RC   [not blocking, carrying on]"), none, "only 2 of 3 PDF documents are in Merimen (missing RC)")):
+        run, redo = _phase_a_runs(b, first(said), more)
+        assert run.ok and redo == [None, "8"] and f"BNN6055: {words}: the worker does it once more" in run.lines
+        assert run.left == ([f"BNN6055: {left}: check this in Merimen before submitting"] if left else [])
+
+
+def test_a_phase_a_that_left_no_document_in_merimen_is_put_back_twice_then_goes_on_with_the_note(tmp_path):
+    """review 2026-12-23. "A case is not done until BOTH its documents and its photos are in Merimen" (playbook 06), and nobody is shown the
+    note of a finished case. It is never a stop (owner 2026-12-14)."""
+    case = "BNN6055: "
+    for words, back in (("Merimen's list of documents did not load, this run sent no PDF document", True),
+                        ("only 0 of 1 PDF documents are in Merimen (missing DOC)", True),
+                        ("only 0 of 1 PDF documents are in Merimen (missing DOC), the upload ran over its time", False),
+                        ("only 1 of 2 PDF documents are in Merimen (missing DOC)", False),
+                        ("Merimen's list of documents could not be read", False)):
+        note = f"{case}{words}: check this in Merimen before submitting"
+        for tries in (1, 2, 3, None):
+            d = FakeDriver()
+            if tries:
+                d.attempts = tries
+            run = mac_run.MacRun(phase="A", code=0, lines=[f"line {i}" for i in range(20)], case_id="22549300", ext_id="1", left=[note])
+            o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path), runner=lambda *a, _r=run, **k: _r)
+            assert o.merimen_caseid == "22549300"
+            if back and tries in (1, 2):
+                assert o.job_state == "requeue" and o.case_status is None, (words, tries, o)
+                assert o.event == f"Phase A interrupted ({case}{words}). It runs again by itself from where it stopped."
+                assert len([x for x in o.script_lines if x.startswith("line ")]) == (20 if tries == 1 else mac_phase.AGAIN_LINES)
+            else:
+                assert o.job_state == "done" and o.event.endswith(" 1 to check in Merimen before submitting, one line each."), (words, tries, o)
+                assert f"NOTE {note}" in o.script_lines and "line 0" in o.script_lines
 
 
 def test_the_document_line_of_the_first_run_counts_when_other_steps_run_again(tmp_path):
