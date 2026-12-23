@@ -19,7 +19,7 @@ export default async function SiteFooter({ wide = false }: { wide?: boolean }) {
     { href: "/contact", label: t("footer.contact") },
   ];
   // small to the eye, 44px to a finger
-  const link = "flex h-11 items-center text-fg transition-colors duration-150 hover:text-link";
+  const link = "-mx-3 flex h-11 items-center px-3 text-fg transition-colors duration-150 hover:text-link focus-visible:rounded-2xl focus-visible:-outline-offset-8";
   return (
     <footer className="bg-bay text-[12px] leading-[1.5] tracking-[-0.01em] text-mute">
       {/* every page with this footer also has the floating WhatsApp button (72px tall with its margin):
@@ -27,7 +27,7 @@ export default async function SiteFooter({ wide = false }: { wide?: boolean }) {
       <div className={`${wide ? "stage-wrap" : "wrap"} pb-[calc(88px+env(safe-area-inset-bottom,0px))]`}>
         {wide && <div className="reg-rule" />}
         <div className="flex flex-col pt-5 lg:flex-row lg:items-center lg:justify-between lg:pt-6">
-          <Link href="/" aria-label={t("nav.home")} className="flex h-11 items-center self-start text-fg"><Wordmark className="h-4 w-auto" /></Link>
+          <Link href="/" aria-label={t("nav.home")} className="-mx-3 flex h-11 items-center self-start px-3 text-fg focus-visible:rounded-2xl focus-visible:-outline-offset-4"><Wordmark className="h-4 w-auto" /></Link>
           <nav aria-label="Footer" className="mt-2 grid grid-cols-2 gap-x-7 sm:flex sm:flex-wrap lg:mt-0">
             {links.map((l) => <Link key={l.href} href={l.href} className={link}>{l.label}</Link>)}
           </nav>

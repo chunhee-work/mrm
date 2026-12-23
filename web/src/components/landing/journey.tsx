@@ -325,7 +325,7 @@ const PLACE = [
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
-  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(46px,11.7vw)] sm:[--logo:60px] md:[--logo:clamp(72px,6.6vw,104px)]",
+  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(46px,11.7vw)] sm:[--logo:min(60px,11.7svh)] md:[--logo:min(6.6vw,11.7svh,104px)]",
 ];
 
 /** A line in its pieces: it breaks between them, not inside one. */
@@ -339,15 +339,17 @@ function Pieces({ line, className }: { line: string[]; className: string }) {
 }
 
 function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
+  // two lines on an upright phone, one line where there is the width for it
+  const half = "block md:inline [@media(max-height:480px)]:inline";
   return (
     <>
       <h1 data-bit="" className="hero-line">
-        <span className="block md:inline">{c.h1[0]}</span>
+        <span className={half}>{c.h1[0]}</span>
         {gap(c.h1[0])}
-        <span className="block md:inline">{c.h1[1]}</span>
+        <span className={half}>{c.h1[1]}</span>
       </h1>
-      <p data-bit="" className="mt-2.5 text-balance text-[19px] leading-[1.35] text-mute md:mt-3.5 md:text-[21px]">{c.sub}</p>
-      <div data-bit="" className="mt-5 md:mt-7">
+      <p data-bit="" className="hero-sub mt-2.5 text-balance text-mute md:mt-[min(14px,1.8svh)]">{c.sub}</p>
+      <div data-bit="" className="mt-4 md:mt-[min(28px,3.4svh)]">
         <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
       </div>
     </>
@@ -371,12 +373,12 @@ function EndText({ word, line, cta, href, oRef, live = false }: { word: string; 
   return (
     <>
       <Wordmark className={`mx-auto block h-[var(--logo)] w-auto text-fg ${live ? "opacity-0" : ""}`} oRef={oRef} />
-      <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 md:mt-7">
+      <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 md:mt-[min(28px,3.4svh)]">
         <svg className="text-go" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 10.8l4.2 4.2 8.8-10" /></svg>
         {word}
       </h2>
-      <p className="mt-2 font-display text-[21px] font-semibold leading-[1.3] md:mt-2.5 md:text-[28px]"><Pieces line={line} className="block md:inline-block" /></p>
-      <div data-bit="" className="mt-5 md:mt-6">
+      <p className="mt-2 font-display text-[21px] font-semibold leading-[1.3] md:mt-[min(10px,1.2svh)] md:text-[clamp(19px,4.3svh,28px)]"><Pieces line={line} className="block md:inline-block" /></p>
+      <div data-bit="" className="mt-5 md:mt-[min(24px,3svh)]">
         <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
       </div>
     </>

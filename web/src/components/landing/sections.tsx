@@ -154,7 +154,7 @@ export function Keyed({ c }: { c: C["keyed"] }) {
         <ul className="grid sm:grid-cols-2 sm:gap-x-10">
           {c.items.map((it, i) => (
             <li key={it} className={row}>
-              {it}
+              <span className="text-balance">{it}</span>
               <span className="text-go" style={css({ "--w": `${i * 90}ms` })}><Tick className="h-[18px] w-[18px]" draw /></span>
             </li>
           ))}
@@ -180,7 +180,7 @@ export function Security({ c, page = false }: { c: C["security"]; page?: boolean
           <li key={it.name} className={`${CARD} flex gap-5 sm:flex-col sm:gap-14`}>
             <span className="shrink-0">{icons[i]}</span>
             <div>
-              <N className="font-display text-[21px] font-semibold leading-[1.19] lg:text-[28px] lg:leading-[1.14]">{it.name}</N>
+              <N className="text-balance font-display text-[21px] font-semibold leading-[1.19] lg:text-[28px] lg:leading-[1.14]">{it.name}</N>
               <p className="mt-2 max-w-[42ch] text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{it.line}</p>
             </div>
           </li>
@@ -199,13 +199,13 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
         {c.items.map((it) => (
           <details key={it.q} className="border-b border-hair last:border-0">
             <summary className="flex min-h-[68px] items-center justify-between gap-6 py-4 lg:min-h-[76px]">
-              <span className="phrases font-display text-[19px] font-semibold leading-[1.21] tracking-[0.004em] lg:text-[21px]">{it.q}</span>
+              <span className="phrases text-balance font-display text-[19px] font-semibold leading-[1.21] tracking-[0.004em] lg:text-[21px]">{it.q}</span>
               <svg className="shrink-0 text-link" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <path d="M1 9h16" />
                 <path className="pm-v" d="M9 1v16" />
               </svg>
             </summary>
-            <p className="max-w-[60ch] pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
+            <p className="max-w-[60ch] text-pretty pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
           </details>
         ))}
       </div>

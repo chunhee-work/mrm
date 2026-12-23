@@ -60,7 +60,7 @@ export default async function Contact() {
         <dl className="grid gap-x-5 gap-y-6 text-[17px] leading-[1.38] tracking-[-0.022em] sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <dt className="text-mute">{t("contact.hoursLabel")}</dt>
-            <dd className="mt-1">{t("contact.hours")}</dd>
+            <dd className="mt-1 text-balance">{t("contact.hours")}</dd>
           </div>
           {company && (
             <>

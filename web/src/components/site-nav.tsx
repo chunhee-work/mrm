@@ -27,7 +27,7 @@ export default async function SiteNav({ authed, overlay = false }: { authed: boo
   return (
     <NavBar overlay={overlay}>
       <div className={`${inner} flex h-11 items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
-        <Link href="/" className="flex h-11 items-center justify-self-start focus-visible:rounded-xl focus-visible:-outline-offset-4" aria-label={t("nav.home")}>
+        <Link href="/" className="-mx-3 flex h-11 items-center justify-self-start px-3 focus-visible:rounded-2xl focus-visible:-outline-offset-4" aria-label={t("nav.home")}>
           <Wordmark className="h-4 w-auto" />
         </Link>
         <nav aria-label={t("nav.menu")} className="hidden lg:flex">
