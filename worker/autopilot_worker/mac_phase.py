@@ -915,6 +915,17 @@ def _note_rows(notes: list[str], plate: str) -> list[str]:
     return [mac_run.no_vendor(r)[:400] for r in rows]
 
 
+def _turned(batch: str, plate: str) -> list[str]:
+    """The photo names build() moved to the other side (mac_batch.fix_lone_sides), as one note: Merimen and the estimate have the new names,
+    the desk still shows the old ones."""
+    try:
+        with open(os.path.join(batch, "report", f"side_fixes_{plate}.json"), encoding="utf-8") as f:
+            got = [f'"{d["old"]}" as "{d["new"]}"' for d in json.load(f)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [f"{plate}: photo names put in Merimen with the other side, the side of the photos next to them: {', '.join(got)}: check the photos before submitting"] if got else []
+
+
 def _to_check(notes: list[str]) -> str:
     return f" {len(notes)} to check in Merimen before submitting, one line each." if notes else ""
 
@@ -1111,12 +1122,13 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _failed(run, "B", driver, common, batch)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
-    # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop
-    rows = _note_rows(run.notes, _plate(case))
+    # owner 2026-12-06 14:40: what Step 2 tried once and could not do is said beside the result, never a stop
+    notes = _turned(batch, _plate(case)) + run.notes
+    rows = _note_rows(notes, _plate(case))
     common["script_lines"] = head + _lines(run, TIMELINE_LINES - len(rows), notes=run.notes) + rows
     return Outcome(
         "done", case_status="checking", enqueue=["checks"],
-        event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)." + _to_check(run.notes),
+        event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)." + _to_check(notes),
         require_snapshot=case.get("photos_snapshot"),
         stale_event="Phase B saved, but the names changed meanwhile. A new Phase B runs once 完成 is pressed on the new names", **common,
     )

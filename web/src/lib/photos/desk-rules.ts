@@ -19,6 +19,12 @@ export const isNaming = (p: Photo) => (p.state === "pending" || p.state === "run
 export const isFixed = (p: Photo) => p.how === "rule" && !isEdited(p);
 /** No name to show: a failed photo, or one the model could not name. Blocks "done" until the adjuster names it. */
 export const needsName = (p: Photo) => !shownName(p) && !isNaming(p);
+/**
+ * A name the adjuster confirms as it stands (Enter in the name box, the same name picked or pasted) is still saved once: a name equal to
+ * the model's is stored as no name of their own, and the count of saves is then the only sign that a person chose it. The worker moves a lone
+ * "RH" between "LH" photos to the other side, but never a name the adjuster chose (playbook 03). Not while 完成 is set.
+ */
+export const confirmsName = (p: Photo, done: boolean) => !done && p.version === 0 && shownName(p) != null;
 /** The on-site model's scores run lower than Claude's: like the Mac's 照片命名台, a DINOv2 name is "sure" from 0.60 (predict_case.py). */
 export const DINOV2_SURE = 0.6;
 export const isLow = (p: Photo) => !isEdited(p) && !isFixed(p) && p.state === "named" && p.modelName != null

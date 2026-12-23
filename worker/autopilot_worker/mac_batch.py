@@ -206,6 +206,13 @@ def _side(name: str) -> str | None:
     return got.pop() if len(got) == 1 else None
 
 
+def _typed(r: dict) -> bool:
+    """This photo's name is the user's: typed over the model's, given to a photo the model never named (review r22, r23), or the model's own
+    name that the user confirmed (`touched`: the website stores such a name as no name of the user's)."""
+    own, model = r.get("final_name"), r.get("model_name")
+    return bool(own and own != model) or bool(r.get("touched") and (own or model))
+
+
 def fix_lone_sides(desk: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]:
     """Owner 2026-11-30 (NCH5773, playbook 03): the photographer walks round the car, so one or two RH names in a run of LH photos
     (or the reverse) are a naming mistake. #48/#49 "Quarter Liner RH" and #51 "Rear Lamp Panel RH" sat between LH names the user
@@ -214,11 +221,11 @@ def fix_lone_sides(desk: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]
     In the desk order, names with no side (Rear Panel, views) are skipped. A run of at most 2 sided names that the user did NOT
     type is flipped to the other side when the nearest sided name before AND after it are the other side; a run at the start or
     end needs that one neighbour to be a name the user typed, and the other side must have at least twice as many names in the case
-    (the side the photographer was on). A name the user typed is never changed. Returns (new desk rows, the
+    (the side the photographer was on). A name the user typed or confirmed is never changed. Returns (new desk rows, the
     [(old, new)] changes); a flipped row gets the new name as its final name, so Phase B relabels the photo and plans from it."""
     rows = [r for r in desk or [] if r.get("src_name")]
     eff = [r.get("final_name") or r.get("model_name") or "" for r in rows]
-    typed = [bool(r.get("final_name")) and (not r.get("model_name") or r["final_name"] != r["model_name"]) for r in rows]  # review r23: as desk_layout
+    typed = [_typed(r) for r in rows]  # as desk_layout
     sided = [i for i, nm in enumerate(eff) if _side(nm)]
     flip: dict[int, str] = {}
     k = 0
@@ -256,7 +263,7 @@ def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tup
             "src": photo_file(r), "img": os.path.join("..", plate, photo_file(r))} for r in by_id]
     # review r22: a photo the model never named (named by hand) is a user name too, so naming.py keeps a desk-list name as picked
     # ("Exhaust Silencer" was rewritten to "Rear Exhaust Pipe" by name_decisions, with no word)
-    names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and (not r.get("model_name") or r["final_name"] != r["model_name"])}
+    names = {num[id(r)]: r.get("final_name") or r["model_name"] for r in by_id if _typed(r)}
     order = [num[id(r)] for r in rows]  # the desk rows come in the user's order (ORDER BY position)
     ex = sorted({_s(x.get("name") if isinstance(x, dict) else x) for x in extras or []} - {""})
     return out, names, order, ex

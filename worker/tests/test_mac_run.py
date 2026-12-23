@@ -1695,6 +1695,23 @@ def test_phase_b_puts_a_run_back_until_the_last_try_and_says_each_note_beside_th
     assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: stop).job_state == "failed"
 
 
+def test_a_photo_name_put_on_the_other_side_is_noted_beside_the_ready_event(tmp_path):
+    """review round 3: the worker moved a lone RH name between LH names to the other side and no line of the case said so."""
+    names = ("Door Rear LH", "Quarter Panel LH", "Rear Lamp RH", "Quarter Liner LH", "Rear Bumper LH Bracket")
+    desk = [{"id": f"p{i}", "src_name": f"{i}.jpg", "model_name": n, "final_name": None, "blob_path": f"b/{i}.jpg", "touched": False} for i, n in enumerate(names, 1)]
+    case = {**_case(desk=desk), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    note = "BNN6055: only 2 of 3 photos are in Merimen"
+    run = lambda *a, **k: mac_run.MacRun(phase="B", code=0, plate="BNN6055", lines=["BNN6055: OK"], notes=[note])  # noqa: E731
+    ready = "Ready to submit in Merimen by hand (Phase B done by the batch scripts). "
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=run)
+    assert o.event == ready + "2 to check in Merimen before submitting, one line each."
+    assert o.script_lines[-2:] == ['NOTE BNN6055: photo names put in Merimen with the other side, the side of the photos next to them: '
+                                   '"Rear Lamp RH" as "Rear Lamp LH": check the photos before submitting', f"NOTE {note}"]
+    desk[2]["touched"] = True   # the user confirmed the name: it stays, and there is nothing to say
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=run)
+    assert o.event == ready + "1 to check in Merimen before submitting, one line each." and o.script_lines[-1] == f"NOTE {note}"
+
+
 def test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line(tmp_path):
     # review round 11: an ADD? / est [] line no longer hides the final check results: all of them become notes
     b = _nc_batch(tmp_path)

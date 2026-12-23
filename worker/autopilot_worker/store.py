@@ -11,7 +11,7 @@ from .case_lines import event_rows
 SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
-from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_LINE, TOUCH_SQL,
+from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_HEAD, STOP_LINE, TOUCH_SQL,
                    backoff_seconds, claim_params, max_tries, tried)
 from .login_page import VERIFY_TRIES, VERIFY_WAITS
 from .pipeline import Outcome
@@ -412,7 +412,7 @@ class PgRepo:
             (case_id,),
         )
         desk = self.db.execute(
-            "SELECT id, src_name, final_name, model_name, content_hash, blob_path FROM case_photos WHERE case_id = %s ORDER BY position, id",
+            "SELECT id, src_name, final_name, model_name, content_hash, blob_path, version FROM case_photos WHERE case_id = %s ORDER BY position, id",
             (case_id,),
         )
         extras = self.db.execute("SELECT name FROM case_extras WHERE case_id = %s ORDER BY id", (case_id,))
@@ -427,7 +427,10 @@ class PgRepo:
                         "waiting": bool(p[6]) if len(p) > 6 else True} for p in photos],  # no name of any kind yet
             "files": [{"id": f[0], "kind": f[1], "url": f[2], "name": f[3]} for f in files],
             # the whole desk in order (photo step of Phase A/B), the parts with no photo, the fingerprint taken at 完成, and the list Phase A uploaded
-            "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5]} for d in desk],
+            # touched: the user saved this photo's name at least once (the website counts it up at every save and nothing else does): also a
+            # name they confirmed as it stood, which is stored as no name of their own
+            "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5],
+                      "touched": int(d[6] or 0) > 0} for d in desk],
             "extras": [e[0] for e in extras],
             "photos_snapshot": snapshot,
             "phase_a_photos": a_photos,
@@ -503,14 +506,14 @@ class PgRepo:
 
     def stop_lines(self) -> list[tuple[int, str, str, str]]:
         """(event id, case, step, line) of the newest stop of the last 3 days of each case whose step is given up, for the stop mail
-        (alerts.py). A line over 400 characters stands in two rows with only "Phase A stopped." in the first (case_lines.event_rows):
+        (alerts.py). A line over 400 characters stands in two rows with only its lead in the first (case_lines.event_rows, STOP_HEAD):
         the next row is put behind it, as the website does."""
         rows = self.db.execute(
-            "SELECT DISTINCT ON (e.case_id) e.id, e.case_id, e.step, e.message || CASE WHEN e.message ~ '^Phase [AB] stopped[.]$' THEN ' ' ||"
+            "SELECT DISTINCT ON (e.case_id) e.id, e.case_id, e.step, e.message || CASE WHEN e.message ~ %s THEN ' ' ||"
             " coalesce((SELECT n.message FROM case_events n WHERE n.case_id = e.case_id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END"
             " FROM jobs j JOIN cases c ON c.id = j.case_id JOIN case_events e ON e.case_id = j.case_id AND e.step = j.step"
             " WHERE j.state = 'failed' AND j.step IN ('phase_a', 'phase_b', 'checks') AND c.deleted_at IS NULL"
-            " AND e.at > now() - interval '3 days' AND e.message ~ %s ORDER BY e.case_id, e.id DESC", (STOP_LINE,))
+            " AND e.at > now() - interval '3 days' AND e.message ~ %s ORDER BY e.case_id, e.id DESC", (STOP_HEAD, STOP_LINE))
         return sorted((int(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows)
 
     def _chrome_work(self, ws_gate: str, mac: bool, same_car: str = SAME_CAR) -> dict[str, object]:

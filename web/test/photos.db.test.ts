@@ -127,6 +127,23 @@ test("done: sets the tick and moves waiting_user/naming to phase_b; any edit tak
   assert.ok((await rows(id)).every((r) => !r.confirmed));
 });
 
+test("rename: a name confirmed as it stood counts as a save, and never takes Done back", opts, async () => {
+  const { s } = await kit();
+  const { orgId, id, c } = await newCase("waiting_user", 1);
+  for (const x of await s.claimSlice(id)) await s.writeName(x, named);
+  const p = (await rows(id))[0];
+  const a = await s.renamePhoto(c, p.id, null, 0); // Enter on the model's own name: stored as no name of the user's, counted
+  assert.deepEqual([a.status, (a.body.photo as { finalName: string | null }).finalName, (a.body.photo as { version: number }).version, a.body.done], [200, null, 1, false]);
+  await s.setDone(await caseNow(orgId, id), true);
+  const b = await s.renamePhoto(await caseNow(orgId, id), p.id, "bonnet", 1); // another tab, Done pressed meanwhile
+  assert.deepEqual([b.status, b.body.done], [200, true]);
+  const now = await caseNow(orgId, id);
+  assert.ok(now.photosDoneAt, "nothing changed: Done stays");
+  assert.equal(now.status, "phase_b");
+  assert.equal((await s.renamePhoto(now, p.id, "Front Bumper", 2)).body.done, false, "a new name takes it back");
+  assert.equal((await caseNow(orgId, id)).photosDoneAt, null);
+});
+
 test("done: a case past Phase B ('checking', 'done', or paused for a Merimen login after it) refuses every edit, so its 完成 is never taken away for good", opts, async () => {
   const { s, db, schema, eq } = await kit();
   for (const status of ["checking", "done", "waiting_user"]) {

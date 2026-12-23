@@ -74,6 +74,24 @@ def test_every_statement_apply_and_finish_verify_build_runs_on_postgres():
     assert r[-1] == [["queued"]]  # paused by the first failure, put back by the later success
 
 
+@needs_pg
+def test_load_says_which_photo_names_the_user_saved():
+    """review round 3: a name the user confirmed as it stood is stored as no name of theirs; the count of saves is the only sign."""
+    class Desk:
+        def execute(self, sql, params=()):
+            if "FROM cases WHERE id" in sql and "case_data" in sql:
+                return [("c1", "o1", "naming", "A1", {}, None, None, None, 0, 3, "u1", None)]
+            if "blob_path, version FROM case_photos" not in sql:
+                return []
+            text, args = to_numbered(sql, params)
+            put = "INSERT INTO case_photos (id, case_id, position, orig_n, src_name, blob_path, thumb_path, model_name, final_name, version) VALUES "
+            return run([{"sql": text, "params": args}], seed=SEED[:2] + [put + "(1,'c1',0,1,'a.jpg','p1','t','Bonnet',NULL,0), "
+                                                                               "(2,'c1',1,2,'b.jpg','p2','t','Bonnet',NULL,1), (3,'c1',2,3,'c.jpg','p3','t','Bonnet','Grille',2)"])[0]
+
+    desk = PgRepo("", db=Desk()).load("c1")["desk"]
+    assert [(d["id"], d["final_name"], d["touched"]) for d in desk] == [(1, None, False), (2, None, True), (3, "Grille", True)]
+
+
 def test_step2_log_and_learning_rows_go_out_in_the_same_batch():
     rec = Rec()
     PgRepo("", db=rec).apply(

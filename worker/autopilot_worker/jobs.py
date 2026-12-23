@@ -336,6 +336,8 @@ WORKER_ERROR = "Worker error"
 # The case lines that end a step for good, word for word STOP_LINE of web/src/lib/case-stop.ts (a test pins it): store.stop_lines
 STOP_LINE = ("^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$"
              "|Phase [AB]: .*Not submitted, [0-9]+ to fix)")
+# The first of the two rows of a stop over 400 characters: only its lead, the reason is in the row after it. Word for word STOP_HEAD there
+STOP_HEAD = "^Phase [AB] stopped( on our side[^.]*)?[.]$"
 
 # A running job whose lease ran out goes back to the queue and waits like any failed try (or to failed after its last one). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).

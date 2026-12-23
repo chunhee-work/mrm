@@ -5,7 +5,7 @@ import {
   canonName, doneBlock, isPermutation, normalizePick, pathInCase, photoModel, photoPath, sliceCostUsd, sliceMatches,
   statusAfterDone, statusAfterRegister, costCapUsd, NONE, PART_NAMES,
 } from "../src/lib/photos/rules";
-import { aiProgress, altsOf, classifyPaste, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
+import { aiProgress, altsOf, classifyPaste, confirmsName, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
 import { logLine, safeError } from "../src/lib/photos/log";
 import { assertTextOnly, buildJevRequest, TypeSafeImageError } from "../src/lib/typesafe";
 import { pickContext, SYSTEM } from "../src/lib/photos/name-photos";
@@ -294,6 +294,12 @@ test("desk: Escape puts the old name back only over a name this edit stored itse
   assert.equal(escapeRestores({ ...base, flying: ["other"], saved: null }), false);
   assert.equal(escapeRestores({ ...base, orig: null, shown: null, stored: null, saved: { session: "s", name: null } }), false, "already the old name");
   assert.equal(escapeRestores({ ...base, orig: null }), true, "the old name was the suggestion: back to it");
+});
+test("desk: a name confirmed as it stands is saved once, and never while Done is set", () => {
+  assert.equal(confirmsName(photo(), false), true, "the model's name, no save so far");
+  assert.equal(confirmsName(photo({ version: 1 }), false), false, "saved before: the count says it already");
+  assert.equal(confirmsName(photo(), true), false, "Done is set: nothing changed, nothing is saved");
+  assert.equal(confirmsName(photo({ modelName: null }), false), false, "no name, nothing to confirm");
 });
 test("desk: move within the list", () => {
   assert.deepEqual(moved([1, 2, 3, 4, 5], 4, 1), [1, 5, 2, 3, 4]);

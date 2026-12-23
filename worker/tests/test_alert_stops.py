@@ -8,7 +8,8 @@ import pytest
 
 from autopilot_worker import alerts, mac_phase
 from autopilot_worker.db import to_numbered
-from autopilot_worker.jobs import STOP_LINE
+from autopilot_worker.case_lines import event_rows
+from autopilot_worker.jobs import STOP_HEAD, STOP_LINE
 from autopilot_worker.store import PgRepo
 from test_claim import SEED, needs_pg, run
 
@@ -109,11 +110,18 @@ def test_a_failed_read_says_so_and_keeps_no_other_mail_back(mails, monkeypatch, 
 def test_the_worker_reads_a_stop_as_the_website_does():
     """The website's page and this mail must not disagree about what a stop is and who mends it (web/src/lib/case-stop.ts)."""
     ts = lambda name: json.loads(re.search(rf'export const {name} = (".*?");', CASE_STOP_TS).group(1))  # noqa: E731
-    assert STOP_LINE == ts("STOP_LINE") and mac_phase._OUR_STOP.pattern == ts("OUR_STOP")
+    assert STOP_LINE == ts("STOP_LINE") and STOP_HEAD == ts("STOP_HEAD") and mac_phase._OUR_STOP.pattern == ts("OUR_STOP")
     for words in mac_phase._USER_MENDS.pattern.split("|"):
         assert words in CASE_STOP_TS, words
     for line in OURS + THEIRS:
         assert re.search(STOP_LINE, line), line
+
+
+@pytest.mark.parametrize("lead", ["Phase A stopped.", "Phase B stopped on our side.", "Phase A stopped on our side after 9 tries over about 12 hours."])
+def test_the_lead_of_a_long_stop_is_known_and_no_whole_stop_is_taken_for_one(lead):
+    first, second = event_rows(f"{lead} XX1: createpar2_sinar.mjs crashed: " + "x" * 350)
+    assert first == lead and re.search(STOP_HEAD, first) and not re.search(STOP_HEAD, second)
+    assert not re.search(STOP_HEAD, f"{lead} XX1: boom.")
 
 
 def _statement():
@@ -136,7 +144,8 @@ def test_the_statement_has_no_bare_percent_sign():
 def test_stop_lines_on_a_real_schema():
     ev = lambda case, line, at="now()", step="phase_a": f"INSERT INTO case_events (case_id, step, message, at) VALUES ('{case}', '{step}', '{line}', {at})"  # noqa: E731
     job = lambda case, state="failed", step="phase_a": f"INSERT INTO jobs (case_id, step, state) VALUES ('{case}', '{step}', '{state}')"  # noqa: E731
-    more = "INSERT INTO cases (id, org_id, plate, status) VALUES ('c4','o1','A4','phase_a'), ('c5','o1','A5','phase_a'), ('c6','o1','A6','phase_a'), ('c7','o1','A7','phase_a')"
+    more = ("INSERT INTO cases (id, org_id, plate, status) VALUES ('c4','o1','A4','phase_a'), ('c5','o1','A5','phase_a'), ('c6','o1','A6','phase_a'),"
+            " ('c7','o1','A7','phase_a'), ('c8','o1','A8','phase_a')")
     seed = SEED[:2] + [
         more,
         job("c1"), ev("c1", "Phase A stopped on our side. old"), ev("c1", "Trying again"), ev("c1", "Phase A stopped on our side. new"), ev("c1", "Worker error", step="photo_model"),
@@ -146,9 +155,11 @@ def test_stop_lines_on_a_real_schema():
         job("c5"), ev("c5", "Phase A stopped on our side. deleted since"), "UPDATE cases SET deleted_at = now() WHERE id = 'c5'",
         job("c6"), ev("c6", "A6 pending RC"),
         job("c7", step="photo_model"), ev("c7", "Worker error", step="photo_model"),
+        job("c8"), ev("c8", "Phase A stopped on our side after 9 tries over about 12 hours."), ev("c8", "A8: createpar2_sinar.mjs crashed: boom"),
     ]
     rows = run([dict(zip(("sql", "params"), to_numbered(*_statement())))], seed=seed)[0]
     assert sorted(tuple(r[1:]) for r in rows) == [
         ("c1", "phase_a", "Phase A stopped on our side. new"),
         ("c4", "phase_a", "Phase A stopped. STOP: workshop not matched -> 12 rows"),
+        ("c8", "phase_a", "Phase A stopped on our side after 9 tries over about 12 hours. A8: createpar2_sinar.mjs crashed: boom"),
     ]

@@ -163,7 +163,9 @@ export async function renamePhoto(c: CaseRow, photoId: number, rawName: unknown,
     const [now] = await db.select().from(P).where(and(eq(P.id, photoId), eq(P.caseId, c.id))).limit(1);
     return now ? fail(409, "stale", { photo: photoDto(now) }) : fail(404, "not_found");
   }
-  const cleared = await clearDone(c.id);
+  // a name confirmed as it stood (desk-rules.ts confirmsName) is no edit: a 完成 pressed meanwhile in another tab stays
+  const same = cur.version === version && cur.finalName === finalName;
+  const cleared = same ? false : await clearDone(c.id);
   return ok({ photo: photoDto(row), done: cleared ? false : c.photosDoneAt != null });
 }
 

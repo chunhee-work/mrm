@@ -29,6 +29,9 @@ export function merimenDone(message: string): TaskId[] {
   if (/Photos: upload \d+ · relabel \d+ · reorder \d+/.test(message) && !/photo step failed|Photos not touched/.test(message)) out.push("photosUp");
   if (/(?:Parts and labour[^:]*: |ticked )\d+ parts/.test(message) && !/could not be ticked|Parts and labour not touched/.test(message)) out.push("parts");
   if (/Estimate details (set|saved)/.test(message) && !/Estimate details stopped/.test(message)) out.push("estimate");
+  // the batch scripts (the way every case runs now) say one line when a phase is through, not one per job
+  if (/^Phase A done by the batch scripts\b/.test(message)) out.push("created", "report", "docsUp", "photosUp");
+  if (/\(Phase B done by the batch scripts\)/.test(message)) out.push("parts", "estimate");
   return out;
 }
 

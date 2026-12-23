@@ -4,7 +4,7 @@ import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
 import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, visible, UndoStack,
+  aiProgress, classifyPaste, confirmsName, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -386,14 +386,14 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   }, [load, say]);
 
   // ───────────── names ─────────────
-  const renameNow = useCallback(async (cid: string, id: number, target: string | null, session?: string) => {
+  const renameNow = useCallback(async (cid: string, id: number, target: string | null, session?: string, confirmed = false) => {
     // answers false when a save did not go through (完成 that waited for it is then not sent); nothing to save, or queued, is true
     const c = statesRef.current[cid];
     const p = c?.photos.find((x) => x.id === id);
     if (!c || !p) return true;
     const w = writes.current.get(id) ?? { busy: false };
     writes.current.set(id, w);
-    if (p.finalName === target && !w.busy) return true;
+    if (p.finalName === target && (confirmed ? w.busy || !confirmsName(p, c.done) : !w.busy)) return true; // the name it has already
     patchPhoto(cid, id, (x) => ({ ...x, finalName: target }));
     if (c.done) cancelDone(cid);
     if (w.busy) { w.next = { target, session }; return true; } // latest wins; it goes out when the save in flight returns (which answers for it)
@@ -451,7 +451,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     }
     return saved;
   }, [patchPhoto, cancelDone, setDoneLocal, touch, say, load, foreignName]);
-  const rename = useCallback((cid: string, id: number, target: string | null, session?: string) => track(cid, renameNow(cid, id, target, session)), [track, renameNow]);
+  const rename = useCallback((cid: string, id: number, target: string | null, session?: string, confirmed?: boolean) => track(cid, renameNow(cid, id, target, session, confirmed)), [track, renameNow]);
 
   const undoLast = useCallback(async () => {
     const e = undo.current.peek(caseRef.current); // the open case only: Ctrl+Z here never takes back a change made on another case
@@ -727,7 +727,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const listRef = useRef(list); listRef.current = list;
 
   // ───────────── card actions (stable, so cards do not redraw for nothing) ─────────────
-  const commitEdit = useCallback((close: boolean) => {
+  const commitEdit = useCallback((close: boolean, confirmed = false) => {
     const e = editingRef.current;
     if (!e) return;
     if (idle.current) clearTimeout(idle.current);
@@ -742,8 +742,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (!name) { say(tRef.current("nameTooLong")); return; }
       target = name === p.modelName ? null : name;
     }
-    if (target === p.finalName) return;
-    void rename(cid, e.id, target, e.session);
+    if (target === p.finalName && !(confirmed && raw)) return;
+    void rename(cid, e.id, target, e.session, confirmed);
   }, [rename, say, setEditing]);
 
   const actions = useMemo<CardActions>(() => ({
@@ -760,14 +760,14 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (!e) return;
       setEditing({ ...e, text, hint: null, guard: undefined });
       if (idle.current) clearTimeout(idle.current);
-      if (picked && inList(text.trim())) { commitEdit(true); return; } // chosen from the list: saved at once
+      if (picked && inList(text.trim())) { commitEdit(true, true); return; } // chosen from the list: saved at once
       // user 2026-12-20: typing never saves by itself (the 1 s auto-save is gone); Enter or a pick from the list saves
     },
     commitEdit: (close, confirmed) => {
       const e = editingRef.current;
       // pasted text nobody confirmed is dropped; Enter is the confirmation
       if (e?.guard !== undefined && e.text === e.guard && !(confirmed && e.text.trim())) { setEditing(null); return; }
-      commitEdit(close);
+      commitEdit(close, confirmed);
     },
     cancelEdit: () => {
       const e = editingRef.current;
@@ -802,7 +802,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       setCur(id);
       const act = classifyPaste(text, p);
       const tt = tRef.current;
-      if (act.kind === "noop") say(tt("pasteSame"));
+      if (act.kind === "noop") { say(tt("pasteSame")); void rename(cid, id, p.finalName, undefined, true); }
       else if (act.kind === "restore") { void rename(cid, id, null); say(tt("restored")); }
       else if (act.kind === "save") void rename(cid, id, act.name);
       else if (act.kind === "confirm") setEditing({ id, text: act.text, hint: tt("pasteCheck"), session: uid(), guard: act.text, orig: p.finalName });

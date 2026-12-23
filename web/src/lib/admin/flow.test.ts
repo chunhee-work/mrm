@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { flowNow, OPEN_LIMIT, DONE_LINES, NOT_MOVING } from "./flow";
 import { merimenDone } from "@/lib/step-tasks";
 import { READ_AGAIN } from "@/lib/case-text";
-import { pickWorker, ONLINE_SEC, HOST_ROW_DAYS, STATIONS, STATION_INFO } from "./flow-place";
+import { jobsOf, pickWorker, ONLINE_SEC, HOST_ROW_DAYS, STATIONS, STATION_INFO } from "./flow-place";
 
 // flowNow asks the database in a fixed order: cases, workers, done count, running jobs per worker, open count, then (if any case is with the worker) its events
 type Rows = Record<string, unknown>[];
@@ -111,6 +111,12 @@ test("a case that stopped at a Merimen step with no job left keeps the ticks of 
   assert.deepEqual({ station: d.cases[0].station, state: d.cases[0].state, done: d.cases[0].jobsDone }, { station: "create", state: "stop", done: ["created"] });
 });
 
+test("a case that has its Merimen number is created, whatever its lines say: the stop is at the report", async () => {
+  const stops = (async () => new Map([["c1", { kind: "ours", step: "phase_a", retry: true }]])) as unknown as Parameters<typeof flowNow>[2];
+  const d = await flowNow(scope, fakeDb([[kase({ status: "waiting_user", active_job: null, in_merimen: true })], [{ id: "mac", ago: 3, chrome_ok: true, host: null }], [{ n: 0 }], [], [{ n: 1 }], []]) as never, stops);
+  assert.deepEqual(jobsOf(d.cases[0]).slice(0, 2).map((j) => j.mark), ["done", "stop"]);
+});
+
 test("Mac mini quiet: a case whose job another ONLINE worker holds keeps moving; its own jobs (lease still fresh) go red", async () => {
   const rows = (by: string, otherAgo: number) => [[kase({ alive_by: by, active_state: "running" })],
     [{ id: "other", ago: otherAgo, chrome_ok: false, host: null }, { id: "mac", ago: 900, chrome_ok: true, host: { slots: 6 } }], [{ n: 0 }], [], [{ n: 1 }], []];
@@ -136,7 +142,8 @@ test("a machine that sent host numbers but has been gone for over a week no long
 test("the database filter lets through every sentence that ticks a job, for every job the page can tick", () => {
   // the worker's own sentences, as step-tasks.test.ts pins them; if the worker's wording changes, merimenDone and this list change together
   const lines = ["Case created in Merimen (REF 1)", "The case already exists in Merimen", "Adjuster Report saved", "Documents uploaded: 4", "Documents already in Merimen",
-    "Photos: upload 12 · relabel 0 · reorder 0", "Parts and labour: 14 parts", "ticked 9 parts", "Estimate details set", "Estimate details saved"];
+    "Photos: upload 12 · relabel 0 · reorder 0", "Parts and labour: 14 parts", "ticked 9 parts", "Estimate details set", "Estimate details saved",
+    "Phase A done by the batch scripts. 照片命名台 ready.", "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."];
   const ticked = new Set<string>();
   for (const l of lines) { const jobs = merimenDone(l); assert.ok(jobs.length, l); assert.ok(new RegExp(DONE_LINES).test(l), l); jobs.forEach((j) => ticked.add(j)); }
   for (const id of STATIONS) for (const j of STATION_INFO[id].jobs) if (j.id) assert.ok(ticked.has(j.id), j.id);

@@ -17,7 +17,7 @@ const LEASE_SEC = 900;
 /** only the worker's "this job is done" sentences are read (a loose net; step-tasks.ts merimenDone decides), so a chatty case cannot push another case's lines out of the limit */
 /** lines that are NOT movement: a retry, a failure, an error. A case that only repeats these still goes red after SLOW_MIN (plan review round 5) */
 export const NOT_MOVING = "^Trying again|[Ff]ailed|[Ee]rror|[Rr]etry|^Phase [AB] interrupted|did not finish";
-export const DONE_LINES = "Case created in Merimen|already exists in Merimen|Adjuster Report saved|Documents uploaded|Documents already in Merimen|Photos: upload|[0-9]+ parts|Estimate details";
+export const DONE_LINES = "Case created in Merimen|already exists in Merimen|Adjuster Report saved|Documents uploaded|Documents already in Merimen|Photos: upload|[0-9]+ parts|Estimate details|done by the batch scripts";
 const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 
 /** Every open case and where it stands on the line, plus the cases that finished in the last 24 hours. Read-only. */
@@ -34,7 +34,7 @@ export async function workshopAsk(ids: string[], db: Db): Promise<Set<string>> {
 export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof stopsOf = stopsOf, askFor: typeof workshopAsk = workshopAsk): Promise<FlowData> {
   const ok = idOk(scope, "c.created_by");
   const [list, workers, done, running, openAll, beats] = await Promise.all([
-    db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
+    db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done, c.merimen_caseid IS NOT NULL AS in_merimen,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
         (SELECT j.state FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_state,
         (SELECT j.locked_by FROM jobs j WHERE j.case_id = c.id AND j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) ORDER BY j.id DESC LIMIT 1) AS alive_by,
@@ -76,7 +76,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   // which Merimen jobs the worker has reported done (the sentences it wrote in the activity)
   // every case that has reached the Merimen steps, also one that stopped or was paused there: its ticks must show what was already done
   const atWorker = rows.filter((r) => r.active_job || r.paused_job || ["phase_a", "naming", "waiting_user", "phase_b", "checking"].includes(String(r.status))).map((r) => String(r.id));
-  const jobs = new Map<string, Set<string>>();
+  const jobs = new Map<string, Set<string>>(rows.filter((r) => r.in_merimen).map((r) => [String(r.id), new Set(["created"])])); // the case's own Merimen number says so before any line does
   if (atWorker.length) {
     const ev = rowsOf(await db.execute(sql`SELECT e.case_id, e.message FROM case_events e WHERE e.case_id IN (${sql.join(atWorker.map((i) => sql`${i}`), sql`, `)}) AND e.message ~ ${DONE_LINES} ORDER BY e.id DESC LIMIT 5000`));
     for (const e of ev) for (const j of merimenDone(String(e.message))) { const k = String(e.case_id); if (!jobs.has(k)) jobs.set(k, new Set()); jobs.get(k)!.add(j); }

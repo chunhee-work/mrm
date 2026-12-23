@@ -18,6 +18,21 @@ export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; fie
  * back until its tries ran out (store.py: "Stopped after 9 tries over about 12 hours."). SQL and JS read it: case-delete.ts offers Delete on such a case. */
 export const OUR_STOP = "^(Phase [AB] stopped on our side|Stopped after [0-9]+ tries over )";
 
+/** The first of the two rows of a stop over 400 characters (the worker's case_lines.event_rows): only its lead, the reason is in the row after it.
+ * SQL and JS read it, and the worker's stop mail (jobs.py STOP_HEAD). */
+export const STOP_HEAD = "^Phase [AB] stopped( on our side[^.]*)?[.]$";
+
+/** A case's rows, oldest first, with such a stop put together again. The rows of one run are one write and share `at`: nothing else is joined. */
+export function joinStops<T extends { at: Date; step: string; message: string }>(rows: T[]): T[] {
+  const head = new RegExp(STOP_HEAD), out: T[] = [];
+  for (const r of rows) {
+    const last = out.at(-1);
+    if (last && head.test(last.message) && last.step === r.step && last.at.getTime() === r.at.getTime()) out[out.length - 1] = { ...last, message: `${last.message} ${r.message}` };
+    else out.push(r);
+  }
+  return out;
+}
+
 /** The phase, "on our side" and the count of tries in front of the worker's own reason. */
 const LEAD = /^Phase [AB](?::| (?:stopped|blocked|not saved)(?: on our side)?(?: after [^.]*)?\.)\s*/;
 

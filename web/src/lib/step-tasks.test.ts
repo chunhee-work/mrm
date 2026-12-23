@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { merimenDone, stepTasks } from "./step-tasks";
 
 const flat = (t: ReturnType<typeof stepTasks>) => Object.entries(t).map(([s, l]) => `${s}:${l.map((x) => (x.done ? "+" : "-")).join("")}`).join(" ");
@@ -16,6 +17,18 @@ test("a practice run ticks nothing", () => assert.deepEqual(merimenDone("Phase A
 test("photo and parts lines", () => {
   assert.deepEqual(merimenDone("Phase B: Photos: upload 0 · relabel 4 · reorder 2; Parts and labour: 12 parts; Estimate details set"), ["photosUp", "parts", "estimate"]);
   assert.deepEqual(merimenDone("Phase B stopped. Photos not touched: after the upload Merimen has 85 photos and 33 mismatches (plan 78)"), []);
+});
+test("the batch scripts' line of a finished phase ticks its jobs; a stop, a put-back and a test run tick nothing", () => {
+  const a = "Phase A done by the batch scripts. 照片命名台 ready.", b = "Ready to submit in Merimen by hand (Phase B done by the batch scripts).";
+  assert.deepEqual(merimenDone(`${a} 2 to check in Merimen before submitting, one line each.`), ["created", "report", "docsUp", "photosUp"]);
+  assert.deepEqual(merimenDone(b), ["parts", "estimate"]);
+  for (const m of ["Phase A stopped on our side after 9 tries over about 12 hours. x", "Phase B interrupted (x). It runs again by itself from where it stopped.",
+    "Phase A test run (TEST=1): Merimen was not changed.", "Phase B test run (TEST=1): the plan was made, Merimen was not changed."]) assert.deepEqual(merimenDone(m), [], m);
+  const c = { status: "phase_b", deskTotal: 8, photosDone: true, inMerimen: true };
+  assert.equal(flat(stepTasks(c, [{ message: a }])), "docs:++ photos:+++ merimen:+++++-- done:-", "Phase B is at the parts");
+  assert.equal(flat(stepTasks({ ...c, status: "checking" }, [{ message: a }, { message: b }])), "docs:++ photos:+++ merimen:+++++++ done:-");
+  const worker = readFileSync(new URL("../../../worker/autopilot_worker/mac_phase.py", import.meta.url), "utf8");
+  for (const m of [a, b]) assert.ok(worker.includes(`event="${m}"`), `mac_phase.py says something else now: ${m}`);
 });
 test("a failed read is not read", () => assert.equal(flat(stepTasks({ status: "failed" }, [{ message: "Scan failed" }])), "docs:+- photos:--- merimen:------- done:-"));
 test("the workshop waits for Confirm", () => {

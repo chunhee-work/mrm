@@ -26,6 +26,7 @@ import { missingRelation } from "@/lib/ext/worker-gate";
 import { notDeleted } from "@/lib/case-delete";
 import { stopsOf } from "@/lib/case-stop-server";
 import { scriptLine } from "@/lib/case-text";
+import { joinStops } from "@/lib/case-stop";
 
 /** R4-B04: the tab says which case it is ("WXY9999 · Case · Autopilotclaim"), so several open cases can be told apart.
  * `absolute`: the layout above sets a plain title, which drops the root "%s · brand" template for everything below it. */
@@ -123,7 +124,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     },
     desk: dk ? { total: Number(dk.total), confirm: Number(dk.confirm), edited: Number(dk.edited), doneAt: c.photosDoneAt ? c.photosDoneAt.toISOString() : null } : null,
     photoPlan: plan ? { mode: plan.mode, action: plan.action, upload: plan.would.upload ?? 0, relabel: plan.would.relabel ?? 0, reorder: plan.would.reorder ?? 0 } : null,
-    events: events.filter((e) => !scriptLine(e.step, e.message)).slice(-100).map((e) => ({ at: e.at.toISOString(), message: e.message })),
+    events: joinStops(events).filter((e) => !scriptLine(e.step, e.message)).slice(-100).map((e) => ({ at: e.at.toISOString(), message: e.message })),
     stale: stale || (c.status === "reading" && readWaits(c.error)),
     cred: await credView(orgId),
     credConfigured: credKeyReady(),

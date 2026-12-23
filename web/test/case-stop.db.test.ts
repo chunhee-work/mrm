@@ -54,6 +54,15 @@ test("not a stop: still running, queued again, done, a missing document, a photo
   assert.equal(stops.size, 0);
 });
 
+test("a stop over 400 characters stands in two rows: its reason is read from the second one", opts, async () => {
+  const { m, db, schema } = await kit();
+  for (const lead of ["Phase A stopped.", "Phase A stopped on our side after 9 tries over about 12 hours."]) {
+    const c = await mk({ message: lead });
+    await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: "XX1: createpar2_sinar.mjs crashed: boom" });
+    assert.deepEqual((await m.stopsOf([c.id])).get(c.id), { kind: "ours", step: "phase_a", retry: true, note: "XX1: createpar2_sinar.mjs crashed: boom" }, lead);
+  }
+});
+
 test("a Phase B stop counts only until Done is pressed again", opts, async () => {
   const { m, db, schema, eq } = await kit();
   const c = await mk({ status: "phase_b", step: "phase_b", done: true, message: "Phase B stopped. XX1: finish crashed: boom" });

@@ -126,3 +126,20 @@ def test_point3_a_hand_named_photo_with_no_model_name_is_never_flipped():
     lh = [("Door Rear LH", None), ("Quarter Panel LH", None)]
     desk, flips = mac_batch.fix_lone_sides(_desk(lh + [(None, "Rear Lamp RH")] + [("Rear Bumper LH Bracket", None), ("Quarter Liner LH", None)]))
     assert flips == [] and desk[2]["final_name"] == "Rear Lamp RH"
+
+
+def test_point3_a_name_the_user_confirmed_is_never_flipped():
+    """review round 3: Enter on the model's own name is the user's word too. The website stores it as no name of theirs and only counts the
+    save (`touched`, store.load)."""
+    walk = lambda: _desk([(n, None) for n in ("Door Rear LH", "Quarter Panel LH", "Rear Lamp RH", "Rear Bumper LH Bracket", "Quarter Liner LH")])  # noqa: E731
+    assert mac_batch.fix_lone_sides(walk())[1] == [("Rear Lamp RH", "Rear Lamp LH")]
+    desk = walk(); desk[2]["touched"] = True
+    assert mac_batch.fix_lone_sides(desk) == (desk, [])
+    assert mac_batch.desk_layout("ABC1", desk)[1] == {3: "Rear Lamp RH"}   # and naming.py keeps it as it is
+    # at the end of the walk a confirmed neighbour counts like a typed one
+    end = walk()[:3]
+    assert mac_batch.fix_lone_sides(end)[1] == []
+    end[1]["touched"] = True
+    assert mac_batch.fix_lone_sides(end)[1] == [("Rear Lamp RH", "Rear Lamp LH")]
+    # saved once and put back to a photo the model never named: there is no name to keep
+    assert mac_batch.desk_layout("ABC1", [{"src_name": "a.jpg", "touched": True}])[1] == {}
