@@ -1,4 +1,4 @@
-import { clamp01, lerp, seg, smooth } from "./math";
+import { clamp01, lerp, pulse, seg, smooth } from "./math";
 
 /**
  * Where everything is at every moment, as plain numbers: the cameras, the turntable, the pass of the scan, the order in
@@ -31,11 +31,11 @@ const WIDE: Shot[] = [
   { az: 90, el: 2, dist: 6.85, look: [0, 0.6, 0], fov: 28, shift: [0, 0.223] },
 ];
 const TALL: Shot[] = [
-  { az: 66, el: 9, dist: 10.6, look: [0, 0.6, 0], fov: 40, shift: [0.048, 0.1] },
-  { az: 102, el: 11, dist: 6.4, look: [2.95, 0.86, -2.7], fov: 42, shift: [0, 0.2] },
-  { az: 78, el: 12, dist: 10.8, look: [0, 0.6, 0], fov: 40, shift: [0.044, 0.1] },
-  { az: 80, el: 20, dist: 14.4, look: [0, 0.6, 0], fov: 40, shift: [0.024, -0.045] },
-  { az: 90, el: 4, dist: 7.3, look: [0, 0.6, 0], fov: 40, shift: [0, 0.225] },
+  { az: 66, el: 9, dist: 11.1, look: [0, 0.6, 0], fov: 40, shift: [0.046, 0.125] },
+  { az: 111, el: 11, dist: 6.4, look: [2.95, 0.86, -2.7], fov: 42, shift: [0, 0.2] },
+  { az: 78, el: 12, dist: 11.2, look: [0, 0.6, 0], fov: 40, shift: [0.042, 0.13] },
+  { az: 80, el: 20, dist: 14.6, look: [0, 0.6, 0], fov: 40, shift: [0.024, -0.045] },
+  { az: 90, el: 4, dist: 7.6, look: [0, 0.6, 0], fov: 40, shift: [0, 0.225] },
 ];
 export const shots = (narrow: boolean) => (narrow ? TALL : WIDE);
 
@@ -67,8 +67,10 @@ export function viewAt(t: number, narrow: boolean): View {
   const f = smooth(clamp01((t - LEGS[i][0]) / (LEGS[i][1] - LEGS[i][0])));
   const a = keys[i], b = keys[i + 1];
   const mix = (x: number, y: number) => lerp(x, y, f);
+  // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it
+  const back = narrow ? 1 + 0.25 * pulse(t, 0.47, 0.53, 0.6, 0.65) + 0.05 * pulse(t, 0.82, 0.855, 0.875, 0.93) : 1;
   return viewOf({
-    az: mix(a.az, b.az), el: mix(a.el, b.el), dist: mix(a.dist, b.dist), fov: mix(a.fov, b.fov),
+    az: mix(a.az, b.az), el: mix(a.el, b.el), dist: mix(a.dist, b.dist) * back, fov: mix(a.fov, b.fov),
     look: [mix(a.look[0], b.look[0]), mix(a.look[1], b.look[1]), mix(a.look[2], b.look[2])],
     shift: [mix(a.shift[0], b.shift[0]), mix(a.shift[1], b.shift[1])],
   });
@@ -80,12 +82,16 @@ export const headingAt = (t: number) => 30 + 4 * seg(t, 0.02, 0.2) + 8 * seg(t, 
 // ── the scan: one pass, from the tail to the nose
 export const SCAN_FROM = -2.4;
 /** where the light comes to rest: on the damaged front left corner */
-export const SCAN_REST = 1.7;
-const SCAN_OFF = 2.5;
-/** where the sheet of light cuts the car, in metres along it */
-export const scanAt = (t: number) => lerp(SCAN_FROM, SCAN_REST, glide(clamp01((t - 0.318) / 0.127))) + (SCAN_OFF - SCAN_REST) * seg(t, 0.457, 0.492);
+export const SCAN_REST = 1.8;
+const SCAN_OFF = 2.3;
+/** where the ball is along the car, in metres; the sheet of light hangs straight down from it */
+export const scanAt = (t: number) => lerp(SCAN_FROM, SCAN_REST, glide(clamp01((t - 0.318) / 0.127)));
+/** at the end the ball stays and only its light goes on, off the nose: how far ahead of the ball it is then */
+export const scanAhead = (t: number) => (SCAN_OFF - SCAN_REST) * seg(t, 0.452, 0.478);
 /** how far its light is up */
-export const scanLight = (t: number) => seg(t, 0.303, 0.326) * (1 - seg(t, 0.468, 0.494));
+export const scanLight = (t: number) => seg(t, 0.303, 0.326) * (1 - seg(t, 0.457, 0.477));
+/** the scan is over: from here on the ball is on its way to the form */
+export const SCANNED = 0.477;
 /** an even pace that sets off and arrives softly */
 function glide(x: number) {
   const k = 0.16;

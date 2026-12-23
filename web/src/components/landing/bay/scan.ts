@@ -15,8 +15,8 @@ const BINS = 48;
 
 export type Sheet = {
   mesh: THREE.Mesh;
-  /** `from`: the ball's face in the car's space. `on` 0..1 */
-  set(from: THREE.Vector3, on: number): void;
+  /** `from`: the ball's face in the car's space. `on` 0..1. `ahead`: how many metres nearer to the nose than the ball the light meets the car */
+  set(from: THREE.Vector3, on: number, ahead: number): void;
   dispose(): void;
 };
 
@@ -56,14 +56,14 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: look.picture.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending,
-    uniforms: { uFrom: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector2(0, 1) }, uOn: { value: 0 }, uColor: { value: light(look.scan.sheetColor) }, uK: { value: look.scan.sheet } },
+    uniforms: { uFrom: { value: new THREE.Vector3() }, uLean: { value: 0 }, uSpan: { value: new THREE.Vector2(0, 1) }, uOn: { value: 0 }, uColor: { value: light(look.scan.sheetColor) }, uK: { value: look.scan.sheet } },
     vertexShader: `
-      uniform vec3 uFrom; uniform vec2 uSpan; varying vec2 vAt;
+      uniform vec3 uFrom; uniform vec2 uSpan; uniform float uLean; varying vec2 vAt;
       const float REACH = 2.7;
       void main() {
         vAt = vec2( position.x, position.y * REACH );
         float a = mix( uSpan.x, uSpan.y, position.x );
-        vec3 p = uFrom + vec3( 0.0, - cos( a ), sin( a ) ) * vAt.y;
+        vec3 p = uFrom + vec3( uLean, - cos( a ), sin( a ) ) * vAt.y;
         gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 );
       }`,
     fragmentShader: `
@@ -85,11 +85,12 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
   mesh.visible = false;
   return {
     mesh,
-    set(from, on) {
+    set(from, on, ahead) {
       mesh.visible = on > 0.003;
       if (!mesh.visible) return;
       material.uniforms.uOn.value = on;
       material.uniforms.uFrom.value.copy(from);
+      material.uniforms.uLean.value = ahead / 1.4;
       const [a, b] = widthAt(from.x, from.y, from.z);
       const pad = (b - a) * 0.3;
       material.uniforms.uSpan.value.set(a - pad, b + pad);

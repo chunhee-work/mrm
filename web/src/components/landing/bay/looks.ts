@@ -146,7 +146,7 @@ const NIGHT: Look = {
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
   machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.05, env: 1.3, slot: [0.9, 1.6], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },
-  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.1, up: { drl: 1.7, headGlow: 6, grilleLed: 1.5 } },
+  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.07, up: { drl: 1.7, headGlow: 6, grilleLed: 1.5 } },
   logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 0.55, env: 0.7, key: 1.0 },
 };
 

@@ -3,6 +3,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { BOT_R, buildBot, type Face } from "./bot";
@@ -19,7 +21,7 @@ import { clamp01, lerp, pulse, seg, smooth } from "./math";
 import { buildOutlines } from "./outlines";
 import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
-import { ROWS, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAt, scanLight, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
+import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAhead, scanAt, scanLight, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
 import { buildSurface } from "./surface";
 
 /**
@@ -75,7 +77,7 @@ const ABOVE = 1;
 type Spot = { x: number; y: number; depth: number };
 // where the ball waits in the frame, and how far from the viewer: at the hero, over the machine, at the end of its scan, beside the form
 const BALL_WIDE = { rest: { x: 0.13, y: 0.5, depth: 5.7 }, watch: { x: 0.53, y: 0.2, depth: 4.5 }, perch: { x: 0.46, y: 0.24 }, desk: { x: 0.662, y: 0.2, depth: 3.3 }, deskSize: 0.46 };
-const BALL_TALL: typeof BALL_WIDE = { rest: { x: 0.17, y: 0.44, depth: 8.6 }, watch: { x: 0.85, y: 0.6, depth: 5.4 }, perch: { x: 0.26, y: 0.4 }, desk: { x: 0.9, y: 0.628, depth: 3.3 }, deskSize: 0.2 };
+const BALL_TALL: typeof BALL_WIDE = { rest: { x: 0.17, y: 0.46, depth: 8.6 }, watch: { x: 0.87, y: 0.63, depth: 5.4 }, perch: { x: 0.26, y: 0.42 }, desk: { x: 0.88, y: 0.3, depth: 3.3 }, deskSize: 0.22 };
 // the claim form's place in the frame, metres from the viewer, and how far it is turned toward the car
 const FORM_WIDE = { frame: [0.72, 0.15, 0.965, 0.88] as Frame, depth: 3.3, yaw: -0.13 };
 const FORM_TALL: typeof FORM_WIDE = { frame: [0.03, 0.655, 0.97, 0.885], depth: 3.3, yaw: 0 };
@@ -176,6 +178,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   composer.addPass(bloom);
   const output = new OutputPass();
   composer.addPass(output);
+  // the graphics card's own smoothing of edges is too dear for a phone: there one cheap pass over the finished picture does it
+  const edges = narrow ? new ShaderPass(FXAAShader) : null;
+  if (edges) composer.addPass(edges);
   // one pixel that is not a number must stay one pixel: see hdr.ts
   guardBloom(bloom);
   guardOutput(output);
@@ -190,8 +195,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const ball = new THREE.Vector3(), desk = new THREE.Vector3(), formMid = new THREE.Vector3(), gaze = new THREE.Vector3(), aimed = new THREE.Vector3();
   /** where the scan light leaves the ball: the middle of its face */
   const muzzle = new THREE.Vector3();
-  /** where the ball stops at the end of its scan, in the car's space */
+  /** where the ball stops at the end of its scan, in the car's space; and where in the frame it leaves the car from */
   const perch = new THREE.Vector3(SCAN_REST, 1.9, -0.9);
+  const left: Spot = { x: 0.46, y: 0.24, depth: 5 }, leftAim = new THREE.Vector3(0, -1, 0);
   const slot = machine.slotWorld(new THREE.Vector3());
   const headQ = new THREE.Quaternion();
   const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), formAt.yaw);
@@ -239,18 +245,52 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
   const viewer: Viewer = { at: inFrame, tall, quat: camera.quaternion, up };
 
-  /** Where the ball has to stop so that, at the Scan stop, it stands at its place in the frame with the light on the damaged corner. */
+  /** Where the ball has to stop so that, at the Scan stop, it stands at its place in the frame with the light on the damaged corner; and where in the frame it is when it leaves the car. */
   function findPerch() {
     const keep = cur;
     cur = viewAt(0.45, narrow);
     aimCamera(cur);
-    inFrame(spots.perch.x, spots.perch.y, 1, va).sub(camera.position);
-    vb.copy(camera.position);
-    const turn = -headingAt(0.45) * RAD, yAxis = vc.set(0, 1, 0);
-    va.applyAxisAngle(yAxis, turn); vb.applyAxisAngle(yAxis, turn);
+    turnCar(headingAt(0.45) * RAD);
+    inFrame(spots.perch.x, spots.perch.y, 1, va).sub(camera.position).transformDirection(surface.toCar);
+    vb.copy(camera.position).applyMatrix4(surface.toCar);
     const s = Math.abs(va.x) > 1e-4 ? (SCAN_REST - vb.x) / va.x : 5;
     perch.copy(vb).addScaledVector(va, s);
+
+    cur = viewAt(SCANNED, narrow);
+    aimCamera(cur);
+    turnCar(headingAt(SCANNED) * RAD);
+    overCar(SCANNED, ball);
+    va.copy(ball).sub(camera.position);
+    left.depth = va.dot(fwd);
+    va.copy(ball).project(camera);
+    left.x = va.x * 0.5 + 0.5; left.y = 0.5 - va.y * 0.5;
+    leftAim.copy(aimed);
     cur = keep;
+  }
+
+  function turnCar(spin: number) {
+    car.group.rotation.y = spin;
+    car.group.updateMatrixWorld(true);
+    surface.toCar.copy(car.group.matrixWorld).invert();
+  }
+
+  /** Where the ball is while it scans: over the car, on the viewer's side, with its face in the sheet of light. Leaves the way it faces in `aimed`. */
+  function overCar(tt: number, out: THREE.Vector3) {
+    const cut = scanAt(tt);
+    const f = smooth(clamp01((cut - SCAN_FROM) / (SCAN_REST - SCAN_FROM)));
+    out.set(cut, lerp(SET_OUT.y, perch.y, f), lerp(SET_OUT.z, perch.z, f)).applyMatrix4(car.group.matrixWorld);
+    // it is turned from the viewer toward the car, a good half of the way and never past a profile, so its face stays in view
+    va.set(cut * 0.6, 0.7, 0).applyMatrix4(car.group.matrixWorld).sub(out).normalize();
+    vb.copy(camera.position).sub(out).normalize();
+    const between = Math.max(-1, Math.min(1, va.dot(vb)));
+    const turn = Math.min(Math.acos(between) * 0.5, 38 * RAD);
+    vc.copy(va).addScaledVector(vb, -between); // the side of the picture the car is on, seen from the ball
+    if (vc.lengthSq() < 1e-6) vc.copy(right);
+    vc.normalize();
+    aimed.copy(vb).multiplyScalar(Math.cos(turn)).addScaledVector(vc, Math.sin(turn)).normalize();
+    // the sheet stands at its face, so the ball itself is a hand's width beside it
+    const ahead = ve.copy(aimed).transformDirection(surface.toCar).x * BOT_R * 1.05;
+    return out.addScaledVector(ve.set(1, 0, 0).transformDirection(car.group.matrixWorld), -ahead);
   }
 
   /** Everything in the room for the current `t`. `time` only adds the breathing; 0 gives the plain still. */
@@ -260,9 +300,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the turntable
     const spin = headingAt(t) * RAD + handSpin;
-    car.group.rotation.y = spin;
-    car.group.updateMatrixWorld(true);
-    surface.toCar.copy(car.group.matrixWorld).invert();
+    turnCar(spin);
 
     // ── the claim form rises beside the car, turned a little toward it
     const formUp = seg(t, 0.612, 0.658) * (1 - seg(t, 0.855, 0.888));
@@ -292,15 +330,15 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     // ── the ball: where it is
     const toWatch = seg(t, 0.045, 0.165);
     const toScan = seg(t, 0.268, 0.316);
-    const toDesk = seg(t, 0.497, 0.59);
+    const toDesk = seg(t, SCANNED, 0.6);
     const toDock = seg(t, 0.9, 0.962);
     const cut = scanAt(t); // where along the car the light stands
     spot(spots.rest, ball).lerp(spot(spots.watch, va), toWatch);
     ball.addScaledVector(up, Math.sin(toWatch * Math.PI) * 0.12);
     if (toScan > 0) {
-      const f = smooth(clamp01((cut - SCAN_FROM) / (SCAN_REST - SCAN_FROM)));
-      va.set(cut, lerp(SET_OUT.y, perch.y, f), lerp(SET_OUT.z, perch.z, f)).applyMatrix4(car.group.matrixWorld);
-      ball.lerp(va, toScan);
+      overCar(t, desk);
+      if (t > SCANNED) { spot(left, desk); aimed.copy(leftAim); } // the car turns away under it: from here on its place is one in the frame
+      ball.lerp(desk, toScan);
       ball.addScaledVector(up, Math.sin(toScan * Math.PI) * 0.18);
     }
     let scale = 1;
@@ -323,20 +361,6 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     ball.y += Math.sin(wave + 0.6) * 0.035 * scale * (time ? 0.4 + 0.6 * breath : 0) * (1 - toDock) * (1 - toScan * (1 - toDesk) * 0.7);
 
     // ── what it looks at: the viewer, the slot, the car, the form, the viewer again
-    // while it scans it is turned from the viewer toward the car, a good half of the way and never past a profile, so its face stays in view
-    va.set(cut * 0.6, 0.7, 0).applyMatrix4(car.group.matrixWorld).sub(ball).normalize();
-    vb.copy(camera.position).sub(ball).normalize();
-    const between = Math.max(-1, Math.min(1, va.dot(vb)));
-    const turn = Math.min(Math.acos(between) * 0.5, 38 * RAD);
-    vc.copy(va).addScaledVector(vb, -between); // the side of the picture the car is on, seen from the ball
-    if (vc.lengthSq() < 1e-6) vc.copy(right);
-    vc.normalize();
-    aimed.copy(vb).multiplyScalar(Math.cos(turn)).addScaledVector(vc, Math.sin(turn)).normalize();
-    // the sheet of light stands at the ball's face, so the ball itself is a hand's width beside it
-    if (toScan > 0 && toDesk < 1) {
-      const ahead = ve.copy(aimed).transformDirection(surface.toCar).x * BOT_R * scale * 1.05;
-      ball.addScaledVector(ve.set(1, 0, 0).transformDirection(car.group.matrixWorld), -ahead * toScan * (1 - toDesk));
-    }
     gaze.set(0, 0, 0)
       .addScaledVector(va.copy(camera.position).lerp(vb.set(0.6, 0.9, 0), 0.25), 1 - toWatch)
       .addScaledVector(vb.copy(slot).lerp(camera.position, 0.45), toWatch * (1 - toScan))
@@ -384,9 +408,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the scan: a sheet of light from the ball's face across the car, and what it leaves on the paint and the floor
     car.group.worldToLocal(surface.ball.copy(muzzle));
-    const at = on > 0 ? surface.ball.x : cut;
+    const ahead = scanAhead(t), at = (on > 0 ? surface.ball.x : cut) + ahead;
     surface.scan(at, on);
-    sheet.set(surface.ball, on);
+    sheet.set(surface.ball, on, ahead);
     room.scan(at, on);
 
     // ── the car comes apart, is keyed, and goes back together
@@ -405,7 +429,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     car.group.updateMatrixWorld(true);
     car.damaged.forEach((p, i) => surface.amber(p.name, amberAt(t, i)));
-    outlines.set(t > 0.5 ? 9 : cut + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
+    outlines.set(t > 0.5 ? 9 : cut + ahead + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
     // each damaged part sends its light to its row, one after another
     const pixel = tall(1) / H;
     car.damaged.forEach((p, i) => {
@@ -460,6 +484,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     renderer.getDrawingBufferSize(size);
     composer.setSize(w, h);
     bloom.resolution.set(size.x / 2, size.y / 2);
+    edges?.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
     findPerch();
   }
 
@@ -539,7 +564,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       return true;
     },
     dispose() {
-      composer.dispose(); bloom.dispose(); output.dispose(); target.dispose(); env.dispose();
+      composer.dispose(); bloom.dispose(); output.dispose(); edges?.dispose(); target.dispose(); env.dispose();
       for (const x of [room, machine, form, bot, outlines, sheet, lamps, logo, car, ...carried]) x.dispose();
       renderer.dispose();
     },
