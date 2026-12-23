@@ -50,6 +50,23 @@ Accepted with the second round (2026-12-23), not findings:
 - Step 11 (car-model report) stays on the worker (playbook 09).
 - A mail about cases that are being tried again is a candidate, not a gap (`plan.md` §A4).
 
+Accepted with the third round (2026-12-23), not findings:
+- Step 2: a price a person types while the worker is between adding the rows and its last look is named in a note, not kept. In the run that adds a
+  row, a price that did not land can be named twice. A Select Parts page whose Save kept nothing is put back and never passed: turning every part into a
+  manual row could bill parts twice when a slow Save lands later.
+- Step window: while Phase A runs, it stays on its first Merimen steps, because the batch scripts write their lines at the end.
+- Photo page: two tabs on the same photo can show one "changed elsewhere" message.
+- Chrome: a hanging Chrome is never closed by the worker (`CLAUDE.md`). Two short silences about 30 minutes apart in a quiet night can give one
+  mail too many. For a worker that is stopped the page's sentence stays for up to 35 minutes.
+- Same plate: a second case of one claim is not put back by the operator; a new claim waits until the earlier case has left the worklist
+  (`worker/README.md`). A first case that was deleted or has failed after a Create with no known result holds the plate for 3 days.
+- The marks against a second Merimen case are files on one disk until `plan.md` N1.2 is built; the planner's list of denied folders is made when the run
+  starts (`plan.md` N1.1); the worker does not restart itself after a pull (candidate, `plan.md` §A4).
+- `APPLYALL` and `LABOUR_TABLE` are off and stay in the code until the owner decides (`plan.md` N1.11). Findings that need one of them switched on are at
+  most a Nit.
+- The candidates in `plan.md` §A4 are known and not decided. Naming one of them again is not a finding.
+- The test case 22322366 of `CLAUDE.md` holds a real claim. The owner was asked on 2026-12-18 which case is allowed for tests.
+
 Measured, so not to be raised again without a new measurement:
 - In Chromium a page function waits while a form is on its way (a pending main-frame navigation), so a script can neither give up nor press OK
   again in that time. The tests that show it are in `tools/mrm-test`.
