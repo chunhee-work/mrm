@@ -15,7 +15,7 @@ test("internalEmails always holds the smoke account plus admins and extras", () 
 test("health only ever names the fixed setting list", () => {
   assert.deepEqual(missingConfig({}), [...REQUIRED_CONFIG, ...REQUIRED_ON.map((k) => `${k} (must be "on")`)]);
   // a switch that is set but is not the exact word "on" counts as off, so it is named too
-  assert.deepEqual(missingConfig({ ...Object.fromEntries([...REQUIRED_CONFIG, "VERCEL_BLOB_STORE_ID"].map((k) => [k, "x"])), PHOTO_WORKER: "On", WORKER_UI: "on" }), ['PHOTO_WORKER (must be "on")']);
+  assert.deepEqual(missingConfig({ ...Object.fromEntries([...REQUIRED_CONFIG, "VERCEL_BLOB_STORE_ID"].map((k) => [k, "x"])), PHOTO_WORKER: "On", WORKER_UI: "on " }), ['PHOTO_WORKER (must be "on")', 'WORKER_UI (must be "on")']);
   assert.deepEqual(missingConfig({ DATABASE_URL: "x", SOMETHING_ELSE: "y" }).includes("SOMETHING_ELSE" as never), false);
 });
 test("the website's EXT_CONNECT (old in-page Merimen window) is meant to be off, so Health never asks for it", () => {
