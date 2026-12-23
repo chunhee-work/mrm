@@ -50,7 +50,7 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
 
   // white first of all: most of its brightness is its own, the room only gives its edges their shape
   const { color, roughness, coat, lift } = opts.look;
-  const material = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: coat, clearcoatRoughness: 0.3, emissive: color, emissiveIntensity: lift, envMap: opts.env, envMapIntensity: opts.look.env });
+  const material = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: coat, clearcoatRoughness: 0.3, emissive: color, emissiveIntensity: lift, envMap: opts.env, envMapIntensity: opts.look.env, transparent: true });
   const disposables: { dispose(): void }[] = [material];
   if (opts.ring) {
     const ring = new THREE.Shape().absarc(W.o.cx, W.o.cy, W.o.r, 0, Math.PI * 2, false);
@@ -89,7 +89,7 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
       const seen = smooth(clamp01((e - 0.12) / 0.6));
       p.visible = seen > 0.002;
       skins[i].opacity = seen;
-      skins[i].transparent = p.children[0].visible = seen < 0.999;
+      p.children[0].visible = seen < 0.999;
       // leaning back; then up on its feet
       p.rotation.x = -(1 - e) * 0.9;
       p.position.y = -cy - (1 - e) * 70;
