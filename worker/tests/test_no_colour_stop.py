@@ -74,6 +74,11 @@ def test_photos_that_do_not_load_are_no_answer_and_a_desk_without_a_body_photo_i
     assert mac_phase._colour_by_claude({"id": "c1", "desk": []}, lambda p: b"jpg", runner=says) == "" and not says.asked
     got = mac_phase._colour_by_claude({"id": "c1", "desk": DESK}, lambda p: b"jpg" if p == "b/rear.jpg" else 1 / 0, runner=says)
     assert got == "White" and says.asked[0].count(".jpg") == 1       # one photo that loads is enough
+    # but it does not prove that no photo shows the car (review 2026-12-23): the next try asks again, with the others
+    none = Says("None")
+    case = {"id": "c2", "desk": [{**d, "blob_path": "c/" + d["blob_path"]} for d in DESK]}
+    assert mac_phase._colour_by_claude(case, lambda p: b"jpg" if p.endswith("rear.jpg") else None, runner=none) == ""
+    assert [mac_phase._colour_by_claude(case, lambda p: b"jpg", runner=none) for _ in range(2)] == [mac_phase.NO_COLOUR] * 2 and len(none.asked) == 2
 
 
 def test_the_second_reader_is_asked_only_for_what_nobody_else_knows(monkeypatch):

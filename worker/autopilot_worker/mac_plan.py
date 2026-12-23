@@ -201,8 +201,8 @@ def _unusable(path: str) -> str:
         return f"no valid JSON ({e})"
     if not isinstance(plan, dict):
         return "no JSON object"
-    of = lambda kind: lambda v: isinstance(v, list) and all(isinstance(x, kind) for x in v)  # noqa: E731
-    fits = {**dict.fromkeys(("CP", "N", "R", "CM", "delete"), of(str)), "manual": of(list),
+    fits = {**dict.fromkeys(("CP", "N", "R", "CM", "delete"), lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),
+            "manual": lambda v: isinstance(v, list) and all(isinstance(x, list) and len(x) > 1 for x in v),   # at least [group, name]
             **dict.fromkeys(("qty", "cmt"), lambda v: isinstance(v, dict))}
     return next((f'"{k}" has another form than the brief asks for' for k, ok in fits.items() if plan.get(k) is not None and not ok(plan[k])), "")
 

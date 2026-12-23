@@ -50,7 +50,7 @@ def root(env=None) -> str:
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*), the "same estimate on a re-run" guards (plan_* marks, final_plan_ copy, egm-mac r5) and what the worker ticked
 # (ticked_: a later change of the photo names takes only that off)
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|nodetails|notconfirmed|cpcat|norecord)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json|ticked_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json|ticked_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -301,7 +301,8 @@ _photo_cost: dict[str, str] = {}  # case id -> the cost line of its second photo
 def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, runner=None) -> str:
     """One more look at a case's desk photos by the planner's `claude -p` (Read tool only, these photos only). `ask(paths)` is the
     question, `answer(last line)` its reading; "" when it gave none (no such photo, a photo that did not load, a run that failed).
-    `answer` gives None for a line that does not answer the question: not kept, so the job's next try asks again."""
+    `answer` gives None for a line that does not answer the question: not kept, so the job's next try asks again. So does NO_COLOUR when
+    not every photo had loaded: one of the others may show the car."""
     key = (what, *[d["blob_path"] for d in photos])
     if key in _photo_seen:
         return _photo_seen[key]
@@ -330,6 +331,8 @@ def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, r
         return ""
     lines = r.text.strip().splitlines()
     got = answer(lines[-1]) if lines else None
+    if got == NO_COLOUR and len(paths) < len(photos):
+        got = None
     if got is not None:
         _photo_seen[key] = got
     return got or ""
@@ -792,6 +795,8 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     from .pipeline import Outcome
 
     if e.code == "colour_unknown":
+        if mac_run.STOPPING:   # the worker is being restarted and ended the second reader: not a try of the job
+            return _restart_outcome(phase)
         return _ours(phase, "The car colour could not be read: the photo reader gave no answer", driver, e.code)
     doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
@@ -1098,11 +1103,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _logged_out(run, "B", common)
     if (gone := _chrome_gone(driver, case, port, run, "B", common)):
         return gone
-    if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
-        why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
-        if (getattr(driver, "attempts", None) or 0) >= MAX_TRIES:   # no try is left: the stop says why, nothing promises another run
-            return _ours("B", why, driver, "mac_phase_b", common)
-        return Outcome("requeue", event=f"Phase B interrupted ({why}). It runs once more by itself.", **common)
+    if run.again and run.ok:   # Step 2 did not get through Select Parts or the estimate details: a failure on our side like any other
+        return _ours("B", run.again_why, driver, "mac_phase_b", common)
     if not run.ok:
         # review round 12: a stop never carries the notes (the next run of these names says them again): the web reads the stop kind
         # from the event's words (case-stop.ts), and a note's words ("check the estimate", ADD?) would change that kind

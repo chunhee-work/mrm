@@ -5,7 +5,9 @@
 > "What stops a case". Where this text says `PRICE STOP` / `HINGE STOP` (a stop for money), the scripts now print a
 > `PRICE CHECK` / `HINGE CHECK` line, which is a note; a `CP not in catalogue` is left out with a note the second time; photo
 > names that changed after ticking are planned again and applied; a crash or a non-zero exit is tried again up to 9 times over
-> about 12 hours; `MacRun.hard` and `DONE_PRESSED_AT` are gone. Only the "Rollout" steps below are kept up to date.
+> about 12 hours; `MacRun.hard` and `DONE_PRESSED_AT` are gone. Since 2026-12-23 only a press Merimen did not confirm is passed the second
+> time (§9, item 2), and Step 2 then does everything after it; a page that did not load, or a Save that kept nothing, is tried again like
+> a crash. Only the "Rollout" steps below are kept up to date.
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;

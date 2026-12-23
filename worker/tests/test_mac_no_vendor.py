@@ -102,8 +102,8 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     assert o.event.startswith("Phase A stopped on our side")
 
 
-def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back():
-    from autopilot_worker import mac_phase
+def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back(monkeypatch):
+    from autopilot_worker import mac_phase, mac_run
     from autopilot_worker.create_spec import SpecError
     from autopilot_worker.jobs import MAX_TRIES
 
@@ -120,6 +120,9 @@ def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back()
     D.attempts = MAX_TRIES
     o = mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D())
     assert o.job_state == "failed" and "photo reader gave no answer" in o.event and "press" not in o.event  # nothing to do for the user
+    monkeypatch.setattr(mac_run, "STOPPING", True)   # the worker is restarted and ended the reader: put back without a try, also on the last one
+    o = mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D())
+    assert o == mac_phase._restart_outcome("A") and o.job_state == "requeue" and "colour" not in o.event
 
 
 def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):

@@ -204,6 +204,49 @@ class ApplyPlan(Case):
         d = self.js("state/deleted_TST1234.json"); self.assertEqual(d["names"], ["Door Regulator Motor"]); self.assertEqual(self.js("s2/applyall_TST1234.json")["deleted"], [])
         self.assertEqual(d["plan"], __import__("hashlib").sha1(open(f"{self.t}/mrm-bot/s2/final_plan_TST1234.json", "rb").read()).hexdigest()[:16])
         self.again(); self.assertEqual(self.js("s2/applyall_TST1234.json")["deleted"], ["Door Regulator Motor"])
+    # review 2026-12-23: a press Merimen did not confirm is passed by the worker's second run of the same names (PASS_UNSURE=1), with a note and
+    # everything after it; a page that is not there, or a Save that kept nothing, never is
+    A, B = "10@11111AAA", "10@22222BBB"
+    PARTS = {"CP": [A, B], "N": ["Bumper Front"], "cmt": {}, "qty": {}}
+    def pressed(self, rows=None, env=None, **answers):
+        cat = [[self.A, "LT0001 [All] Bumper Front (11111AAA)", ""], [self.B, "LT0001 [All] Headlamp LH (22222BBB)", ""]]
+        both = [row("Bumper Front"), row("Headlamp LH")]
+        return self.go({"ok": True}, self.PARTS, cat=cat, worker=True, env={"APPLYALL": "", **(env or {})},
+                       answers={**ticked([self.A, self.B], ["Bumper Front"]), "rows.mjs": json.dumps(both if rows is None else rows), **answers})
+    def ran_on(self): return os.path.exists(f"{self.t}/calls.fresh")   # finish.py was started
+    NOTE = "NOTE TST1234 Select Parts was not confirmed twice, the worker went on: check the parts and labour before submitting ("
+    def test_a_press_that_was_not_confirmed_twice_is_passed_and_said(self):
+        ok = ticked([self.A, self.B], ["Bumper Front"])["tickall.mjs"].replace("at x", "")
+        for s, before, cause in (("tickall.mjs", ok, "Apply & Submit after Save did not finish in 30 s (Thatcham parts may not be saved)"), ("tickall.mjs", ok, "Apply & Submit still showing after 5 press(es) (x)"),
+                                 ("gonext.mjs", "", "Next did not reach the estimate page in 30 s (still on Select Parts after Save & Edit Estimates)"), ("gonext.mjs", "", "Apply & Submit did not finish in 30 s (x)")):
+            with self.subTest(cause=cause):
+                n, _, out = self.pressed(**{s: f"{before}STOP: {cause}"}); self.assertEqual(n[-1], s, out); self.assertIn(f"\nTST1234 STOP: {cause}\n", "\n" + out); self.assertFalse(self.ran_on())
+                n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{s: f"{before}STOP: {cause}"})
+                self.assertEqual(n, ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "rows.mjs", "estfill.mjs", "fillempty.mjs", "rows.mjs"], out); self.assertTrue(self.ran_on())
+                self.assertEqual([l for l in out.splitlines() if "NOTE " in l], [f"{self.NOTE}{cause})"]); self.assertNotRegex(out, "(?m)^TST1234 STOP")
+    def test_what_was_not_there_is_never_passed(self):
+        for s, cause in (("tickall.mjs", "Select Parts has no Save button (the ticks were not saved)"), ("tickall.mjs", "tickall.mjs failed: page closed"), ("gonext.mjs", "Select Parts has no Next button (page not loaded)"), ("gonext.mjs", "gonext.mjs failed: page closed")):
+            with self.subTest(cause=cause): n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{s: f"STOP: {cause}"}); self.assertEqual(n[-1], s); self.assertIn(f"TST1234 STOP: {cause}", out); self.assertNotIn("NOTE", out); self.assertFalse(self.ran_on())
+        n, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{"selcheck.mjs": ""}); self.assertIn("TST1234 STOP: selcheck.mjs gave no result", out); self.assertFalse(self.ran_on())
+    def test_a_passed_next_needs_the_parts_on_the_estimate(self):
+        go = lambda *rows, **env: self.pressed(env=env, **{"gonext.mjs": "STOP: Next did not reach the estimate page in 30 s (x)", "rows.mjs": [json.dumps(r) for r in rows]})
+        gone = "TST1234 STOP: none of the ticked parts is on the estimate (Next did not go through)"
+        for none in ([], [row("Bumper Clips", "manual")]):
+            with self.subTest(none=none): n, _, out = go(none, PASS_UNSURE="1"); self.assertIn(gone, out); self.assertNotIn("estfill.mjs", n); self.assertFalse(self.ran_on())
+        n, _, out = go([row("Bumper Clips", "manual")], [row("Bumper Front"), row("Headlamp LH")], PASS_UNSURE="1"); self.assertEqual(n.count("gonext.mjs"), 2, "Next once more"); self.assertNotIn(gone, out); self.assertTrue(self.ran_on())
+        n, _, out = go([row("Bumper Front")], PASS_UNSURE="1"); self.assertNotIn(gone, out); self.assertTrue(self.ran_on(), "one part that did not land is a note of the worker, no stop")
+        n, _, out = self.pressed(rows=[], env={"PASS_UNSURE": "1"}); self.assertNotIn(gone, out); self.assertTrue(self.ran_on(), "Next was confirmed: rows that cannot be read prove nothing")
+    def test_a_long_cause_never_cuts_the_note(self):
+        _, _, out = self.pressed(env={"PASS_UNSURE": "1"}, **{"gonext.mjs": "STOP: Apply & Submit did not finish in 30 s (" + "x" * 500 + ")"})
+        note = [l for l in out.splitlines() if l.startswith("NOTE ")]; self.assertEqual(len(note), 1); self.assertTrue(note[0].startswith(self.NOTE + "Apply & Submit did not finish")); self.assertLessEqual(len(note[0]), 390)
+    def test_the_second_run_never_uses_the_one_tab_way(self):   # applyall.mjs confirms or stops: it cannot pass
+        n, _, out = self.go({"ok": True}, env={"PASS_UNSURE": "1"}); self.assertEqual(n, CHAIN, out)
+    def test_a_model_without_a_catalogue_has_no_part_box_and_is_loaded(self):   # selcat2.mjs writes an empty catalogue only for a page that is there; its case stopped here in every try
+        plan = {"CM": ["Paint Material"], "N": ["Bumper Front"], "manual": [["40", "Bumper Clips", "2.50", "15", ""]], "cmt": {}, "qty": {}}
+        page = lambda **sel: {"selcheck.mjs": json.dumps({"sel": {**SEL, "CP": [], "CM": ["Paint Material"], **sel}, "miss": [], "gone": [], "n": 0})}
+        n, _, out = self.go({"ok": True}, plan, cat=[], env={"APPLYALL": ""}, answers=page()); self.assertNotIn("STOP", out); self.assertIn("addparts.mjs", n); self.assertTrue(self.ran_on())
+        _, _, out = self.go({"ok": True}, plan, cat=[], env={"APPLYALL": ""}, answers=page(CL=[], CM=[])); self.assertIn("STOP: Select Parts Save did not keep the ticks", out)
+        _, _, out = self.go({"ok": True}, plan, cat=self.CAT, env={"APPLYALL": ""}, answers=page()); self.assertIn("STOP: Select Parts did not load (no part boxes on the page after Save)", out)
     def test_anything_else_is_the_whole_old_chain(self):
         for why in (["no rows after save"], ["qty not saved: Bumper Clips", "manual row not saved: Bumper Clips"], ["error: page closed"], []):
             with self.subTest(why=why): n, _, out = self.go({"why": why}); self.assertEqual(n, TWO + CHAIN, out)

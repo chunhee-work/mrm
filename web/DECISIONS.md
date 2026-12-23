@@ -132,7 +132,8 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
   all automated, try for 1 time only, if can't then just pass"): a Select Parts save not confirmed puts the job back once by
   itself, a second time is passed (finish.py runs, a note); "did not fully land", NOT DELETED and the final check lines are
-  notes on the "ready to submit" event, not stops. (The rest of this sentence was replaced on 2026-12-22, see that entry.) PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
+  notes on the "ready to submit" event, not stops. (What is passed, and the rest of this sentence, were replaced on 2026-12-22 and 2026-12-23, see
+  that entry.) PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
   planned again once by itself (full plan), the second time for the same names it is a stop; so are a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
   chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
@@ -295,6 +296,11 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Notes are data:** one `NOTE` line per finding beside the finished event, kept in `case_events` for us. A failure inside our own scripts is not
   a note. **The website does not show them:** a finished case says Done and nothing else (owner 2026-12-23: "never this, when done then it's
   done"). A list on the closed case page and a "Check first" flag on its line were built on this branch and taken out before the merge.
+- **Step 2 passes a press, never a page** (review 2026-12-23). A press in Select Parts that Merimen did not confirm is passed by the next run of the
+  same photo names, which does everything after it and says so in a note. A page that did not load, or a Save that kept nothing, is our failure
+  (up to 9 tries): until then it was a note the second time, and as a finished case says Done and nothing else, an estimate without its
+  parts or conditions would have looked finished. The plan a finished case was made with is kept (`final_plan_<P>_done.json`), so photo names
+  changed and changed back use it again.
 - **No UI changes in this review** (owner 2026-12-23: "i dont want u to change any UI, unless it's bug"). What differs from before are bugs: words cut
   off in the three red buttons, step dots that did not stand under their headings, raw English lines in the timeline, sentences that were not
   true (a login check called "one try only", the name of the button after a failed read, "nothing has been sent to Merimen yet" for a case that is

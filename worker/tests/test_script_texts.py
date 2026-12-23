@@ -61,7 +61,6 @@ NOT_FROM_A_SCRIPT = {
     r"Traceback \(most recent call last\)",
     "Merimen's list has no ",
     "did not fully land",
-    "not confirmed twice",
     "Select Parts ticking printed nothing",
     "the manual rows printed nothing",
     r"the estimate details \(conditions, misc, paint\) printed nothing",

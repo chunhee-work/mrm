@@ -2,8 +2,8 @@ import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 import { pollUntil, navWatch, navSettled, PRESS_AS } from './waitready.mjs';
 // Select Parts -> Next ("Save & Edit Estimates", a save) -> every Thatcham "Apply & Submit" -> the estimate page.
 // Review 2026-12-05: every way this can fail ends in ONE line starting with "STOP:" (apply_plan.py then writes nothing more on
-// the plate and leaves it out of finish.py; the worker asks for Try again, which applies the plan again). On success the last
-// line is "at <fuseaction>".
+// the plate and leaves it out of finish.py; the worker applies the plan again by itself: playbook 07). On success the last line is
+// "at <fuseaction>".
 const [,,CID,EXT,SESSF]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();
 const NAV_MAX=30000;   // a Next / Apply & Submit is a save: a slow Merimen answer is waited for (never pressed again in flight)
 const LATE=1500;      // after the page arrives, at least this long for a late-drawn Apply & Submit

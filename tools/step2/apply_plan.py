@@ -36,18 +36,27 @@ def _merge_ext():
             except OSError: pass
             raise
 _merge_ext()
+import re
+# The worker's second run of these names (PASS_UNSURE=1, mac_run): a press Merimen did not confirm the first time either. It is said and passed
+# (owner 2026-12-06: "try for 1 time only, if can't then just pass"): the case goes on with what the pages show. Never passed: a page that is not
+# there, or a Save that kept nothing. Nothing of the plan would be in Merimen then, and the worker puts the job back (review 2026-12-23)
+UNSURE=re.compile(r'STOP: (?:Apply & Submit|Next did not reach|applyall Select Parts not confirmed)')
+PASSED=set()
+def passing(): return os.environ.get('PASS_UNSURE')=='1'
 def nostop(p,line):
-    """review rounds 4-17: a Select Parts save not confirmed. The plate gets nothing more (no estimate steps, no finish.py). The worker
-    shows its own sentence; on the owner's own runs the fix is printed with it."""
+    """review rounds 4-17: a Select Parts save not confirmed. True: the plate gets nothing more (no estimate steps, no finish.py). False: passed
+    (above). The worker shows its own sentence; on the owner's own runs the fix is printed with it."""
+    if passing() and UNSURE.match(line):
+        PASSED.add(p); print(f'NOTE {p} Select Parts was not confirmed twice, the worker went on: check the parts and labour before submitting ({line[6:]})'[:390],flush=True); return False
     print(p,line,flush=True); NO_NEXT.add(p)
     if os.environ.get('MRM_WORKER')!='1':
         print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
               f"again, tick Select Parts and press Save, each Apply & Submit and Next by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
+    return True
 def run(*a,log=None,env=None):
     o=safe(*a,env=env)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
     return o
-import re
 def pair_rule(p,P):
     """user 2026-11-04: Headlamp Panel <side> and Fender Inner <side> go together — either one picked -> pick the other, same side.
     Fender Inner in the catalogue = Fender Front Inner / Fender Front Inner Upper / Fender Front Inner Reinforcement (first that exists)."""
@@ -150,13 +159,15 @@ def tick_readback(p,c,e,o,P=None,C=None):
     becomes a manual estimate row (auto_manual, added to P['manual'] before addparts; a misc is a printed line); the N labour Thatcham ticked for a
     door / windscreen no photo asks for is unticked (one more Save), and with it what only the earlier photo names needed and is still
     ticked. Labour Merimen takes off = a note. A Save that did not land
-    (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop; the worker puts the job back once by itself, §9). False = stop."""
+    (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop; the worker puts the job back). False = stop."""
     P=P if P is not None else {}
+    bare=(C or {}).get('cat')==[]   # a model without a catalogue: its page has no part box, only labour and misc, and it is loaded (selcat2.mjs)
+    boxes=lambda s: bare or s.get('n')!=0
     st=_selcheck(c,e,p); twice=False
     # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save
     # (labour never saved, reported as "Merimen took it off"), and it is one more Save after one that did not land (PR 251)
     s1=(st or {}).get('sel') or {}
-    if st is not None and s1.get('btns') and st.get('n')!=0 and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
+    if st is not None and s1.get('btns') and boxes(st) and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
         try: tk0=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
         except AttributeError: tk0=[]
         if any(tk0):
@@ -164,19 +175,19 @@ def tick_readback(p,c,e,o,P=None,C=None):
     # only a part or misc box is ticked again: labour Merimen took off comes off again (tick_check), and a second tickall on an
     # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
     # review round 17: only on a loaded Select Parts (buttons and part boxes); else the STOP below, with no extra Save
-    if st and s1.get('btns') and st.get('n')!=0 and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
+    if st and s1.get('btns') and boxes(st) and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
         print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
         # the retry file holds only the missing parts / misc: labour is never clicked a second time (N/R column swap)
         mv=lambda k:[m[len(k)+1:] for m in st['miss'] if m.startswith(k+' ')]
         # 'OFF' again: a Save that lost the new ticks may have lost the unticks too (what Thatcham needs it adds again)
         o2,ts=_tickall(p,c,e,{'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM'),**off_of(P)},'apply2'); twice=True
-        if ts: nostop(p,ts); return False
+        if ts and nostop(p,ts): return False
         o=o2   # the lost-Save check below counts the boxes of the last tickall
         st=_selcheck(c,e,p)
     sel=(st or {}).get('sel') or {}
     if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
         nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return False
-    if (P.get('CP') or P.get('CM')) and st.get('n')==0:   # review round 15 (round 18: a misc-only plan too): buttons but no part box at all = not the case's Select Parts (as applyall)
+    if (P.get('CP') or P.get('CM')) and not boxes(st):   # review round 15 (round 18: a misc-only plan too): buttons but no part box at all = not the case's Select Parts (as applyall)
         nostop(p,"STOP: Select Parts did not load (no part boxes on the page after Save)"); return False
     lines,cp=tick_check.readback_lines(p,st)
     for l in lines: print(l,flush=True)
@@ -200,12 +211,12 @@ def tick_readback(p,c,e,o,P=None,C=None):
     if un or (any(stay.values()) and not twice):   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
         o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un,**({'OFF':stay} if any(stay.values()) else {})},'untick')
         # review round 13: a STOP of the untick run is a STOP, as on applyall's path (PR 251: no further Select Parts Save or
-        # Thatcham press after a Save that was not confirmed; gonext would be both). §9 then runs it once more by itself
-        if ts: nostop(p,ts); return False
+        # Thatcham press after a Save that was not confirmed; gonext would be both). The worker then runs it once more by itself
+        if ts and nostop(p,ts): return False
         st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
         if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
             nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
-        if (P.get('CP') or P.get('CM')) and st3.get('n')==0:   # round 19: a misc-only plan too (as the first read-back)
+        if (P.get('CP') or P.get('CM')) and not boxes(st3):   # round 19: a misc-only plan too (as the first read-back)
             nostop(p,"STOP: Select Parts did not load (no part boxes on the page after the untick Save)"); return False
         if any(keep.values()) and not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
@@ -400,8 +411,7 @@ def gonext(p,c,e):
     g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
     if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
-    if gs: nostop(p,gs[0])
-    return not gs
+    return not (gs and nostop(p,gs[0]))
 def take_off(p,c,e,P,was,R,lab,seen,b4):
     """2026-12-22: the photo names changed after the parts were ticked. Select Parts holds only the new plan by now (tickall.mjs OFF); here the
     estimate follows (replan.py): the quantities and comments only the earlier plan gave (or finish.py, for a row that stood for both sides),
@@ -501,7 +511,7 @@ def one(p):
         print(p,'EMPTY PLAN: the new plan has no part, what the earlier photo names put on the estimate is left there',flush=True); more=False; P['_empty']=True; P['_gone']=P['_off']={}
     replan.save(rec,replan.both(was,P))
     def ticks(): json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),**off_of(P)},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
-    ticks(); one_tab=applyall_on() and not more   # applyall.mjs takes nothing off
+    ticks(); one_tab=applyall_on() and not more and not passing()   # applyall.mjs takes nothing off and passes nothing
     if one_tab and applyall(p,c,e,P,C):
         if (r:=replan.load(rec)): replan.save(rec,{**r,'pairs_for':replan._parts(P)})   # what finish.py sets for both sides on one row belongs to these parts
         return
@@ -518,14 +528,17 @@ def one(p):
     b4=replan.before(o)   # what was ticked before this run goes into the record also when it stops here
     if one_tab: b4=replan.minus(b4,P)   # applyall.mjs' first stage ticked them in this same run
     replan.save(rec,replan.both(was,P,b4))
-    if ts: nostop(p,ts[0]); return
+    if ts and nostop(p,ts[0]): return
     if not tick_readback(p,c,e,o,P,C): return
     replan.save(rec,replan.both(was,P,b4,P['_now']))   # with what Thatcham added; before Next, which can stop too
     if not gonext(p,c,e): return
-    lab=tick_check.full_names(C); R=_rows(c,e) if was else None
+    lab=tick_check.full_names(C); R=_rows(c,e) if was or p in PASSED else None
     if R and replan.missing(R,was,P,P['_now'],lab):   # a second save of Select Parts can lose a row (playbook 08): Next once more
         if not gonext(p,c,e): return
         R=_rows(c,e)
+    on={lab[v] for v in P['CP'] if v in lab and v in P['_now']['CP']}
+    if p in PASSED and on and (not R or on==set(replan.missing(R,was,P,P['_now'],lab))):   # Next was passed: the estimate itself must show the parts
+        nostop(p,'STOP: none of the ticked parts is on the estimate (Next did not go through)'); return
     price_manual(p,c,e,P,C,R)
     rest,R=take_off(p,c,e,P,was,R,lab,seen,b4) if more else (None if P.get('_empty') else [],R)
     new=replan.both(was,P,b4,P['_now']) if rest is None else replan.after(was,P,b4,P['_now'])   # not all of it is off: the record keeps both plans, so a later run (other names, or put back) tries again
