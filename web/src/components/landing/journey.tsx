@@ -46,7 +46,7 @@ function tOfScroll(p: number) {
   return STOPS[i] + (STOPS[i + 1] - STOPS[i]) * smooth(x - i);
 }
 
-type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; render(timeMs: number): void; resize(): void; degrade(): boolean; dispose(): void };
+type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; degrade(): boolean; dispose(): void };
 type Mode = "boot" | "live" | "still";
 
 export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta: string; href: string; poster: { desktop: string[]; mobile: string[] } }) {
@@ -206,9 +206,10 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
         setMode("live");
         if (capture) {
           // `time` (ms) is for filming: it runs the idle motion on a clock of the script's own
-          const w = window as unknown as { __setT?: (v: number, time?: number) => void; __setPointer?: (x: number, y: number) => void; __bayReady?: boolean };
+          const w = window as unknown as { __setT?: (v: number, time?: number) => void; __setPointer?: (x: number, y: number) => void; __bayBoxes?: () => Record<string, number[]>; __bayReady?: boolean };
           w.__setT = (v: number, time = 0) => { t = target = v; paint(v); bay!.setProgress(v); bay!.render(time); };
           w.__setPointer = (x: number, y: number) => bay!.setPointer(x, y);
+          w.__bayBoxes = () => bay!.boxes();
           w.__bayReady = true;
           return;
         }

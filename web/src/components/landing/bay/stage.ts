@@ -1,0 +1,118 @@
+import { clamp01, curve, lerp, seg, smooth } from "./math";
+
+/**
+ * Where everything is at every moment, as plain numbers: the cameras, the turntable, the pass of the scan, the order in
+ * which the car comes apart. No graphics in here, so it can be checked by a test: the picture is a pure function of `t`.
+ */
+
+export type V3 = [number, number, number];
+/** A place in the picture, in fractions of its width and height from the top left. */
+export type Frame = [number, number, number, number];
+export type Shot = {
+  /** round the room from the car's nose at rest, in degrees; the viewer always stands on the car's left */
+  az: number;
+  el: number;
+  dist: number;
+  look: V3;
+  fov: number;
+  /** where the picture's centre sits in the frame, in fractions of it (+x right, +y down) */
+  shift: [number, number];
+};
+
+export const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
+
+// The camera hardly moves: it stands in front of the turntable, and the car does the turning, so the light on the car
+// comes from the same side at every stop. For Upload it looks away from the car, to the machine ahead of its nose.
+const WIDE: Shot[] = [
+  { az: 78, el: 5.5, dist: 7.1, look: [0, 0.6, 0], fov: 26, shift: [0.042, 0.124] },
+  { az: 102, el: 9, dist: 4.9, look: [2.95, 0.86, -2.7], fov: 30, shift: [-0.02, 0.06] },
+  { az: 84, el: 8.5, dist: 6.7, look: [0, 0.6, 0], fov: 28, shift: [0.174, 0.098] },
+  { az: 86, el: 14, dist: 9.7, look: [0, 0.6, 0], fov: 26, shift: [-0.11, 0.158] },
+  { az: 90, el: 2, dist: 6.85, look: [0, 0.6, 0], fov: 28, shift: [0, 0.223] },
+];
+const TALL: Shot[] = [
+  { az: 66, el: 9, dist: 10.6, look: [0, 0.6, 0], fov: 40, shift: [0.048, 0.1] },
+  { az: 102, el: 11, dist: 6.4, look: [2.95, 0.86, -2.7], fov: 42, shift: [0, 0.2] },
+  { az: 78, el: 12, dist: 10.8, look: [0, 0.6, 0], fov: 40, shift: [0.044, 0.1] },
+  { az: 80, el: 20, dist: 14.4, look: [0, 0.6, 0], fov: 40, shift: [0.024, -0.045] },
+  { az: 90, el: 4, dist: 7.3, look: [0, 0.6, 0], fov: 40, shift: [0, 0.225] },
+];
+export const shots = (narrow: boolean) => (narrow ? TALL : WIDE);
+
+/** The shape of picture each set of cameras is made for. A narrower window sees the same width of the room, a wider one the same height. */
+const SHAPE = { wide: 16 / 9, tall: 390 / 844 };
+export function fieldFor(fov: number, aspect: number, narrow: boolean) {
+  const k = Math.max(1, (narrow ? SHAPE.tall : SHAPE.wide) / aspect);
+  return (Math.atan(Math.tan((fov * Math.PI) / 360) * k) * 360) / Math.PI;
+}
+
+export type View = { pos: V3; look: V3; fov: number; shift: [number, number] };
+
+export function viewOf(s: Shot): View {
+  const a = (s.az * Math.PI) / 180, e = (s.el * Math.PI) / 180;
+  return {
+    pos: [s.look[0] + s.dist * Math.cos(e) * Math.cos(a), s.look[1] + s.dist * Math.sin(e), s.look[2] - s.dist * Math.cos(e) * Math.sin(a)],
+    look: s.look, fov: s.fov, shift: s.shift,
+  };
+}
+
+/** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
+export function viewAt(t: number, narrow: boolean): View {
+  const keys = shots(narrow);
+  let i = 0;
+  while (i < 3 && t > STOPS[i + 1]) i++;
+  const f = smooth(clamp01((t - STOPS[i]) / (STOPS[i + 1] - STOPS[i])));
+  const a = keys[i], b = keys[i + 1];
+  const mix = (x: number, y: number) => lerp(x, y, f);
+  return viewOf({
+    az: mix(a.az, b.az), el: mix(a.el, b.el), dist: mix(a.dist, b.dist), fov: mix(a.fov, b.fov),
+    look: [mix(a.look[0], b.look[0]), mix(a.look[1], b.look[1]), mix(a.look[2], b.look[2])],
+    shift: [mix(a.shift[0], b.shift[0]), mix(a.shift[1], b.shift[1])],
+  });
+}
+
+/** The turntable's heading in degrees: a little with every stretch, once all the way round while the car comes apart, then nose to the viewer. */
+export const headingAt = (t: number) => 30 + 4 * seg(t, 0.02, 0.2) + 8 * seg(t, 0.2, 0.45) + 360 * seg(t, 0.47, 0.655) + 48 * seg(t, 0.84, 0.975);
+
+// ── the scan: one pass, from the tail to the nose
+export const SCAN_FROM = -2.4;
+/** where the light comes to rest: on the damaged front left corner */
+export const SCAN_REST = 1.7;
+const SCAN_OFF = 2.5;
+/** where the sheet of light cuts the car, in metres along it */
+export const scanAt = (t: number) => lerp(SCAN_FROM, SCAN_REST, glide(clamp01((t - 0.318) / 0.127))) + (SCAN_OFF - SCAN_REST) * seg(t, 0.457, 0.492);
+/** how far its light is up */
+export const scanLight = (t: number) => seg(t, 0.303, 0.326) * (1 - seg(t, 0.468, 0.494));
+/** an even pace that sets off and arrives softly */
+function glide(x: number) {
+  const k = 0.16;
+  const v = 1 / (1 - k);
+  if (x < k) return (v * x * x) / (2 * k);
+  if (x > 1 - k) return 1 - (v * (1 - x) * (1 - x)) / (2 * k);
+  return v * (x - k / 2);
+}
+
+// ── the mark: the five damaged parts turn amber one after another, and give it up as the car closes again
+export const amberAt = (t: number, i: number) => seg(t, 0.468 + i * 0.0085, 0.488 + i * 0.0085) * (1 - seg(t, 0.85, 0.9));
+
+// ── apart, front first, and together again, back first
+const LAG = 0.034;
+export function apartAt(t: number, lag: number) {
+  const out = clamp01((t - 0.5 - lag * LAG) / 0.086);
+  const home = clamp01((t - 0.828 - (1 - lag) * LAG) / 0.07);
+  return ease(out) * (1 - ease(home));
+}
+const ease = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
+
+// ── the claim form: five rows, typed one after another
+export const ROWS = 5;
+export const typedAt = (t: number, row: number) => seg(t, 0.655 + row * 0.031, 0.685 + row * 0.031);
+export const tickedAt = (t: number, row: number) => seg(t, 0.688 + row * 0.031, 0.7 + row * 0.031);
+/** the light that carries a part to its row: 0 at the part, 1 as it lands, just before the row starts to write */
+export const carriedAt = (t: number, row: number) => clamp01((t - (0.627 + row * 0.031)) / 0.03);
+
+/** The light on the car and on the machine: at Upload the machine has it, everywhere else the car. */
+export const carLightAt = (t: number) => 1 - 0.86 * seg(t, 0.05, 0.16) * (1 - seg(t, 0.262, 0.35));
+export const machineLightAt = (t: number) => seg(t, 0.03, 0.13) * (1 - seg(t, 0.318, 0.36));
+
+export const keyed = curve;

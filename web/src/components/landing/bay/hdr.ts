@@ -83,3 +83,18 @@ export function guardMirror(mirror: { material: THREE.Material | THREE.Material[
 export function guardOutput(out: OutputPass) {
   return guard(out.material, OUTPUT_READ, "gl_FragColor.rgb = sane( gl_FragColor.rgb );");
 }
+
+/**
+ * Eight bits hold too few steps for a slow gradient in the dark: the studio's wall would show rings. Half a step of
+ * noise, the same on every frame, hides them.
+ */
+export function ditherOutput(out: OutputPass) {
+  const src = out.material.fragmentShader;
+  const end = src.lastIndexOf("}");
+  if (end < 0 || src.includes("52.9829189")) return false;
+  out.material.fragmentShader = `${src.slice(0, end)}
+  gl_FragColor.rgb += ( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 ) / 255.0;
+}`;
+  out.material.needsUpdate = true;
+  return true;
+}

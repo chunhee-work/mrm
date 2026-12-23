@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
 import { WORDMARK as W } from "../../brand-data";
+import type { Look } from "./looks";
 import { clamp01, smooth } from "./math";
 
 /**
- * The logo as an object in the bay: the wordmark's own outlines, given a thickness and a bevelled edge, in the same
- * pearl as the bay's cold light. Its first "o" is either a plain ring the ball sits in, like a lens in its mount, or nothing at all:
+ * The logo as an object in the room: the wordmark's own outlines, given a thickness and a bevelled edge, in plain white. Its first "o" is either a plain ring the ball sits in, like a lens in its mount, or nothing at all:
  * then the ball itself is the "o", as the mascot's face is in the flat logo.
  * One unit of the group is one unit of the drawing (the word is `width` wide); the origin is the middle of its box,
  * and the front of the letters is the plane z = 0.
@@ -29,7 +29,7 @@ const BEVEL = 11;
 const O_INNER = 172;
 const O_BALL = 160;
 
-export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
+export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.Texture }): Logo3D {
   const group = new THREE.Group();
   const [, vy, , vh] = W.viewBox.split(" ").map(Number);
   const cx = W.width / 2;
@@ -49,7 +49,9 @@ export function buildLogo(opts: { ring: boolean } = { ring: true }): Logo3D {
     else letters.push({ shapes: [s.shape], x0: s.x0, x1: s.x1 });
   }
 
-  const material = new THREE.MeshPhysicalMaterial({ color: 0xdfe6ed, roughness: 0.5, metalness: 0.05, clearcoat: 0.35, clearcoatRoughness: 0.4, emissive: 0xcfe2f2, emissiveIntensity: 0.06 });
+  // white first of all: most of its brightness is its own, the room only gives its edges their shape
+  const { color, roughness, coat, lift } = opts.look;
+  const material = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: coat, clearcoatRoughness: 0.3, emissive: color, emissiveIntensity: lift, envMap: opts.env, envMapIntensity: opts.look.env });
   const disposables: { dispose(): void }[] = [material];
   if (opts.ring) {
     const ring = new THREE.Shape().absarc(W.o.cx, W.o.cy, W.o.r, 0, Math.PI * 2, false);

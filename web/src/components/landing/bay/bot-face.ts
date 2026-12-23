@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ICE, glow } from "./room";
 import { BOT_R, type Bot, type Face } from "./bot";
+import type { Look } from "./looks";
 
 /**
  * The scan ball with a face (the other look of the ball; `bot.ts` is the lens ball): the brand's mascot as an object in the bay. A pearl-white ball, a black glass visor in a thin
@@ -44,10 +45,11 @@ function pill(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 }
 
 /**
+ * `look`: the ball's finish in the picture it belongs to, and `env`, what its shell mirrors there.
  * `ink`: for a frame that is shown as its own negative (the account pages draw the bay in ink on white paper).
  * The ball is made bright there, shell and visor both, with dark eyes, so that it comes out dark with light eyes.
  */
-export function buildFaceBot(ink = false): Bot {
+export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean; look?: Look["ball"]; env?: THREE.Texture | null } = {}): Bot {
   const group = new THREE.Group();
   const tilt = new THREE.Group();
   tilt.rotation.z = 0.12; // the mascot's head is always a little to one side
@@ -61,6 +63,11 @@ export function buildFaceBot(ink = false): Bot {
     keep(new THREE.MeshPhysicalMaterial({ color: 0xd3dae2, roughness: 0.34, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12, emissive: 0xbfd3e6, emissiveIntensity: 0.035, envMapIntensity: 1.25, sheen: 0.4, sheenRoughness: 0.5, sheenColor: 0xbfe9ff })),
   );
   body.castShadow = true;
+  if (look) {
+    const m = body.material;
+    m.color.set(look.shell); m.roughness = look.roughness; m.clearcoat = look.coat; m.sheen = 0;
+    m.emissive.set(0xffffff); m.emissiveIntensity = look.lift; m.envMap = env; m.envMapIntensity = look.env;
+  }
   if (ink) { body.material.emissive.set(0xffffff); body.material.emissiveIntensity = 0.62; }
   tilt.add(body);
 
@@ -80,6 +87,7 @@ export function buildFaceBot(ink = false): Bot {
     keep(new THREE.MeshStandardMaterial({ color: 0x6f7a86, roughness: 0.3, metalness: 1, envMapIntensity: 1.6, alphaMap: mask(RIM), transparent: true, depthWrite: false })),
   );
   rim.renderOrder = 4;
+  if (look) { rim.material.color.set(look.rim); rim.material.envMap = env; rim.material.envMapIntensity = look.env; }
   tilt.add(rim);
   const visor = new THREE.Mesh(
     patch(BOT_R * 1.012),
@@ -103,7 +111,7 @@ export function buildFaceBot(ink = false): Bot {
   if (ink) { eyes.material.map = null; eyes.material.alphaMap = eyeTex; eyes.material.blending = THREE.NormalBlending; eyes.material.color.set(0x000000); }
   tilt.add(eyes);
 
-  const light = new THREE.PointLight(ICE, 1, 5.5, 1.6);
+  const light = new THREE.PointLight(look ? look.lightColor : ICE, 1, 5.5, 1.6);
   group.add(light);
 
   const haloCanvas = document.createElement("canvas");
@@ -116,7 +124,7 @@ export function buildFaceBot(ink = false): Bot {
   const haloSprite = new THREE.Sprite(halo);
   haloSprite.scale.setScalar(BOT_R * 7);
   haloSprite.renderOrder = 4;
-  haloSprite.visible = !ink; // a glow would come out as a smudge
+  haloSprite.visible = !ink && look?.halo !== 0; // in ink a glow would come out as a smudge
   group.add(haloSprite);
 
   const EX = [TW / 2 - EYE_X, TW / 2 + EYE_X];
