@@ -50,6 +50,7 @@ test("the car is whole before the scan is over and at the end, and wholly apart 
   }
   assert.ok(apartAt(0.54, 0) > apartAt(0.54, 1), "the front sets off first");
   assert.ok(apartAt(0.87, 1) < apartAt(0.87, 0), "the back is home first");
+  assert.ok(apartAt(0.9, 0) < 0.2 && apartAt(0.92, 0) === 0, "the last panels are home before the lamps come on");
 });
 
 test("the turntable makes one full turn as the car comes apart, and ends with the nose to the viewer", () => {

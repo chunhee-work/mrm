@@ -203,6 +203,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   /** where the ball stops at the end of its scan, in the car's space; and where in the frame it leaves the car from */
   const perch = new THREE.Vector3(SCAN_REST, 1.9, -0.9);
   const left: Spot = { x: 0.46, y: 0.24, depth: 5 }, leftAim = new THREE.Vector3(0, -1, 0);
+  /** where in the frame it is on its way over the logo */
+  const hop: Spot = { x: 0, y: 0, depth: 1 };
   const slot = machine.slotWorld(new THREE.Vector3());
   const headQ = new THREE.Quaternion();
   const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), formAt.yaw);
@@ -247,6 +249,12 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       .addScaledVector(right, (fx - 0.5 - cur.shift[0]) * h * (W / H))
       .addScaledVector(up, -(fy - 0.5 - cur.shift[1]) * h);
   }
+  /** The other way round: where a point of the room shows in the frame, and how far away it is. */
+  function spotOf(p: THREE.Vector3, out: Spot) {
+    out.depth = vc.copy(p).sub(camera.position).dot(fwd);
+    vc.copy(p).project(camera);
+    out.x = 0.5 + vc.x * 0.5; out.y = 0.5 - vc.y * 0.5;
+  }
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
   const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up };
 
@@ -265,10 +273,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     aimCamera(cur);
     turnCar(headingAt(SCANNED) * RAD);
     overCar(SCANNED, ball);
-    va.copy(ball).sub(camera.position);
-    left.depth = va.dot(fwd);
-    va.copy(ball).project(camera);
-    left.x = va.x * 0.5 + 0.5; left.y = 0.5 - va.y * 0.5;
+    spotOf(ball, left);
     leftAim.copy(aimed);
     cur = keep;
   }
@@ -338,7 +343,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const toWatch = seg(t, 0.045, 0.165);
     const toScan = seg(t, 0.268, 0.316);
     const toDesk = seg(t, SCANNED, 0.6);
-    const toDock = seg(t, 0.9, 0.962);
+    const toDock = seg(t, 0.896, 0.954);
     const cut = scanAt(t); // where along the car the light stands
     spot(spots.rest, ball).lerp(spot(spots.watch, va), toWatch);
     ball.addScaledVector(up, Math.sin(toWatch * Math.PI) * 0.12);
@@ -355,14 +360,20 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       ball.lerp(desk, toDesk);
       scale = lerp(1, spots.deskSize, toDesk);
     }
-    if (toDock > 0) {
-      // into the logo: the ball is the word's first "o"
+    // into the logo: the ball is the word's first "o". White is lost in front of white, so it goes up and over the letters while they stand up, and comes down into its gap among them
+    const over = dock ? seg(t, 0.889, 0.917) * (1 - seg(t, 0.937, 0.964)) : 0;
+    if (toDock > 0 || over > 0) {
       let sizeTo = 0.2;
       if (dock) { va.copy(logo.o).applyMatrix4(logo.group.matrixWorld); sizeTo = (logo.ballRadius * logo.group.scale.x) / BOT_R; }
       else inFrame(0.5, 0.2, DOCK_DEPTH, va);
       ball.lerp(va, toDock);
-      ball.addScaledVector(up, Math.sin(toDock * Math.PI) * 0.1);
-      scale = lerp(scale, sizeTo, toDock);
+      scale = lerp(scale, sizeTo, seg(t, 0.889, 0.919)); // small enough to pass between the letters and the page's menu
+      if (dock && over > 0) {
+        spotOf(ball, hop);
+        const clear = (dock.cy - (dock.w * logo.rise) / logo.width) / H - (1.25 * BOT_R * scale) / tall(hop.depth);
+        hop.y = lerp(hop.y, Math.min(hop.y, clear), over);
+        spot(hop, ball);
+      }
     }
     // it is never quite still; more so when the page is
     ball.y += Math.sin(wave + 0.6) * 0.035 * scale * (time ? 0.4 + 0.6 * breath : 0) * (1 - toDock) * (1 - toScan * (1 - toDesk) * 0.7);

@@ -114,11 +114,10 @@ function glide(x: number) {
 // ── the mark: the five damaged parts turn amber one after another, and give it up as the car closes again
 export const amberAt = (t: number, i: number) => seg(t, 0.468 + i * 0.0085, 0.488 + i * 0.0085) * (1 - seg(t, 0.85, 0.9));
 
-// ── apart, front first, and together again, back first
-const LAG = 0.034;
+// ── apart, front first, and together again, back first: the last panels are home before the lamps come on
 export function apartAt(t: number, lag: number) {
-  const out = clamp01((t - 0.5 - lag * LAG) / 0.086);
-  const home = clamp01((t - 0.828 - (1 - lag) * LAG) / 0.07);
+  const out = clamp01((t - 0.5 - lag * 0.034) / 0.086);
+  const home = clamp01((t - 0.828 - (1 - lag) * 0.028) / 0.062);
   return ease(out) * (1 - ease(home));
 }
 const ease = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);

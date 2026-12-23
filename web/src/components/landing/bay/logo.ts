@@ -17,6 +17,8 @@ export type Logo3D = {
   /** how big the ball is in there, in the drawing's units */
   ballRadius: number;
   width: number;
+  /** from the middle of the word to the top of its tallest letters, in the drawing's units */
+  rise: number;
   /** k 0..1: the letters stand up out of the dark one after another, left to right */
   set(k: number): void;
   dispose(): void;
@@ -103,6 +105,7 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     // on its own the ball is as big as the "o" it stands for
     ballRadius: opts.ring ? O_BALL : W.o.r,
     width: W.width,
+    rise: vh / 2,
     set,
     dispose() { for (const d of disposables) d.dispose(); },
   };
