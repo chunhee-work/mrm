@@ -1,9 +1,9 @@
 # Brief for the code reviewers
 
-Review CODE, not a document. Repo root: `/home/user/mrm`. Read first: `CLAUDE.md`, `egm-mac/design.md` lines 1-378 (how the system works, and
-"What stops a case"), `egm-mac/review-2026-12-22/review_context.md` and the settled-decision files it names.
-`egm-mac/review-2026-12-22/code_review_round1.md` lists what the first round found and what became of it: check that each fix of your area
-holds, and do not raise a contested row again without a new argument.
+Review CODE, not a document. Repo root: `/home/user/mrm`. Read first: `CLAUDE.md`, `egm-mac/design.md` (how the system works, and "What stops a
+case"), `egm-mac/review-2026-12-22/review_context.md` and the settled-decision files it names. `code_review_round1.md` and
+`code_review_round2.md` in the same folder list what the earlier rounds found and what became of it: check that each fix of your area holds, and
+do not raise a contested, declined or accepted row again without a new argument.
 
 What to look for: wrong results in Merimen, a save that silently does not land, a wait that ends too early on a page that is not ready,
 double saves or double uploads on a re-run or resume, a second Merimen case for one claim, one case touching another case's tab or files, a stop

@@ -54,7 +54,7 @@ disagree with §A, §A wins.
 - A result file with codes for each script instead of printed lines.
 - A mail when two or more cases have failed four times or more at the same moment: a fault of ours that hits every case would then be known hours before the stop mails.
 
-**N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note, and each case's credit is deducted.
+**N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note, and each case's credit is deducted. Numbers to watch over the ten: cases that end without a stop, notes per case, minutes and AI cost per case, and how often a head start is used, revised or thrown away (one that is thrown away costs about one plan, US$0.80 to 0.89).
 
 **N3. First paying firms, self-serve from day one** (owner 2026-12-15): firms sign up, pay by card/FPX on the site and run cases on their own; we step in only when they ask or a stop needs us. Needs the checkout and a support/contact page working before the first firm. Before the second firm: a Chrome of its own for each new firm (`WORKER_CHROME_AUTO` on after its rollout, or a line in `WORKER_ORG_ACCOUNTS`); without one its cases wait with no end.
 

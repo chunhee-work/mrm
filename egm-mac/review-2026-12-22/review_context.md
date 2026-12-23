@@ -7,7 +7,8 @@ Later owner decisions:
 - **2026-12-22: "It all should be automatic, should never stop and ask user".** It replaces the 2026-12-05 line "keep the worker's safety-check
   stops". Still valid beside it: what the worker could not do is shown on the case, never skipped silently (2026-11-30). The rule as built:
   `egm-mac/design.md`, "What stops a case".
-- 2026-12-15: planner keeps web search; one mail to the operator per stop that only we can fix (still to build); slots stay 20.
+- 2026-12-15: planner keeps web search; one mail to the operator per stop that only we can fix (built 2026-12-22, `worker/autopilot_worker/alerts.py`;
+  the three mail settings of the host are `plan.md` N1.9); slots stay 20.
 - A read-only re-open check after case create and a "close case" button for a blocked plate are separate plans, not built yet.
 Host: macOS, the worker's Python is 3.10 or newer (`setup.sh` checks it; CI also compiles the production Python files on 3.9). The database, the
 live host's switch values and Merimen itself cannot be seen by reviewers.
@@ -32,7 +33,22 @@ Accepted with the change of 2026-12-22, not findings (each is written down where
 - The old in-worker Merimen steps (`WORKER_MAC_SCRIPTS=off`) are not touched and not reviewed: whether they are removed is an open question for
   the owner.
 - Not proven on the live site, only on fake pages and in unit tests: photos sent again in Phase B, the take-off of ticked parts, a create whose
-  case the worklist does not show. The pull request says so.
+  case the worklist does not show, how an empty worklist looks, which page follows the create's save, two messages in one box, a tab of its own
+  for a new login beside a session of an earlier Merimen user. The pull request says so.
 
-Measured, so not to be raised again without a new measurement: in Chromium a page function waits while a form is on its way (a pending
-main-frame navigation), so a script can neither give up nor press OK again in that time. The tests that show it are in `tools/mrm-test`.
+Accepted with the second round (2026-12-23), not findings:
+- Step 2, run again: a person's own quantity 2 on the second row of a pair's name goes back to 1; what Thatcham adds in the round of Next is not
+  read back; rows that cannot be read before a take-off are not compared; a price a person typed on a catalogue row that has none is not kept
+  (the catalogue is the rule for catalogue rows).
+- Photos: two photos of one name of which one is missing are not guessed. A photo whose upload ran over its limit and lands later stays at the end
+  of the list with its final name; the case says so.
+- Login: for a firm that has no typed login since this change, an open live session is accepted as it was before (nobody knows its user yet).
+- A line of the second document check that an earlier read wrote stays on the case after a new read.
+- Step 11 (car-model report) stays on the worker (playbook 09).
+- A mail about cases that are being tried again is a candidate, not a gap (`plan.md` §A4).
+
+Measured, so not to be raised again without a new measurement:
+- In Chromium a page function waits while a form is on its way (a pending main-frame navigation), so a script can neither give up nor press OK
+  again in that time. The tests that show it are in `tools/mrm-test`.
+- A new connection to a running Chrome (`connectOverCDP`) waits until every tab of it has its server's answer, and gives up after 30 s. Such a
+  script has done nothing, so starting it again is safe (`tools/batch/mrm.py`, `HELD`).
