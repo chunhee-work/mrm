@@ -13,13 +13,17 @@ const tell={}, filled=PLATES.map(p=>new Promise(r=>{tell[p]=r;}));   // per plat
 function fmtIC(s){s=(''+(s||'')).replace(/[^0-9]/g,'');return s.length==12?s.slice(0,6)+'-'+s.slice(6,8)+'-'+s.slice(8):(s||'-');}
 async function createOne(ctx,PLATE){
  const D=ALL[PLATE]; const page=await ctx.newPage();
- let pop=null; const popWay=new Set(); page.on('popup',p=>{pop=p;const off=r=>popWay.delete(r);p.on('request',r=>{if(own(r))popWay.add(r);});p.on('requestfinished',off);p.on('requestfailed',off);});
+ // failed: Merimen's answers that came to nothing (no connection, status 400 or more) since it was last set to 0, form and Lookup window together
+ let pop=null,failed=0; const popWay=new Set(), asks=r=>own(r)&&/^(document|xhr|fetch)$/.test(r.resourceType());
+ const watch=p=>{p.on('requestfailed',r=>{if(asks(r)&&!/ABORTED/.test((r.failure()||{}).errorText||''))failed++;});p.on('response',r=>{if(r.status()>=400&&asks(r.request()))failed++;});};
+ watch(page); page.on('popup',p=>{pop=p;watch(p);const off=r=>popWay.delete(r);p.on('request',r=>{if(own(r))popWay.add(r);});p.on('requestfinished',off);p.on('requestfailed',off);});
  const dialogs=[]; page.on('dialog',async d=>{dialogs.push(d.message().slice(0,80));await d.accept().catch(()=>{});});
  const T=(n,v)=>page.evaluate(({n,v})=>{var e=document.querySelector('[name='+n+']');if(!e)return 0;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 1;},{n,v});
  const SV=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>new RegExp(rx,'i').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,rx});
-// Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name.
+// Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name,
+// ? = the list is not there or still empty.
 // A name typed on the website is plain text, never a pattern. The Mac (no MRM_WORKER) falls back to the old loose match.
- const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||(norm(name)===bare(name)?os.find(x=>bare(x.text)===bare(name)):null);if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
+ const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s||![...s.options].some(x=>x.value!==''))return '?';var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||(norm(name)===bare(name)?os.find(x=>bare(x.text)===bare(name)):null);if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
  // review r20: a list filled by AJAX (the model list after the make) may still be loading: wait up to 20 s for the option; 0 = not there
  const SVval=async(n,v)=>{for(let i=0;i<40;i++){const r=await page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return -1;if(![...s.options].some(x=>x.value===String(v)))return 0;s.value=String(v);s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return s.value===String(v)?1:0;},{n,v});if(r===1)return 1;if(r===-1)return 0;await page.waitForTimeout(500);}return 0;};
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
@@ -95,8 +99,8 @@ async function createOne(ctx,PLATE){
   else{await page.evaluate(()=>{var r=document.querySelector('input[name=sleCLMnmsel][value="2"]');if(r)r.click();});await T('sleCLMnm',D.client.name);await T('sleCLMID1',fmtIC(D.client.nric));}
   await T('sleREGNO',PLATE); await T('sleCHANO',D.veh.chassis);
   // WORKSHOP via Lookup popup. rep= empty in the FILL line = the Lookup ANSWERED and has no such workshop (the caller asks the firm's user for the
-  // right name). A Lookup that did not answer (no window, still loading, a row pressed that never reached the form) ends the plate here
-  // instead: nothing was sent, and nobody's name is wrong.
+  // right name). A Lookup that did not answer (no window, still loading, a Search that failed, a row pressed that never reached the form) ends
+  // the plate here instead: nothing was sent, and nobody's name is wrong.
   const silent=(what)=>{throw new Error('the workshop Lookup did not answer ('+what+')');};
   await page.locator('#MTRworkshopbtn').click({force:true,timeout:6000}).catch(()=>{});
   for(let i=0;i<400 && !pop;i++) await page.waitForTimeout(50);
@@ -106,7 +110,8 @@ async function createOne(ctx,PLATE){
     if(!hit(await pollUntil(pop,()=>!!document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]'),{timeout:15000,interval:80,settle:200}),'workshop popup')) silent('no search box');
     if(await pop.evaluate(()=>!!document.querySelector('input[type=password]'))) throw new Error('LOGGEDOUT');
     await pop.evaluate((kw)=>{var t=document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]');t.value=kw;t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));},D.workshopKeyword);
-    await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();});
+    const search=()=>{failed=0;return pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();}).catch(()=>{});};
+    await search();
     // the answer to Search = a row that the click below will find (same text as the click looks for)
     const rowsIn=(ms)=>pollUntil(pop,(mt)=>{const rx=new RegExp(mt.replace(/[-]/g,'.'),'i');return [...document.querySelectorAll('tr,a,td')].some(e=>rx.test((e.innerText||'').replace(/\s+/g,' ').trim()));},{timeout:ms,interval:80,settle:250,arg:D.workshopMatch});
     // the Lookup is still at work: its page is not complete or its answer is on the way. Then the rows get 12 s more
@@ -120,11 +125,15 @@ async function createOne(ctx,PLATE){
     const pick=()=>pop.evaluate((mt)=>{var rx=new RegExp(mt.replace(/[-]/g,'.'),'i'),tx=e=>(e.innerText||'').replace(/\s+/g,' ').trim();var t=[...document.querySelectorAll('tr')].filter(r=>!r.querySelector('tr')).find(e=>rx.test(tx(e)))||[...document.querySelectorAll('a,td')].find(e=>rx.test(tx(e)));if(!t)return'no';var c=t.closest('a')||t.querySelector('a')||t;c.click();return'clicked';},D.workshopMatch);
     let sel=await pick();
     if(sel==='no'){
-      await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();}).catch(()=>{});
+      await search();
       await rows(5000,'workshop rows, second Search');
       sel=await pick(); if(sel==='clicked') log.push('ws_retry=1');
     }
     if(sel==='no'){
+      // believed only when that Search was answered: no request of it failed, and the window still shows its search box or a list (an error page has neither)
+      const at=await pop.evaluate(()=>{const t=(document.body||{}).innerText||'';return document.querySelector('input[type=password]')?'login':/error occurred/i.test(t)?'':document.querySelector('input[type=text]')||[...document.querySelectorAll('tr')].some(r=>(r.innerText||'').trim())?'list':'';}).catch(()=>'');
+      if(at==='login') throw new Error('LOGGEDOUT');
+      if(failed||!at) silent('its Search failed');
       const shown=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
       log.push('ws_rows='+JSON.stringify(shown));
     }
@@ -234,8 +243,8 @@ async function createOne(ctx,PLATE){
   w.off();
   let url=page.url(), cid='?', ext='';
   if(/adjclmref/.test(url)){
-    // Manager / Adjuster lists are filled by the page's own script: wait until both hold names (and stay so)
-    await poll(()=>['ddlbMGRNAME','ddlbADJNAME'].every(n=>{var s=document.querySelector('select[name='+n+']');return s&&[...s.options].filter(o=>o.value!=='').length>0;}),undefined,8000,'manager / adjuster lists',300);
+    // Manager / Adjuster lists are filled by the page's own script: wait until both hold names (and stay so), up to 20 s as reportpar.mjs does
+    await poll(()=>['ddlbMGRNAME','ddlbADJNAME'].every(n=>{var s=document.querySelector('select[name='+n+']');return s&&[...s.options].filter(o=>o.value!=='').length>0;}),undefined,20000,'manager / adjuster lists',300);
     log.push('mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))); log.push('adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia')));
     const w3=await navWatch(page);
     await page.evaluate(()=>{try{SaveReport(2);}catch(e){}});   // once

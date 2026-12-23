@@ -28,6 +28,7 @@ export function newForm(o = {}) {
     login: false,               // the register page answers with the login form (the session is gone)
     noForm: false,              // the register page answers with an error page
     popLogin: false,            // the workshop popup answers with the login form
+    searchBad: '', bads: 9,     // the first `bads` Searches of the popup fail: '500' (its request gets that status) | 'page' (an error page, needs `reload`) | 'login' (the login form, needs `reload`)
     slow: {},                   // {key: ms}: the list asked with this key (insurer, make, text typed in the workshop search) comes this much later
     broken: false,              // the Manager page breaks every look-up in it: the script fails AFTER the form went out
     init: 0,                    // >0: the insurer list is put in by the page's own script this long after load
@@ -153,9 +154,10 @@ export function createRoutes(forms) {
     on('dsp_clmreg', 'GET', async (q, sid, p) => { q.loads.push(p.toString()); await sleep(q.lat); return q.login ? LOGIN : q.noForm ? ERROR : formPage(q, sid, p.get('err')); }),
     on('ajx_list', 'GET', async (q, sid, p) => {
       const n = p.get('list'), key = p.get('key'); await sleep(+p.get('ms') + (q.slow[key] || 0));
+      if (n === 'ws' && q.searchBad && q.bads-- > 0) return { status: 500, html: ERROR };
       return { json: n === 'ws' ? found(q, key) : (n === 'ddlbINSCOID' && q.branches) || LISTS[n]?.[key] || [] };
     }),
-    on('dsp_workshop', 'GET', async (q, sid, p) => { const kw = p.get('kw'); await sleep(kw === null ? q.pop : q.search); return q.popLogin ? LOGIN : popupPage(q, sid, kw); }),
+    on('dsp_workshop', 'GET', async (q, sid, p) => { const kw = p.get('kw'); await sleep(kw === null ? q.pop : q.search); return q.popLogin || kw !== null && q.searchBad === 'login' ? LOGIN : kw !== null && q.searchBad === 'page' ? ERROR : popupPage(q, sid, kw); }),
     on('act_clmreg', 'POST', async (q, sid, p, body) => {
       const again = p.has('confirm'), how = again ? 'ok' : q.answer, data = field(body);
       (again ? q.confirms : q.posts).push(data); q.onPost?.(q, data);

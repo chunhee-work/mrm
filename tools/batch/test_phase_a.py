@@ -195,7 +195,7 @@ class Step3(unittest.TestCase):
                 for p in a[0].split(","): open(os.path.join(b, "create_next_" + p), "w").close()
             runs.append((a[0],) + a[3:]); return "\n".join(creates[min(len(runs), len(creates)) - 1]) + "\n"
         stubs = {"H": H, "safe": safe, "run": run, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
-                 "UNSURE": {}, "NOT_SENT": set(), "T": {}, "LANES": False, "WORKER": worker, "CREATE_NOTE": {}}
+                 "UNSURE": {}, "MADE": {}, "NOT_SENT": set(), "T": {}, "LANES": False, "WORKER": worker, "CREATE_NOTE": {}}
         jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
         with contextlib.ExitStack() as st:
             for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
@@ -245,6 +245,16 @@ class Step3(unittest.TestCase):
         # the run was cut off right after the create: the next one finds both numbers in its mark and makes no second case
         self.assertEqual(self.main([["never"]], [[self.OTHER]], ("AAA1",), worker=True, marks={"create_submitted_AAA1": {"before": [], "made": "7000001", "ext": "88"}, "create_next_AAA1": 1}), "step 5")
         self.assertEqual((self.ids, self.runs), (["AAA1 7000001 88"], [])); self.assertIn("AAA1: case 7000001 made by this batch, not created again", self.out)
+
+    def test_on_the_mac_too_a_case_the_worklist_does_not_show_goes_on_and_is_never_made_twice(self):
+        S = [self.G.F1, self.G.S1]
+        self.assertEqual(self.main([S + [self.NOADJ + " extid=88"]], [[self.OTHER]], ("AAA1",)), "step 5"); self.assertEqual((self.ids, len(self.runs)), (["AAA1 7000001 88"], 1)); self.assertNotIn("STOP", self.out)
+        # one number only, or a number that is another plate's: nobody can go on with it, and the next run of the batch does not send the form again
+        for said, lists, why in ((self.NOADJ, [[self.OTHER]], "case 7000001 was made, its second number was not on the page"),
+                                 (self.NOADJ.replace("7000001", "6000000 extid=5"), [[self.OTHER]], "case 6000000, which was open before this create"),
+                                 (self.NOADJ + " extid=88", [[self.OTHER], [self.OTHER, "YYY8 7000001 88"]], "case 7000001, which is the one of YYY8")):
+            self.assertEqual(self.main([S + [said]], lists, ("AAA1",)), "exit 1", self.out); self.assertEqual(self.ids, []); self.assertIn("STOP: AAA1 a case may exist", self.out); self.assertIn(why, self.out)
+            self.assertTrue(os.path.exists(os.path.join(self.b, "create_unsure_AAA1")))
 
     def test_website_worker_the_worklists_own_numbers_come_first(self):
         self.assertEqual(self.main([[self.DRY], [self.NOADJ + " extid=88"]], [[self.OTHER], [self.OTHER, self.W1]], ("AAA1",), worker=True), "step 5")

@@ -1,6 +1,7 @@
 // Browser test of the photo naming desk. Needs: a local Postgres with the migrations applied, `next dev` running, a local photo folder.
 //   DATABASE_URL=postgresql://pay:pay@localhost:5432/paytest PHOTO_STORE_DIR=/tmp/e2e-photos BETTER_AUTH_URL=http://localhost:3100 \
 //     npx next dev -p 3100 &      then:   E2E_URL=http://localhost:3100 DATABASE_URL=… PHOTO_STORE_DIR=… node e2e/desk.e2e.mjs
+// Start the server WITHOUT MERIMEN_CRED_KEY: with it, a firm that has saved no Merimen details cannot start a case, and this test's firm has none.
 // Test data only: synthetic grey placeholder pictures, a throw-away account, no real customer photo, no Merimen.
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";

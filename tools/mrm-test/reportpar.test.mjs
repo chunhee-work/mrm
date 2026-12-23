@@ -99,6 +99,19 @@ describe('reportpar', { concurrency: 8 }, () => {
     assert.equal(r.c.posts.length, 2, r.note);
     assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \["sleODO"\]$/.test(l)), r.note);
   });
+  test('a refused save that empties a postcode or the Manager: put back from the case and saved again, though no red box is left to fill', async () => {
+    for (const clear of [['sleIPostCode'], ['ddlbMGRNAME'], ['sleRESERVE', 'ddlbICity']]) {
+      const r = await run({ bounce: 1, clear });
+      OK(r); assertSaved(r);
+      assert.equal(r.c.posts.length, 2, r.note);
+      assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \[\] put back: [1-9]$/.test(l)), r.note);
+    }
+  });
+  test('a refused save that leaves nothing to mend: not sent again', async () => {
+    const r = await run({ bounce: 99, clear: [] });
+    assert.equal(r.lines[0], `${r.plate}: dsp_estmain ⛔`, r.note);
+    assert.equal(r.c.posts.length, 1, r.note); assert.equal(r.c.saves, 0, r.note);
+  });
   test('a save that never sticks: reported exactly as today (stays on the page, 7 rounds, the warning mark)', async () => {
     const r = await run({ bounce: 99, lat: 50 });
     assert.equal(r.lines[0], `${r.plate}: dsp_estmain ⛔`, r.note);

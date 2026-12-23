@@ -53,10 +53,11 @@ async function reportOne(ctx,PLATE){
  };
  const guessed=new Set(); // dropdowns Merimen required and the script filled with their first option
  // The picks that do not stand are made again: a list came late, or was filled again after the pick (a report saved before keeps its old city
- // list until then). All of them together get `ms`, so a town Merimen's list does not have costs that once.
- const repick=async(ms)=>{const end=Date.now()+ms;
-  for(let k=0;k<2;k++){const lost=await page.evaluate((P)=>P.filter(function(p){var s=document.querySelector('select[name='+p.n+']');var o=s&&s.options[s.selectedIndex];return s&&!(o&&o.value!==''&&new RegExp(p.rx,'i').test(o.text.trim()));}),PICKS);if(!lost.length)return;
-   for(const p of lost)if(await SVwait(p.n,p.rx,Math.min(4000,Math.max(200,end-Date.now()))))guessed.delete(p.n);}};
+ // list until then). All of them together get `ms`, so a town Merimen's list does not have costs that once. -> how many were made again
+ const repick=async(ms)=>{const end=Date.now()+ms;let n=0;
+  for(let k=0;k<2;k++){const lost=await page.evaluate((P)=>P.filter(function(p){var s=document.querySelector('select[name='+p.n+']');var o=s&&s.options[s.selectedIndex];return s&&!(o&&o.value!==''&&new RegExp(p.rx,'i').test(o.text.trim()));}),PICKS);if(!lost.length)break;
+   for(const p of lost)if(await SVwait(p.n,p.rx,Math.min(4000,Math.max(200,end-Date.now())))){guessed.delete(p.n);n++;}}
+  return n;};
  try{
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`,{waitUntil:'domcontentloaded'});
   // ready = the page's own script has filled the Manager / Adjuster lists (it clears typed boxes when it runs). Ceiling 6 s, and up to 20 s
@@ -66,8 +67,10 @@ async function reportOne(ctx,PLATE){
   if(!(await pollUntil(page,LISTS,{timeout:6000,settle:300}))&&!(await page.evaluate(COMING).catch(()=>true)&&await pollUntil(page,LISTS,{timeout:14000,settle:300}))) console.log(PLATE+': WAIT TIMEOUT Manager / Adjuster lists not filled, going on as before');
   if(!(await page.evaluate(()=>!!document.querySelector('[name=sleFILENO],[name=sleRESERVE],select[name=ddlbMGRNAME]')))) throw new Error('the report page did not load (no form)');
   await T('sleFILENO',D.adjFile);await T('sleASGMT',TODAY);await T('sleINSPECT',TODAY);await T('sleNUM_REPDAYS','25');await T('mleINSPECTAT',D.inspectAt);await T('sleRESERVE',D.reserve);
-  const WHO={};   // looked for again right before every Save while it is not set
-  const people=async()=>{if(WHO.mgr!==1)WHO.mgr=await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'));if(WHO.adj!==1)WHO.adj=await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));return 'mgr='+WHO.mgr+' adj='+WHO.adj;};
+  const WHO={};   // looked for again right before every Save while it is not set, or once the page has dropped it (a refused save can empty the form)
+  const people=async()=>{let n=0;for(const [k,s,name] of [['mgr','ddlbMGRNAME',process.env.MGR||'VINCENT KANG'],['adj','ddlbADJNAME',process.env.ADJ||'Terrence Chia']]){
+    if(WHO[k]===1&&await page.evaluate((s)=>{const e=document.querySelector('select[name='+s+']');return !e||!!e.value;},s))continue;
+    WHO[k]=await SVname(s,name);if(WHO[k]===1)n++;}return n;};
   await people();
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
   await T('vaCDPOLICESTATION',D.policeStation);await SVany('slePOLICEDCODE');
@@ -126,7 +129,7 @@ async function reportOne(ctx,PLATE){
   // Some templates (e.g. Takaful Malaysia) require Driver License No + Address 2 for all parties — fill "-" (user 2026-08-17)
   for(const f of ['sleILicenseNo','sleDLicenseNo','sleCLMLicenseNo','sleCMDLicenseNo'])await T(f,'-');
   for(const f of ['sleIAddr2','sleDAddr2','sleCLMAddr2','sleCMDAddr2'])await T(f,'-');
-  if(!DO){const NM=await people();await page.close();return PLATE+': filled (dry)\n'+PLATE+': names '+NM;}
+  if(!DO){await people();await page.close();return PLATE+': filled (dry)\n'+PLATE+': names mgr='+WHO.mgr+' adj='+WHO.adj;}
   let fa='',rounds=[];
   const CORE={sleFILENO:D.adjFile,sleRESERVE:D.reserve,slePoliceRef:D.police,mleINSPECTAT:D.inspectAt};if(!D.isCompanyInsured)CORE.sleInm=D.insured.name;
   // GST Registered? = No for both Insured and TP/Claimant (user rule 2026-08-10)
@@ -137,8 +140,10 @@ async function reportOne(ctx,PLATE){
   await page.evaluate(()=>{['sleIPhone1','sleDPhone1','sleCLMPhone1','sleCMDPhone1'].forEach(function(n){var e=document.querySelector('[name='+n+']');if(e&&(e.value||'').trim()){var h=document.getElementById('hid'+n)||document.querySelector('[name=hid'+n+']');if(h){h.value=e.value;h.dispatchEvent(new Event('change',{bubbles:true}));}try{if(typeof e.onchange==='function')e.onchange();}catch(x){}}});});await page.waitForTimeout(400);
   // user rule 2026-09-16: any missing/empty RED required text box -> fill "-" (e.g. company-claimant sleCLMLicenseNo, SALPERC that engine's explicit list didn't cover)
   await page.evaluate(()=>{document.querySelectorAll('input[type=text][chkrequired],textarea[chkrequired]').forEach(function(e){if(e.offsetParent!==null&&!((e.value||'').trim())){e.value='-';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}});});await page.waitForTimeout(300);
-  // these boxes must still hold their text (a page script that clears boxes late must not make Save post them empty): retype what is not, at most 2 times
-  const typed=async(C)=>{for(let k=0;k<2;k++){const bad=await page.evaluate((C)=>Object.keys(C).filter(function(n){var e=document.querySelector('[name='+n+']');return e&&C[n]!=null&&C[n]!==''&&e.value!==String(C[n]);}),C);if(!bad.length)break;for(const n of bad)await T(n,C[n]);}};
+  // these boxes must still hold their text (a page script that clears boxes late must not make Save post them empty): retype what is not, at most
+  // 2 times -> how many hold it again
+  const typed=async(C)=>{const off=()=>page.evaluate((C)=>Object.keys(C).filter(function(n){var e=document.querySelector('[name='+n+']');return e&&C[n]!=null&&C[n]!==''&&e.value!==String(C[n]);}),C);
+    let bad=await off();const n=bad.length;for(let k=0;k<2&&bad.length;k++){for(const x of bad)await T(x,C[x]);bad=await off();}return n-bad.length;};
   await typed(CORE);
   // same for the picks of the dependent lists, not earlier than 1.5 s after the last state change (the lists refill within that time; the fields in between usually take longer)
   {const left=1500-(Date.now()-tState);if(left>0)await page.waitForTimeout(left);}
@@ -154,11 +159,12 @@ async function reportOne(ctx,PLATE){
     const msg=await page.evaluate(()=>{var ok=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(ok){var box=ok.closest('div,table,form')||ok.parentElement;return (box.innerText||'').replace(/\s+/g,' ').trim().slice(0,140);}return '';});
     await page.evaluate(()=>{var t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t)t.click();});
     await pollUntil(page,()=>![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:1200,settle:0});
-    await people(); await repick(2000); await typed(POSTCODES);   // what came late is there by now: before the red boxes get a guess
+    // what came late is there by now, and what the refusal emptied goes in again: before the red boxes get a guess
+    const back=(await people())+(await repick(2000))+(await typed({...CORE,...POSTCODES}));
     const rb=await fillRedBoxes();
     rb.filled.filter(x=>/=sel\?$/.test(x)).forEach(x=>guessed.add(x.replace(/=sel\?$/,'')));   // review r17: a labour type / city / state picked as the first option is told
-    rounds.push('['+attempt+'] '+(msg||'?')+' -> '+JSON.stringify(rb.filled)+(rb.unknown.length?' UNK:'+JSON.stringify(rb.unknown):''));
-    if(!rb.filled.length&&!rb.unknown.length)break;
+    rounds.push('['+attempt+'] '+(msg||'?')+' -> '+JSON.stringify(rb.filled)+(rb.unknown.length?' UNK:'+JSON.stringify(rb.unknown):'')+(back?' put back: '+back:''));
+    if(!back&&!rb.filled.length&&!rb.unknown.length)break;   // nothing was mended: the same Save would be refused again
   }
   if(fa!=='dsp_selection'&&fa!=='dsp_details'){await page.screenshot({path:process.env.HOME+'/mrm-bot/rep_'+PLATE+'.png',fullPage:true}).catch(()=>{});var vis=await page.evaluate(()=>{var o=[];[...document.querySelectorAll('*')].forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|format/i.test(t)&&e.offsetParent!==null&&t.length<130)o.push(t);});return [...new Set(o)].slice(0,8);});var phd=await page.evaluate(()=>{var o={};[...document.querySelectorAll("input,select")].forEach(e=>{if(/Phone/i.test(e.name||"")&&e.offsetParent!==null){o[e.name]=(e.value||"(EMPTY)");}});return o;});rounds.push('PHONES:'+JSON.stringify(phd));rounds.push('VIS:'+JSON.stringify(vis));}
   if(fa==='dsp_selection'||fa==='dsp_details'||process.env.MRM_WORKER==='1')await page.close().catch(()=>{});   // review r6: under the worker nobody looks at a failed tab (the screenshot is kept)

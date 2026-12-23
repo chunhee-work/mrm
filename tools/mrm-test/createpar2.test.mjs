@@ -68,6 +68,11 @@ describe('createpar2', { concurrency: 8 }, () => {
     one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=0 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
     assert.deepEqual([r.q.saves.length, r.q.saves[0].ddlbMGRNAME, r.q.saves[0].ddlbADJNAME], [1, '902', ''], r.note);
   });
+  test('Manager / Adjuster lists that come after 12 s are waited for; lists that never come: the case is made and the line says ?, not 0', async () => {
+    const [late, never] = await Promise.all([run({ names: 12000 }), run({ names: 600000 })]);
+    one(late); assert.match(late.line(late.plate), / mgr=1 adj=1 => dsp_clmheader caseid=\d+ extid=1$/, late.note); assert.equal(late.q.saves[0].ddlbADJNAME, '912', late.note);
+    one(never); assert.match(never.line(never.plate), new RegExp(` mgr=\\? adj=\\? => dsp_clmheader caseid=${never.q.made[0]} extid=1$`), never.note);
+  });
   test('slow pages (every answer 3 s late): still one correct case', async () => {
     const r = await run({ lat: 3000, init: 2500, branch: 3000, model: 3000, dam: 3000, pop: 3000, search: 3000, wsFill: 3000, next: 3000, names: 3000, save: 3000 });
     one(r); sent(r);
@@ -184,6 +189,8 @@ describe('createpar2', { concurrency: 8 }, () => {
     ['its window never opens', { noPopup: true }, 'its window did not open'],
     ['its window comes later than every wait', { pop: 24000 }, 'its window did not open'],
     ['its Search answers later than every wait', { search: 40000 }, 'still loading'],
+    ['its Search gets a server error', { searchBad: '500' }, 'its Search failed'],
+    ['its Search brings an error page', { searchBad: 'page', reload: true }, 'its Search failed'],
     ['the row is pressed, the form never gets the workshop', { wsFill: 60000 }, 'its row was pressed, the form got no workshop'],
   ]) test(`Lookup: ${what}: ERR, no FILL line, nothing is sent`, async () => {
     const r = await dry(o);
@@ -195,8 +202,13 @@ describe('createpar2', { concurrency: 8 }, () => {
     test(`Lookup: ${what} still give the workshop`, async () => {
       const r = await dry(o); assert.match(r.line(r.plate), / FILL v=next2 .*ws=clicked rep=29709 /, r.note);
     });
+  test('Lookup: the first Search fails, the second is answered: that answer counts, a workshop as well as "no such workshop"', async () => {
+    const o = { searchBad: '500', bads: 1 };
+    let r = await dry(o); assert.match(r.line(r.plate), / FILL v=next2 .*ws_retry=1 ws=clicked rep=29709 /, r.note);
+    r = await dry(o, { data: { workshopKeyword: 'NOSUCH', workshopMatch: 'NOSUCH' } }); assert.match(r.line(r.plate), / FILL v=next2 .*ws=no rep= /, r.note);
+  });
   test('the login page instead of the form, or in the Lookup window: LOGGEDOUT in the dry run and in the submit run too', async () => {
-    for (const [o, mode, want] of [[{ login: true }, 'dry', ': ERR LOGGEDOUT'], [{ popLogin: true }, 'dry', ': ERR LOGGEDOUT'], [{ login: true }, 'submit', ': ERR LOGGEDOUT, Next not pressed']]) {
+    for (const [o, mode, want] of [[{ login: true }, 'dry', ': ERR LOGGEDOUT'], [{ popLogin: true }, 'dry', ': ERR LOGGEDOUT'], [{ searchBad: 'login', reload: true }, 'dry', ': ERR LOGGEDOUT'], [{ login: true }, 'submit', ': ERR LOGGEDOUT, Next not pressed']]) {
       const r = await run(o, { mode, worker: true }); assert.equal(r.line(r.plate), r.plate + want, r.note); assert.equal(r.q.posts.length, 0, r.note);
     }
   });

@@ -275,8 +275,7 @@ def submit_result(p, lines, rows=None):
     """After the submit (and its retry): the printed case id (and ext id) -> kept in the mark; every try rejected by Merimen (still the
     form, with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's.
     `rows` = the worklist from BEFORE the submit: a case that was in it is not the one this submit made."""
-    mine = [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
-    made = next((m.groups() for l in mine for m in [re.search(r"caseid=(\d+)(?: extid=(\d+))?", l)] if m), None)
+    mine = _mine(p, lines); made = printed(p, lines)
     if made and any(made[0] in r for r in (rows or {}).values()):
         forget(p, made[0], "an older one of this plate" if made[0] in rows.get(p, {}) else f"the one of {foreign(p, made[0], rows) or 'another plate'}")
     elif made:
@@ -297,6 +296,12 @@ def submit_result(p, lines, rows=None):
             except OSError: pass
 NOT_SENT = set()   # Mac: plates whose form never went out in this run (create_go): s4 does not wait for them in the worklist
 UNSURE = {}        # Mac: plate -> what the create script said last when nobody knows whether a case was made (unsure(), s3 -> s4)
+MADE = {}          # Mac: plate -> (case id, ext id or None) the create printed (s3 -> s4; the website worker keeps them in create_submitted_<P>)
+
+
+def printed(p, lines):
+    """(case id, ext id or None) of the plate's first result line that names a case; None = no line does"""
+    return next((m.groups() for l in _mine(p, lines) for m in [re.search(r"caseid=(\d+)(?: extid=(\d+))?", l)] if m), None)
 
 
 # Owner 2026-12-10 (Mac b16 TBG379 / TBW2429, Zurich General Takaful): Merimen answers the create "must have Handling Insurer indicated"
@@ -807,7 +812,11 @@ def main():
             notes(out2)   # review r26/r28: a retry's own answer is the reason s4 gives, not the first try's
             for l in create_stops(todo, every, tried): print(l)
             for p in todo: submit_result(p, out.splitlines() + out2.splitlines(), rows)
-        else: UNSURE.update(unsure(out.splitlines() + out2.splitlines())); UNSURE.update(uns)
+        else:
+            said = out.splitlines() + out2.splitlines(); UNSURE.update(unsure(said)); UNSURE.update(uns); old = wl_rows(wlt)
+            for p, got in [(p, printed(p, said)) for p in todo]:
+                if got and any(got[0] in r for r in old.values()): UNSURE[p] = f"the page after Next named case {got[0]}, which was open before this create"
+                elif got: MADE[p] = got
     s3()
 
     @step("4 ids")
@@ -838,6 +847,12 @@ def main():
                     I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} does not show in the worklist yet, going on with the numbers the create gave")
         else:
             new_ids_mac([p for p in plates if p not in NOT_SENT], b, I, wl, lambda: safe("wl.mjs"))
+            late = [p for p in plates if p not in I and p in MADE]; now = wl_rows(safe("wl.mjs")) if late else {}
+            for p in late:   # as on the website worker: made without an Adjuster (its list was slow, or has no such name), so the worklist never shows it
+                (c, x), whose = MADE[p], foreign(p, MADE[p][0], now)
+                if x and not whose:
+                    I[p] = (c, x); print(f"   {p}: case {c} does not show in the worklist yet, going on with the numbers the create gave")
+                else: UNSURE[p] = f"the page after Next named case {c}, which is the one of {whose}" if whose else f"case {c} was made, its second number was not on the page"
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
             open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         miss = [p for p in plates if p not in I]

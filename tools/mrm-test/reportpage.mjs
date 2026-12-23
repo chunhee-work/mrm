@@ -12,12 +12,12 @@
 //     `broken` = Merimen answers with an error page instead of the form;
 //   - AddLD copies the chosen loss description into mleLossDesc after 250 ms;
 //   - SaveReport(1) asks the server: no loss description = refused "Circumstances of Accident/Loss should be specified." (b19 text);
-//     `bounce` = the first n saves are refused with an OK message, Merimen empties sleODO and it turns red (a save that does not
+//     `bounce` = the first n saves are refused with an OK message, Merimen empties `clear` (sleODO, which is red: a save that does not
 //     stick, and the red box the script fills again); otherwise the page moves to dsp_selection.
 import { fuse, sleep } from './fake.mjs';
 
 export function newRepCase(o = {}) {
-  return { init: 400, collLate: 300, lossLate: 300, cityLate: 300, bounce: 0, bounced: 0, posts: [], saved: null, saves: 0, lat: 100, ...o };
+  return { init: 400, collLate: 300, lossLate: 300, cityLate: 300, bounce: 0, bounced: 0, clear: ['sleODO'], posts: [], saved: null, saves: 0, lat: 100, ...o };
 }
 const STATES = { Selangor: ['Shah Alam', 'Klang'], Johor: ['Johor Bahru', 'Muar'] };
 const PAIRS = [['ddlbIState', 'ddlbICity', 'sleIPostCode'], ['ddlbDState', 'ddlbDCity', 'sleDPostCode'], ['ddlbCLMState', 'ddlbCLMCity', 'sleCLMPostCode'], ['ddlbCMDState', 'ddlbCMDCity', 'sleCMDPostCode'], ['ddlbLossState', 'ddlbLOSSCITY', 'sleAPcode']];
@@ -66,7 +66,7 @@ export function repRoutes(cases) {
       let j;
       if (c.people && !(q.ddlbMGRNAME && q.ddlbADJNAME)) j = { ok: 0, msg: 'Manager and Adjuster should be specified.', clear: [] };
       else if (!q.ddlbLossDesc) j = { ok: 0, msg: 'Circumstances of Accident/Loss should be specified.', clear: [] };
-      else if (c.bounced < c.bounce) { c.bounced++; j = { ok: 0, msg: 'Save failed, a box was emptied.', clear: ['sleODO'] }; }
+      else if (c.bounced < c.bounce) { c.bounced++; j = { ok: 0, msg: 'Save failed, a box was emptied.', clear: c.clear }; }
       else { c.saved = q; c.saves++; j = { ok: 1 }; }
       c.posts.push({ ok: j.ok, ...q }); return { json: j };
     } },
