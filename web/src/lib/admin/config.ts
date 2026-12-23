@@ -27,8 +27,9 @@ export const REQUIRED_CONFIG = [
 ] as const;
 
 /** Switches that must be the exact word "on" in production; a missing or mistyped one sends work the way the owner ruled out
- * (photos to the other model, the old remote browser window, no Merimen step). Health shows them like a missing name. */
-export const REQUIRED_ON = ["PHOTO_WORKER", "WORKER_UI", "EXT_CONNECT"] as const;
+ * (photos to the other model, the old remote browser window). Health shows them like a missing name.
+ * EXT_CONNECT is NOT here: on the website it only opens the old in-page Merimen window, which stays off (the worker has its own EXT_CONNECT). */
+export const REQUIRED_ON = ["PHOTO_WORKER", "WORKER_UI"] as const;
 const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
   // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
