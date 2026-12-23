@@ -55,7 +55,7 @@ const PHOTO_ASPECT = 1168 / 880;
 const isPage = (cell: number) => cell < DOCS || cell === HERO_PAGE;
 // the file gathers on the way to the Upload stop and goes into the machine from there on
 const FILE_IN: [number, number] = [0.05, 0.172];
-const FILE_OUT: [number, number] = [0.176, 0.304];
+const FILE_OUT: [number, number] = [0.17923, 0.29];
 
 /** What the scene tells the machine about the viewer each frame, so the file can hang in front of them. */
 export type Viewer = {
@@ -301,7 +301,7 @@ export function buildConsole(narrow: boolean, casefile: THREE.Texture, hero: THR
     // the machine comes into the light for the Upload stop only; its slot is awake while the file goes in
     const lit = machineLightAt(t);
     group.visible = lit > 0.002;
-    const feeding = seg(t, FILE_OUT[0], FILE_OUT[0] + 0.03) * (1 - seg(t, FILE_OUT[1] - 0.005, FILE_OUT[1] + 0.025));
+    const feeding = seg(t, 0.176, 0.206) * (1 - seg(t, FILE_OUT[1] - 0.005, FILE_OUT[1] + 0.025));
     const shimmer = 0.9 + 0.1 * Math.sin(time * 0.006);
     plinth.set(lit, feeding * shimmer);
   }

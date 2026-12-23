@@ -61,15 +61,20 @@ export function viewOf(s: Shot): View {
   };
 }
 
-/** When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the form rises until the last row is ticked. */
-const LEGS = [[0, 0.2], [0.226, 0.37], [0.45, 0.635], [0.818, 1]] as const;
+/**
+ * When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the
+ * form rises until the last row is ticked. A phone sees little of the room beside the machine, so there it leaves the machine
+ * later: the last sheet is in before the machine is out of the picture.
+ */
+const LEGS = { wide: [[0, 0.2], [0.222, 0.35], [0.45, 0.635], [0.818, 1]], tall: [[0, 0.2], [0.24, 0.36], [0.45, 0.635], [0.818, 1]] };
 
 /** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
 export function viewAt(t: number, narrow: boolean): View {
   const keys = shots(narrow);
   let i = 0;
-  while (i < 3 && t > LEGS[i + 1][0]) i++;
-  const f = smooth(clamp01((t - LEGS[i][0]) / (LEGS[i][1] - LEGS[i][0])));
+  const legs = narrow ? LEGS.tall : LEGS.wide;
+  while (i < 3 && t > legs[i + 1][0]) i++;
+  const f = smooth(clamp01((t - legs[i][0]) / (legs[i][1] - legs[i][0])));
   const a = keys[i], b = keys[i + 1];
   const mix = (x: number, y: number) => lerp(x, y, f);
   // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it
