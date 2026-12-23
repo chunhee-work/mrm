@@ -53,7 +53,7 @@ export async function neonCompute(env = process.env, f: typeof fetch = fetch): P
       const res = await withTimeout(f)(`https://console.neon.tech/api/v2/projects/${id}`, { headers: { authorization: `Bearer ${key}`, accept: "application/json" }, cache: "no-store" });
       if (!res.ok) throw new Error(`Neon answered ${res.status}`);
       const p = ((await res.json()) as { project?: Record<string, unknown> }).project ?? {};
-      const secs = Number(p.compute_time_seconds);
+      const secs = typeof p.compute_time_seconds === "number" ? p.compute_time_seconds : NaN;
       if (!Number.isFinite(secs) || secs < 0) throw new Error("no compute number");
       return { cuHours: secs / 3600, periodStart: typeof p.consumption_period_start === "string" ? p.consumption_period_start : null, periodEnd: typeof p.consumption_period_end === "string" ? p.consumption_period_end : null, readAt: new Date().toISOString() };
     });
@@ -155,23 +155,22 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
 
   // Anthropic: its own bill when connected (whole account, a few hours behind), else our own count
   const orgDays = org.state === "ok" ? org.days : org.state === "unavailable" ? org.days ?? [] : [];
-  const fresh = org.state === "ok";
-  const monthKey = startIso.slice(0, 10);
-  // only a fresh bill with days in this month counts as "Live"; a kept copy or a bill still behind on the 1st falls back to our own count
-  const monthDays = fresh ? orgDays.filter((d) => d.date >= monthKey) : [];
-  const fromBill = monthDays.length ? monthDays.reduce((a, d) => a + d.usd, 0) : null;
   // Anthropic's bill is hours behind: what our own app spent since it ends is added, so the numbers move with every call
   const billTo = org.state === "not_connected" ? null : org.refreshedAt ?? null;
-  const pending = orgDays.length && billTo ? await ownSpendSince(new Date(billTo), db).catch(() => 0) : 0;
-  // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
-  const spend = (org.state !== "not_connected" && org.creditDays) || orgDays;
-  const credit = orgDays.length ? creditLeft([...spend, { date: now.toISOString().slice(0, 10), usd: pending }], now) : null;
+  const ownSince = orgDays.length && billTo ? await ownSpendSince(new Date(billTo), db).catch(() => []) : [];
+  const monthKey = startIso.slice(0, 10);
+  const inMonth = (days: { date: string; usd: number }[]) => days.filter((d) => d.date >= monthKey).reduce((a, d) => a + d.usd, 0);
+  // a bill (fresh, or the copy kept for up to an hour) with days in this month; one still behind on the 1st falls back to our own count
+  const fromBill = orgDays.some((d) => d.date >= monthKey) ? inMonth(orgDays) + inMonth(ownSince) : null;
+  // no complete run of Anthropic days (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
+  const creditDays = org.state === "not_connected" ? null : org.creditDays;
+  const credit = creditDays?.length ? creditLeft([...creditDays, ...ownSince], now) : null;
 
   const out: Readings = {
     now,
     neon: { dbBytes: own.db_bytes === undefined ? null : n(own.db_bytes), ...neonC },
     r2,
-    anthropic: { monthUsd: fromBill !== null ? fromBill + pending : ownRow === null ? null : n(own.ai_usd), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit, billTo, pending },
+    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit, billTo, pending: ownSince.reduce((a, d) => a + d.usd, 0) },
     jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
     resend: { month: n(own.em_month), today: n(own.em_today) },
     payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: paymentsMode() },

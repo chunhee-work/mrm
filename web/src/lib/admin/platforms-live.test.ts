@@ -10,6 +10,11 @@ test("Neon: no key gives the reason, no call", async () => {
   const r = await neonCompute({} as NodeJS.ProcessEnv, (async () => { called = true; return json({}); }) as typeof fetch);
   assert.equal(r.cuHours, null); assert.match(r.missing!, /Not connected/); assert.equal(called, false);
 });
+test("Neon: a null compute number is a reason, never 0 hours", async () => {
+  _resetPlatformCache();
+  const r = await neonCompute({ NEON_API_KEY: "k", NEON_PROJECT_ID: "p-1" } as unknown as NodeJS.ProcessEnv, (async () => json({ project: { compute_time_seconds: null } })) as typeof fetch);
+  assert.equal(r.cuHours, null); assert.ok(r.missing);
+});
 test("Neon: a refused key is a reason, not a throw", async () => {
   _resetPlatformCache();
   const r = await neonCompute({ NEON_API_KEY: "k", NEON_PROJECT_ID: "p-1" } as unknown as NodeJS.ProcessEnv, (async () => json({}, 401)) as typeof fetch);

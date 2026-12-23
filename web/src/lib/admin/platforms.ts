@@ -156,7 +156,7 @@ function anthropicNote(r: Readings): string {
   return [
     month,
     billTo ? `Anthropic's own bill, complete up to ${myTime(billTo, r.now)} (it runs up to a few hours behind)${pending >= 0.005 ? `, plus ${usd(pending)} our app counted since` : ""}.` : "From Anthropic's own bill (a few hours behind).",
-    c.expired ? "No free credit is running: every call is paid from the bought credit." : `Free credit left: ${usd(c.left)}${c.older ? ` (${usd(c.older.left)} of it ends ${day(c.older.expires)})` : ""}; we pay only above it.${c.assumed ? ` This month's ${usd(c.total)} is expected from the Ultra plan, not yet checked in the Console.` : " The Ultra plan gives a new one each month."}`,
+    c.expired ? "No free credit is running: every call is paid from the bought credit." : `Free credit left: ${usd(c.left)}; we pay only above it.${c.assumed ? ` This month's ${usd(c.total)} is expected from the Ultra plan, not yet checked in the Console.` : " The Ultra plan gives a new one each month."}`,
     `Bought credit left: about ${usd(c.purchasedNow)} (${usd(c.purchasedLeft)} read by hand in the Console on ${day(`${c.purchasedAsOf}T00:00:00Z`)}, less the paid use since; Anthropic has no way to read it live).`,
   ].join(" ");
 }

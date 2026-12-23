@@ -65,7 +65,7 @@ test("follows next_page", async () => {
   const pages: string[] = [];
   const r = await orgSpend({ key: "k", now: T, fetchImpl: f((u) => {
     if (!u.includes("/analytics/cost")) return keysOk();
-    if (u.includes("time_bucket_width=1d")) pages.push(u);
+    if (u.includes("time_bucket_width=1h")) pages.push(u);
     return u.includes("page=p2") ? analytics([row("2026-11-26", "b", "200")]) : analytics([row("2026-11-27", "a", "100")], { has_more: true, next_page: "p2" });
   }) });
   assert.equal(pages.length, 2);
@@ -116,22 +116,24 @@ test("a failure on a later page is an error, not a silent fallback", async () =>
   assert.ok(r.state === "unavailable" && r.reason.includes("400"));
 });
 
-test("a grant older than 31 days is read in ranges of at most 31 days, today in hour buckets, and never counted twice", async () => {
+test("ranges stay within 31 days, the last two days come in hour buckets, nothing counts twice", async () => {
   _resetCache();
-  const now = Date.parse("2026-12-23T06:48:00Z"), urls: string[] = [];
-  const r = await orgSpend({ key: "k", now, fetchImpl: f((u) => {
-    if (!u.includes("/analytics/cost")) return keysOk();
-    urls.push(u);
-    return analytics([row("2026-11-20", "a", "100"), row("2026-12-21", "a", "200"), row("2026-12-22", "a", "300"), row("2026-12-23", "a", "400")], { data_refreshed_at: "2026-12-23T06:30:00Z" });
-  }) });
+  const now = Date.parse("2027-03-05T06:48:00Z"), urls: string[] = [];
+  const rows = [row("2026-12-24", "a", "100"), row("2027-03-01", "a", "200"), row("2027-03-04", "a", "300"),
+    { starting_at: "2027-03-05T03:00:00Z", group: { api_key_id: "a" }, cost: { amount: "400" } }, { starting_at: "2027-03-05T05:00:00Z", group: { api_key_id: "a" }, cost: { amount: "999" } }];
+  const impl = f((u) => { if (!u.includes("/analytics/cost")) return keysOk(); urls.push(u); return analytics(rows, { data_refreshed_at: "2027-03-05T05:20:00Z" }); });
+  const r = await orgSpend({ key: "k", now, fetchImpl: impl });
   assert.ok(r.state === "ok" && r.split);
-  assert.equal(urls.length, 3); assert.match(urls[0], /starting_at=2026-11-20/); assert.match(urls[2], /2026-12-23T00.*2026-12-23T06.*1h/);
-  assert.deepEqual(r.creditDays?.map((d) => [d.date, d.usd]), [["2026-11-20", 1], ["2026-12-21", 2], ["2026-12-22", 3], ["2026-12-23", 4]]);
-  assert.equal(r.days[0].date, "2026-12-21"); // the page's own 30 days
-  assert.equal(r.refreshedAt, "2026-12-23T06:00:00.000Z"); // the last whole hour asked for, so our own count takes over from there
+  assert.equal(urls.length, 4); assert.match(urls[0], /starting_at=2026-12-23/); assert.match(urls[3], /2027-03-04T00.*2027-03-05T06.*1h/);
+  assert.equal(r.refreshedAt, "2027-03-05T05:00:00.000Z"); // whole hours only; our own count takes over from there, so the 05:00 row is left out
+  assert.deepEqual(r.creditDays?.map((d) => [d.date, d.usd]), [["2026-12-24", 1], ["2027-03-01", 2], ["2027-03-04", 3], ["2027-03-05", 4]]);
+  assert.equal(r.days[0].date, "2027-03-01"); // the page's own 30 days
+  await orgSpend({ key: "k", now: now + 61_000, fetchImpl: impl });
+  assert.equal(urls.length, 6); // the ranges that ended long ago are kept
 });
-test("hour buckets refused: whole days still count, and the mark ends at midnight", async () => {
+test("the old report cannot give the credit once the Console reading is more than 30 days back", async () => {
+  const old = f((u) => u.includes("/analytics/") ? new Response("{}", { status: 404 }) : new Response(JSON.stringify({ data: [{ starting_at: "2027-03-04T00:00:00Z", results: [{ amount: "1250" }] }] }), { status: 200 }));
   _resetCache();
-  const r = await orgSpend({ key: "k", now: T, fetchImpl: f((u) => !u.includes("/analytics/cost") ? keysOk() : u.includes("=1h") ? new Response("{}", { status: 400 }) : analytics([row("2026-11-26", "a", "100")])) });
-  assert.ok(r.state === "ok" && r.split); assert.equal(r.refreshedAt, "2026-11-27T00:00:00.000Z");
+  const late = await orgSpend({ key: "k", now: Date.parse("2027-03-05T06:00:00Z"), fetchImpl: old });
+  assert.ok(late.state === "ok" && late.creditDays === null && late.days.length === 1);
 });

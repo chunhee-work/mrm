@@ -54,7 +54,7 @@ test("Mac mini: always green (owner); offline or a disk over 90% still explains 
   assert.equal(full.status, "ok"); assert.match(full.warn ?? "", /93% full/);
   assert.equal(get(base(), "mac").warn, undefined);
 });
-const credit = (over: Partial<Credit> = {}): Credit => ({ total: 200, used: 0, left: 200, since: "2026-12-20", expires: "2027-01-20T04:30:00Z", assumed: false, older: null, expired: false, paidMonth: 0, purchasedLeft: 89.36, purchasedAsOf: "2026-12-23", purchasedNow: 89.36, ...over });
+const credit = (over: Partial<Credit> = {}): Credit => ({ total: 200, used: 0, left: 200, since: "2026-12-20", expires: "2027-01-20T04:30:00Z", assumed: false, expired: false, paidMonth: 0, purchasedLeft: 89.36, purchasedAsOf: "2026-12-23", purchasedNow: 89.36, ...over });
 const dec23 = (c: Credit | null, over: Partial<Readings["anthropic"]> = {}) => base({ now: new Date("2026-12-23T06:48:00Z"), anthropic: { monthUsd: 191.03, source: "live", credit: c, billTo: "2026-12-23T04:00:00Z", ...over } });
 test("Anthropic on 2026-12-23 (owner's Console): new grant untouched, US$191.03 used but nothing paid", () => {
   const a = get(dec23(credit()), "anthropic"), m = a.meters[0];
@@ -72,9 +72,9 @@ test("Anthropic's bill unreadable: the credit is a dash with the reason, never o
   assert.equal(a.meters[0].used, null); assert.match(a.meters[0].missing!, /could not be read/); assert.equal(a.monthlyUsd, 0); assert.match(a.costNote, /unknown right now/);
   assert.equal(get(dec23(null, { monthUsd: 250, source: "ours" }), "anthropic").monthlyUsd, 50);
 });
-test("an expected grant, an older one still running and our own count are all said in the (i)", () => {
-  const n = get(dec23(credit({ assumed: true, older: { left: 5, expires: "2026-12-24T00:00:00Z" }, left: 205 }), { pending: 1.2 }), "anthropic").costNote;
-  assert.match(n, /not yet checked in the Console/); assert.match(n, /US\$5\.00 of it ends 24 Dec/); assert.match(n, /plus US\$1\.20 our app counted since/);
+test("an expected grant and our own count are both said in the (i)", () => {
+  const n = get(dec23(credit({ assumed: true }), { pending: 1.2 }), "anthropic").costNote;
+  assert.match(n, /not yet checked in the Console/); assert.match(n, /plus US\$1\.20 our app counted since/);
 });
 test("Jev is free; no plan subtitle says Free", () => {
   assert.equal(get(base(), "jev").monthlyUsd, 0);
