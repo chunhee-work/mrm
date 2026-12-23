@@ -4,10 +4,11 @@ import { sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { orgSpend, keptOrgSpend } from "./anthropic-admin";
 import { creditLeft } from "./credit";
+import { ownSpendSince } from "./live";
 import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
 import { r2Config, r2ListSized } from "@/lib/store/r2";
-import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE, type Readings } from "./platforms";
+import { cycleOf, monthOf, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE, type Readings } from "./platforms";
 import { paymentsMode } from "@/lib/payments/packs"; // review r17: one reading of PAYMENTS_MODE
 
 // The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
@@ -42,18 +43,19 @@ export const _resetPlatformCache = () => cache.clear();
 
 const withTimeout = (f: typeof fetch, ms: number = TIMEOUT_MS): typeof fetch => (input, init) => f(input, { ...init, signal: AbortSignal.timeout(ms) });
 
-/** Neon compute hours this billing period, from Neon's own API. Needs NEON_API_KEY and NEON_PROJECT_ID (names only in Vercel). */
-export async function neonCompute(env = process.env, f: typeof fetch = fetch): Promise<Pick<Readings["neon"], "cuHours" | "periodStart" | "periodEnd" | "missing">> {
+/** Neon compute hours this billing period, from Neon's own API (Neon renews the number about every 15 minutes). Without a key there is no number: a guess
+ * once showed 134 of 100 hours when the real use was 70 (2026-12-23). Needs NEON_API_KEY and NEON_PROJECT_ID (names only in Vercel). */
+export async function neonCompute(env = process.env, f: typeof fetch = fetch): Promise<Pick<Readings["neon"], "cuHours" | "periodStart" | "periodEnd" | "missing" | "readAt">> {
   const key = env.NEON_API_KEY?.trim(), id = env.NEON_PROJECT_ID?.trim();
-  if (!key || !id || !/^[a-z0-9-]{1,60}$/.test(id)) return { cuHours: null, periodStart: null, periodEnd: null, missing: "Needs NEON_API_KEY and NEON_PROJECT_ID" };
+  if (!key || !id || !/^[a-z0-9-]{1,60}$/.test(id)) return { cuHours: null, periodStart: null, periodEnd: null, missing: "Not connected to Neon yet" };
   try {
     return await cached("neon", 5 * 60_000, async () => {
       const res = await withTimeout(f)(`https://console.neon.tech/api/v2/projects/${id}`, { headers: { authorization: `Bearer ${key}`, accept: "application/json" }, cache: "no-store" });
       if (!res.ok) throw new Error(`Neon answered ${res.status}`);
       const p = ((await res.json()) as { project?: Record<string, unknown> }).project ?? {};
-      const secs = Number(p.compute_time_seconds);
+      const secs = typeof p.compute_time_seconds === "number" ? p.compute_time_seconds : NaN;
       if (!Number.isFinite(secs) || secs < 0) throw new Error("no compute number");
-      return { cuHours: secs / 3600, periodStart: typeof p.consumption_period_start === "string" ? p.consumption_period_start : null, periodEnd: typeof p.consumption_period_end === "string" ? p.consumption_period_end : null };
+      return { cuHours: secs / 3600, periodStart: typeof p.consumption_period_start === "string" ? p.consumption_period_start : null, periodEnd: typeof p.consumption_period_end === "string" ? p.consumption_period_end : null, readAt: new Date().toISOString() };
     });
   } catch (e) {
     return { cuHours: null, periodStart: null, periodEnd: null, missing: e instanceof Error && e.message.startsWith("Neon answered") ? e.message : "Neon did not answer" };
@@ -153,22 +155,22 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
 
   // Anthropic: its own bill when connected (whole account, a few hours behind), else our own count
   const orgDays = org.state === "ok" ? org.days : org.state === "unavailable" ? org.days ?? [] : [];
-  const fresh = org.state === "ok";
+  // Anthropic's bill is hours behind: what our own app spent since it ends is added, so the numbers move with every call
+  const billTo = org.state === "not_connected" ? null : org.refreshedAt ?? null;
+  const ownSince = orgDays.length && billTo ? await ownSpendSince(new Date(billTo), db).catch(() => []) : [];
   const monthKey = startIso.slice(0, 10);
-  // only a fresh bill with days in this month counts as "Live"; a kept copy or a bill still behind on the 1st falls back to our own count
-  const monthDays = fresh ? orgDays.filter((d) => d.date >= monthKey) : [];
-  const fromBill = monthDays.length ? monthDays.reduce((a, d) => a + d.usd, 0) : null;
-  // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
-  const credit = orgDays.length ? creditLeft((org.state !== "not_connected" && org.creditDays) || orgDays, now) : null;
+  const inMonth = (days: { date: string; usd: number }[]) => days.filter((d) => d.date >= monthKey).reduce((a, d) => a + d.usd, 0);
+  // a bill (fresh, or the copy kept for up to an hour) with days in this month; one still behind on the 1st falls back to our own count
+  const fromBill = orgDays.some((d) => d.date >= monthKey) ? inMonth(orgDays) + inMonth(ownSince) : null;
+  // no complete run of Anthropic days (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
+  const creditDays = org.state === "not_connected" ? null : org.creditDays;
+  const credit = creditDays?.length ? creditLeft([...creditDays, ...ownSince], now) : null;
 
   const out: Readings = {
     now,
-    // no Neon key: the database never sleeps (the worker checks in every 30 s), so a fair estimate is its fixed size times the hours so far
-    neon: { dbBytes: own.db_bytes === undefined ? null : n(own.db_bytes), ...(neonC.cuHours === null && neonC.missing?.startsWith("Needs")
-      ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
-      : neonC) },
+    neon: { dbBytes: own.db_bytes === undefined ? null : n(own.db_bytes), ...neonC },
     r2,
-    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, expires: credit.expires, purchasedLeft: credit.purchasedLeft, purchasedAsOf: credit.purchasedAsOf, expired: credit.expired, purchasedNow: credit.purchasedNow } : null },
+    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit, billTo, pending: ownSince.reduce((a, d) => a + d.usd, 0) },
     jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
     resend: { month: n(own.em_month), today: n(own.em_today) },
     payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: paymentsMode() },

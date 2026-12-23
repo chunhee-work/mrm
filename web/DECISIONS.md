@@ -265,5 +265,12 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - The admin white-out ends the signed login authorisation BEFORE it deletes the saved login (as the credentials DELETE route does); a failure stops the wipe.
 - A blob download cut off part-way (IncompleteRead) is retried like any passing network blip.
 
+## 2026-12-23: real Neon and Claude numbers on the admin pages
+- **Neon is never estimated any more.** The "0.25 CU × every hour" guess showed 134 of 100 h when Neon's own number was 70 (the database sleeps since the doorbell). No key = a dash with the reason. `NEON_API_KEY` is a project-scoped key (Neon has no read-only kind) in Vercel Production; Neon renews the number about every 15 minutes, we ask at most every 5.
+- **The US$200 Claude credit is monthly** (Ultra plan: every billing cycle, no rollover, spent before bought credit; Anthropic docs), not one-off. `credit.ts` starts from one Console reading (23 Dec 2026: new grant untouched, US$89.36 bought) and works forward from Anthropic's bill; later grants are assumed monthly and shown as such. `ANTHROPIC_CREDIT_USD=0` stops them. Whole UTC days: a renewal day belongs to the new grant.
+- **"Cost this month" for Claude = only what no grant covered**, worked out day by day from Anthropic's bill, not the whole month once a grant ends.
+- **Freshness:** Anthropic's bill lags (usually up to 4 h, at most 24 h), so our own count since its last complete hour is added; the page prints "as of". The Mac mini's and GitHub's own Claude use is only seen once Anthropic bills it. No API reads the bought balance: it stays a hand-read number (`ANTHROPIC_PURCHASED_USD` / `_AS_OF`), less the paid use since.
+- The analytics endpoint takes at most 31 days a request and cuts ranges to whole buckets, so it is asked in 31-day pieces plus hour buckets for the last two days; rows after its "complete until" hour are left out, as our own count starts there (one longer request risked the old report, with no key split and no "complete until").
+
 ## 2026-12-23: Health no longer asks for EXT_CONNECT on the website
 - The website's `EXT_CONNECT` only opens the old in-page Merimen window (`/connection`, `/api/ext/browser/*`), off since 2026-11-21. The first-page details card saves the login without it. With it on, the 5-minute sweep would query Neon and keep it awake. The Mac mini worker reads its own `EXT_CONNECT`; the website cannot see that one.

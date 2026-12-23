@@ -30,13 +30,11 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
   // else the owner's own test spend showed as "not counted by this app"
   const totalAll = scope.includeInternal ? total : (await costPage({ ...scope, includeInternal: true }).catch(() => null))?.byDay.reduce((a, d) => a + d.usd, 0) ?? total;
   const diff = compareTo - totalAll;
-  // no days at all = Anthropic did not answer and no kept copy: unknown, never "the whole credit is left"
-  const credit = org.state === "not_connected" || !orgDays.length ? null : creditLeft(org.creditDays ?? orgDays);
   // Anthropic lags by hours: add what this app has spent since its numbers stopped being complete, so the balance moves at once (an estimate).
-  const pending = credit && refreshedAt ? await ownSpendSince(new Date(refreshedAt)).catch(() => 0) : 0;
-  const creditNow = credit ? Math.max(0, credit.left - pending) : 0;
-  // spend not yet on Anthropic's bill comes off the free credit first; what the free credit cannot cover (all of it once ended) comes off the bought credit
-  const boughtNow = credit ? Math.max(0, credit.purchasedNow - Math.max(0, pending - credit.left)) : 0;
+  const ownSince = orgDays.length && refreshedAt ? await ownSpendSince(new Date(refreshedAt)).catch(() => []) : [];
+  const pending = ownSince.reduce((a, d) => a + d.usd, 0);
+  // no days at all = Anthropic did not answer and no kept copy: unknown, never "the whole credit is left"
+  const credit = org.state === "not_connected" || !org.creditDays?.length ? null : creditLeft([...org.creditDays, ...ownSince]);
   return (
     <Shell current="cost" scope={scope} title={<>Cost <span className="ml-1 font-sans text-[14px] font-normal text-mute">Last 30 days</span> <span className="ml-2 align-middle font-sans"><AutoRefresh /></span></>}>
       {pricesStale() ? (
@@ -59,9 +57,9 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
       {credit ? (
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {credit.expired
-            ? <Stat icon={<IconCost />} label="Free credit (one-off)" value="Ended" sub={`${usd(credit.used)} of ${usd(credit.total)} used from ${dayLabel(credit.since)} to ${dayLabel(credit.expires)} 8:00 (GMT+8), no renewal`} alert="The free credit has ended: every call is paid from the bought credit" />
-            : <Stat icon={<IconCost />} label="Free credit left (one-off)" value={`${pending > 0 ? "≈ " : ""}${usd(creditNow)}`} sub={`${usd(credit.used + pending)} of ${usd(credit.total)} used since ${dayLabel(credit.since)} · ends ${dayLabel(credit.expires)} 8:00 (GMT+8), no renewal${pending > 0 ? ` · incl. ${usd(pending)} not yet on the Anthropic bill` : ""}`} alert={creditNow < credit.total * 0.1 ? "Less than 10% of the credit is left" : false} />}
-          <Stat icon={<IconCost />} label="Bought credit left" value={`≈ ${usd(boughtNow)}`} sub={`${usd(credit.purchasedLeft)} read in the Claude Console on ${dayLabel(credit.purchasedAsOf)} (Anthropic's API cannot read it)${boughtNow < credit.purchasedLeft ? `, less about ${usd(credit.purchasedLeft - boughtNow)} spent from it since` : ""} · total balance ≈ ${usd(creditNow + boughtNow)}`} alert={boughtNow < 5 ? "Bought credit is almost used up: top up in the Claude Console or every case will fail at reading" : false} />
+            ? <Stat icon={<IconCost />} label="Free credit" value="Ended" sub={`${usd(credit.used)} of ${usd(credit.total)} used, ended ${when(credit.expires)}`} alert="No free credit is running: every call is paid from the bought credit" />
+            : <Stat icon={<IconCost />} label="Free credit left" value={`${pending > 0 ? "≈ " : ""}${usd(credit.left)}`} sub={`${usd(credit.used)} of ${usd(credit.total)} used since ${dayLabel(credit.since)} · ends ${when(credit.expires)}${credit.assumed ? " · expected monthly grant, not yet checked in the Console" : ""}${pending > 0 ? ` · incl. ${usd(pending)} not yet on the Anthropic bill` : ""}`} alert={credit.left < credit.total * 0.1 ? "Less than 10% of the credit is left" : false} />}
+          <Stat icon={<IconCost />} label="Bought credit left" value={`≈ ${usd(credit.purchasedNow)}`} sub={`${usd(credit.purchasedLeft)} read in the Claude Console on ${dayLabel(credit.purchasedAsOf)} (Anthropic's API cannot read it)${credit.purchasedNow < credit.purchasedLeft ? `, less about ${usd(credit.purchasedLeft - credit.purchasedNow)} spent from it since` : ""} · total balance ≈ ${usd(credit.left + credit.purchasedNow)}`} alert={credit.purchasedNow < 5 ? "Bought credit is almost used up: top up in the Claude Console or every case will fail at reading" : false} />
         </div>
       ) : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

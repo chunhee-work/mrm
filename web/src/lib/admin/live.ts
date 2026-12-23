@@ -33,10 +33,10 @@ export async function liveCost(scope: Scope, db: Db = defaultDb): Promise<LiveCo
   };
 }
 
-/** Whole-app AI spend recorded after `since` (the point where Anthropic's own numbers stop being complete). Not scoped: the plan credit is shared by every user. */
-export async function ownSpendSince(since: Date, db: Db = defaultDb): Promise<number> {
-  const r = await db.execute(sql`SELECT coalesce(sum(cost_usd), 0) usd FROM llm_calls c WHERE at > ${since.toISOString()} AND ${ANTHROPIC_ONLY}`);
+/** Whole-app AI spend per UTC day recorded from `since` on (the point where Anthropic's own numbers stop being complete). Not scoped: the plan credit is shared by every user. */
+export async function ownSpendSince(since: Date, db: Db = defaultDb): Promise<{ date: string; usd: number }[]> {
+  const r = await db.execute(sql`SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD') date, coalesce(sum(cost_usd), 0) usd FROM llm_calls c WHERE at >= ${since.toISOString()} AND ${ANTHROPIC_ONLY} GROUP BY 1 ORDER BY 1`);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rows = ((r as any).rows ?? r) as any[];
-  return n(rows[0]?.usd);
+  return rows.map((x) => ({ date: String(x.date), usd: n(x.usd) }));
 }

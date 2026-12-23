@@ -8,7 +8,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 test("Neon: no key gives the reason, no call", async () => {
   let called = false;
   const r = await neonCompute({} as NodeJS.ProcessEnv, (async () => { called = true; return json({}); }) as typeof fetch);
-  assert.equal(r.cuHours, null); assert.match(r.missing!, /NEON_API_KEY/); assert.equal(called, false);
+  assert.equal(r.cuHours, null); assert.match(r.missing!, /Not connected/); assert.equal(called, false);
+});
+test("Neon: a null compute number is a reason, never 0 hours", async () => {
+  _resetPlatformCache();
+  const r = await neonCompute({ NEON_API_KEY: "k", NEON_PROJECT_ID: "p-1" } as unknown as NodeJS.ProcessEnv, (async () => json({ project: { compute_time_seconds: null } })) as typeof fetch);
+  assert.equal(r.cuHours, null); assert.ok(r.missing);
 });
 test("Neon: a refused key is a reason, not a throw", async () => {
   _resetPlatformCache();
@@ -22,7 +27,7 @@ test("Neon: compute seconds become hours, key only in the header", async () => {
     url = String(u); auth = (init.headers as Record<string, string>).authorization;
     return json({ project: { compute_time_seconds: 153669, consumption_period_start: "2026-12-01T00:00:00Z", consumption_period_end: "2027-01-01T00:00:00Z" } });
   }) as unknown as typeof fetch);
-  assert.equal(+r.cuHours!.toFixed(1), 42.7); assert.equal(r.periodStart, "2026-12-01T00:00:00Z");
+  assert.equal(+r.cuHours!.toFixed(1), 42.7); assert.equal(r.periodStart, "2026-12-01T00:00:00Z"); assert.ok(r.readAt);
   assert.ok(!url.includes("secret-k")); assert.equal(auth, "Bearer secret-k");
 });
 test("Neon: a project id that is not an id is refused before any call", async () => {
