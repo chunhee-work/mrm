@@ -25,6 +25,8 @@ function IconMail() {
 export default async function Contact() {
   const { t } = await getT();
   const company = showCompany();
+  // the hours stay in one piece: a narrow column breaks after the days, not inside a time
+  const [days, hours] = t("contact.hours").split(/(?<=[,，]) ?/);
   const card = "group flex flex-col justify-between gap-12 rounded-[28px] bg-panel p-7 lg:min-h-[300px] lg:p-10";
   const label = "text-[17px] tracking-[-0.022em] text-mute";
   return (
@@ -61,7 +63,7 @@ export default async function Contact() {
         <dl className="grid gap-x-5 gap-y-6 text-[17px] leading-[1.38] tracking-[-0.022em] sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <dt className="text-mute">{t("contact.hoursLabel")}</dt>
-            <dd className="mt-1 text-balance">{t("contact.hours")}</dd>
+            <dd className="mt-1">{days}{days.endsWith(",") && " "}<span className="inline-block">{hours}</span></dd>
           </div>
           {company && (
             <>

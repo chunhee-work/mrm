@@ -131,14 +131,13 @@ export function Steps({ c }: { c: C["how"] }) {
   return (
     <section aria-labelledby="how-h" className="phrases wrap pt-12 lg:pt-20">
       <h1 id="how-h" className="page-title">{c.title}</h1>
-      <ol className="mt-8 grid gap-5 md:grid-cols-3 lg:mt-12">
+      {/* number, name and line sit on rows that the three cards share: the names stand on one line even where the words of one card wrap */}
+      <ol className="mt-8 grid gap-5 md:min-h-[240px] md:grid-cols-3 md:grid-rows-[1fr_auto_auto] lg:mt-12 lg:min-h-[320px]">
         {c.steps.map((s, i) => (
-          <li key={s.name} className={`${CARD} flex flex-col justify-between gap-8 md:min-h-[240px] lg:min-h-[320px]`}>
-            <span className="font-display text-[40px] font-semibold leading-none text-[#86868b] lg:text-[56px]" aria-hidden="true">{i + 1}</span>
-            <div>
-              <h2 className="font-display text-[28px] font-semibold leading-[1.14] lg:text-[40px] lg:leading-[1.1]">{s.name}</h2>
-              <p className="mt-2 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{s.line}</p>
-            </div>
+          <li key={s.name} className={`${CARD} md:row-span-3 md:grid md:grid-rows-subgrid md:gap-0`}>
+            <span className="block font-display text-[40px] font-semibold leading-none text-[#86868b] lg:text-[56px]" aria-hidden="true">{i + 1}</span>
+            <h2 className="mt-8 font-display text-[28px] font-semibold leading-[1.14] lg:text-[40px] lg:leading-[1.1]">{s.name}</h2>
+            <p className="mt-2 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{s.line}</p>
           </li>
         ))}
       </ol>

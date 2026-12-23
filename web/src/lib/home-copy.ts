@@ -138,7 +138,7 @@ const zh: HomeCopy = {
   how: {
     title: "怎么用",
     steps: [
-      { name: "上传", line: "一个 zip，或 PDF 加照片。" },
+      { name: "上传", line: "一个 zip，或\u00a0PDF 加照片。" }, // fixed space: a narrow card breaks at the comma
       { name: "确认", line: "核对照片名称。" },
       { name: "完成", line: "案件已在你的 Merimen 里。" },
     ],
