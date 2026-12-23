@@ -209,7 +209,7 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
                 <path className="pm-v" d="M9 1v16" />
               </svg>
             </summary>
-            <p className="max-w-[60ch] text-pretty pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
+            <p className="max-w-[60ch] text-balance pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
           </details>
         ))}
       </div>
