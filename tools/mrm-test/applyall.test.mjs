@@ -104,6 +104,18 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.deepEqual(r.c.posted.flatMap((d) => d.rows.filter((x) => !x.isNew && !x.price)), [], 'a details save posted an empty price' + r.note);
     assert.equal(r.result?.ok, true, r.note);
   });
+  test('price boxes that never fill: nothing is saved on the details page, the case goes to the older chain', async () => {   // review 2026-12-23
+    const r = await apply({ manual: [CLIPS[0]] }, { fill: 60000 });
+    assert.deepEqual([r.result?.ok, r.result?.stop, r.c.saves.det], [false, undefined, 0], r.note);
+    assert.ok(r.result.why.includes('error: the price boxes did not fill: nothing saved'), r.note);
+  });
+  test('a manual row the page does not add is said, and nothing of it is written on the last standing row', async () => {   // review 2026-12-23
+    for (const [o, why] of [[{ noGroup: ['99'] }, 'no such group 99'], [{ noClone: true }, 'the row was not added']]) {
+      const r = await apply({ manual: [['99', 'Bumper Clips', '10.00', '15', 'Front Bumper']] }, o);
+      assert.ok(r.result?.why.includes(`manual row failed: Bumper Clips ERR ${why}`), r.note);
+      assert.deepEqual(r.c.rows.map((x) => x.qty), r.c.rows.map(() => '1'), r.note);
+    }
+  });
   test('a comment that did not stick is set again in one repair save', async () => {
     const r = await apply({ manual: CLIPS, cmt: { 'Bumper Rear Sensor': 'Rear LH & Rear RH' } }, { dropCmt: 2 });
     assert.equal(r.result?.ok, true, r.note);

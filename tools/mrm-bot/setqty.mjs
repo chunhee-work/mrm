@@ -4,7 +4,7 @@
 // Prints `set <row>=<quantity>, …` and one `NOT SET <key>` line each (a key may hold a comma, r25) for a key with no row or no quantity box (r24), and
 // for a row that shows another quantity after the Save (review 2026-12-22: the save's answer was never looked at, so a lost one read as set):
 // it is written and saved once more before that. The lines come last: without them the script broke on the way and may be started again.
-import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { detailsReady, saveDetails } from './waitready.mjs';
+import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { detailsReady, readyToSave, saveDetails } from './waitready.mjs';
 const [,,CID,EXT,SESSF,JS]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const Q=JSON.parse(JS);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// review r7: no Playwright call log (with the session in its URL) in the output
@@ -23,6 +23,6 @@ const look=(write)=>page.evaluate(({Q,write})=>{
     if(write){box.readOnly=false;box.value=Q[key];box.dispatchEvent(new Event('input',{bubbles:true}));box.dispatchEvent(new Event('change',{bubbles:true}));if(box.onchange)box.onchange();}}
   return{ok,off:[...off],none:Object.keys(Q).filter(k=>!hit.has(k))};},{Q,write});
 try{
-let r;for(let t=0;;t++){await page.goto(url,{waitUntil:'domcontentloaded'});await detailsReady(page);r=await look(t<2);if(t===2||!r.off.length)break;await saveDetails(page);}
+let r;for(let t=0;;t++){await page.goto(url,{waitUntil:'domcontentloaded'});await (t<2?readyToSave:detailsReady)(page);r=await look(t<2);if(t===2||!r.off.length)break;await saveDetails(page);}
 console.log('set',r.ok.join(', '));for(const k of [...r.none,...r.off])console.log('NOT SET '+k);
 }finally{await page.close().catch(()=>{});await b.close();}

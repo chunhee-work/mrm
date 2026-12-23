@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
 import { paintStep } from './pwset.mjs';
-import { pollUntil, clickOks } from './waitready.mjs';
+import { pollUntil, clickOks, pricesMissing, readyToSave } from './waitready.mjs';
 const PLATE=process.argv[2];
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const D=JSON.parse(readFileSync(process.argv[4],'utf8'))[PLATE];
@@ -85,6 +85,7 @@ const paintRes=await paintStep(page);
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
 // review r16: a details page that did not load is never "filled" (no PDC filled line -> apply_plan.py runs estfill once more)
 if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log(PLATE+' '+((await outPage())?'LOGGEDOUT':'NOTLOADED')+' estimate details page did not load: nothing set');await page.close().catch(()=>{});process.exit(1);}
+if(await pricesMissing(page))await readyToSave(page);   // review 2026-12-23: never saved with every price box empty (no PDC filled line -> apply_plan.py runs estfill once more)
 const SRC={condSrc:cond.toString(),miscSrc:misc.toString().replace('__LIFT__',process.env.LIFT==='1'?'true':'false'),wantSrc:[miscWant,miscSet,miscOff].join('\n')};
 const plan=await page.evaluate(({condSrc,miscSrc,wantSrc})=>{
   var cond=eval('('+condSrc+')'); var misc=eval('('+miscSrc+')'); eval(wantSrc);

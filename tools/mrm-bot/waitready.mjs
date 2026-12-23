@@ -117,20 +117,36 @@ export async function listReady(page, sel, { timeout = 5000, still = 700, interv
 // The estimate page (dsp_details) is filled (2026-12-22; the small scripts slept 3.5-5 s and then read). Filled = the same prices, conditions,
 // quantities and comments for `still` ms, at least one price, and no empty price box beside a catalogue price ("98.50 F"): Merimen's own script
 // fills the boxes after the rows are there. An estimate that looks empty or has no price at all is believed only after `timeout`, never
-// shorter than the wait this replaces (an "empty" answer can add parts twice). Returns false when it went on at the ceiling.
-export async function detailsReady(page, { timeout = 5000, still = 700, interval = 150 } = {}) {
+// shorter than the wait this replaces (an "empty" answer can add parts twice). While fewer condition boxes are there than PROWCNT says, the rows may
+// still be drawn: the page must then hold for `few` ms (playbook 08: "count >= PROWCNT, sleep ~2 s, re-count unchanged"). Returns false when it went
+// on at the ceiling.
+export async function detailsReady(page, { timeout = 5000, still = 700, few = 2000, interval = 150 } = {}) {
   const t0 = Date.now(); let v = null, since = t0;
   while (Date.now() - t0 < timeout) {
     const r = await page.evaluate(() => {
       if (document.readyState !== 'complete') return null;
       const P = [...document.querySelectorAll('[name^=PPT]')].filter((e) => /^PPT\d+$/.test(e.name));
       if (!P.some((p) => p.value) || P.some((p) => !p.value && p.closest('tr') && [...p.closest('tr').querySelectorAll('td')].some((c) => /^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())))) return null;
-      return [...document.querySelectorAll('[name^=PPT],[name^=PDC],[name^=PBT],input.clsCmmt,input.clsDtlQty')].map((e) => e.value).join('|');
+      return { v: [...document.querySelectorAll('[name^=PPT],[name^=PDC],[name^=PBT],input.clsCmmt,input.clsDtlQty')].map((e) => e.value).join('|'),
+        few: document.querySelectorAll('[name^=PDC]').length < (+(document.querySelector('[name=PROWCNT]') || {}).value || 0) };
     }).catch(() => null);
-    if (r === null || r !== v) { v = r; since = Date.now(); } else if (Date.now() - since >= still) return true;
+    if (r === null || r.v !== v) { v = r && r.v; since = Date.now(); } else if (Date.now() - since >= (r.few ? Math.max(few, still) : still)) return true;
     await page.waitForTimeout(interval);
   }
   return false;
+}
+
+// True when not one price box of the estimate page shows a value although a row has a catalogue price ("98.50 F"): Merimen's script has not filled them.
+export const pricesMissing = (page) => page.evaluate(() => {
+  const P = [...document.querySelectorAll('[name^=PPT]')].filter((e) => /^PPT\d+$/.test(e.name));
+  return !P.some((p) => p.value) && P.some((p) => p.closest('tr') && [...p.closest('tr').querySelectorAll('td')].some((c) => /^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())));
+}).catch(() => false);   // a page that is gone or not there: the caller's own check says so
+// For a script that is going to press Save on the estimate page: Save posts the whole form, so a page whose price boxes are still empty would be stored
+// without its prices (review 2026-12-23). Called before anything is written or printed: the script ends without its result line and is started again.
+export async function readyToSave(page, opts) {
+  const ok = await detailsReady(page, opts);
+  if (!ok && await pricesMissing(page)) throw new Error('the price boxes did not fill: nothing saved');
+  return ok;
 }
 
 // The Save of the estimate page, shared by the small writers (2026-12-22; they slept 6 s and then looked for an OK box). Same rule as applyall.mjs:

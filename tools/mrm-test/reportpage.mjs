@@ -13,7 +13,7 @@
 //   - AddLD copies the chosen loss description into mleLossDesc after 250 ms;
 //   - SaveReport(1) asks the server: no loss description = refused "Circumstances of Accident/Loss should be specified." (b19 text);
 //     `bounce` = the first n saves are refused with an OK message, Merimen empties `clear` (sleODO, which is red: a save that does not
-//     stick, and the red box the script fills again); otherwise the page moves to dsp_selection.
+//     stick, and the red box the script fills again; a radio name = none of them is chosen any more); otherwise the page moves to dsp_selection.
 import { fuse, sleep } from './fake.mjs';
 
 export function newRepCase(o = {}) {
@@ -29,6 +29,7 @@ function page(c, id) {
   const sel = (n, red) => `<select name=${n} ${red ? RED : ''}><option value="">`;   // options are added by the script below
   return `<html><body><form id=f>
 ${TEXTS.map((n) => `<input type=text name=${n} value="" ${n === 'sleODO' ? RED : ''}>`).join('\n')}
+<input type=radio name=rdInsuredGstReg value=1>Yes<input type=radio name=rdInsuredGstReg value=0>No
 <textarea name=mleINSPECTAT></textarea><textarea name=mleLossDesc></textarea><input type=button name=AddLD value=Add>
 ${['ddlbMGRNAME', 'ddlbADJNAME'].map((n) => sel(n, c.people)).join('</select>\n')}</select>
 ${['ddlbFault', 'ddlbDAMTYPE', 'ddlbCollType', 'ddlbLocClaim', 'ddlbCOLORID'].map((n) => sel(n)).join('</select>\n')}</select>
@@ -50,9 +51,9 @@ setTimeout(function(){if(!C.noLists){opts('ddlbMGRNAME',['Other Manager','VINCEN
   document.querySelectorAll('input[type=text],textarea').forEach(function(e){e.value='';});},C.init);
 function show(msg){var d=document.createElement('div');d.id='dlg';d.innerHTML='<table><tr><td>'+msg+'</td></tr><tr><td><input type=button value="OK"></td></tr></table>';document.body.appendChild(d);
   d.querySelector('input').onclick=function(){d.remove();};}
-function SaveReport(n){var p=new URLSearchParams();document.querySelectorAll('input[type=text],textarea,select').forEach(function(e){p.append(e.name,e.value);});
+function SaveReport(n){var p=new URLSearchParams();document.querySelectorAll('input[type=text],textarea,select,input[type=radio]:checked').forEach(function(e){p.append(e.name,e.value);});
   fetch('${url('act_report', id)}',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:p.toString()}).then(function(r){return r.json();}).then(function(j){
-    if(j.ok){location.href='${url('dsp_selection', id)}';return;}(j.clear||[]).forEach(function(x){Q(x).value='';});show(j.msg);});}
+    if(j.ok){location.href='${url('dsp_selection', id)}';return;}(j.clear||[]).forEach(function(x){document.getElementsByName(x).forEach(function(e){if(e.type==='radio')e.checked=false;else e.value='';});});show(j.msg);});}
 </script></body></html>`;
 }
 

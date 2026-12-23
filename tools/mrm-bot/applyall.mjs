@@ -160,8 +160,10 @@ if(DO_DET){
 // stick is set once more in ONE repair save. Only what is still wrong after that goes to `why`.
 const ready=async()=>{if(SLOW)return;const rd=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const v=[];let late=0;
     for(let i=1;i<=n;i++){const p=document.querySelector('[name=PPT'+i+']');if(!p)continue;v.push(p.value);if(!p.value&&[...p.closest('tr').querySelectorAll('td')].some(c=>/^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())))late++;}
-    return {v:v.join('|'),ok:!late&&(!v.length||v.some(Boolean))};}).catch(()=>null);
-  let a=await rd();for(let k=0;k<10;k++){await page.waitForTimeout(500);const z=await rd();if(a&&z&&z.ok&&z.v===a.v)return;a=z;}console.log('details: prices still filling after 5 s');};
+    return {v:v.join('|'),ok:!late&&(!v.length||v.some(Boolean)),none:!!late&&!v.some(Boolean)};}).catch(()=>null);
+  let a=await rd();for(let k=0;k<10;k++){await page.waitForTimeout(500);const z=await rd();if(a&&z&&z.ok&&z.v===a.v)return;a=z;}
+  if(a&&a.none)throw new Error('the price boxes did not fill: nothing saved');   // a Save posts the whole form (waitready.mjs readyToSave)
+  console.log('details: prices still filling after 5 s');};
 const openDet=async()=>{await open(DET,'[name=PROWCNT]');await ready();};
 const readRows=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const o=[],x=[];   // row format of rows.mjs
   const parseArgs=s=>{const o=[];let i=0;while(i<s.length){while(s[i]===','||s[i]===' ')i++;if(s[i]==='"'){let j=i+1,v='';while(j<s.length&&s[j]!=='"'){if(s[j]==='\\'){v+=s[j+1];j+=2;continue}v+=s[j++];}o.push(v);i=j+1;}else{let j=i;while(j<s.length&&s[j]!==',')j++;o.push(s.slice(i,j).trim());i=j;}}return o;};
@@ -218,10 +220,10 @@ todo.sort(grp);let added=0;
 // The row never read "anything": manual rows added on this page are not saved (TBD5045, 3 of 3 lost). Save the paint, add them on a fresh page.
 if(todo.length&&paint.startsWith('man=')&&!/anything/.test(paint)){await saveDetails();lap('paint saved');await openDet();}
 const addRows=async list=>{for(const [g,desc,price,qty,cmt] of list){
-  const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP');gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];
+  const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP'),n0=+document.getElementById('PROWCNT').value;if(oest.PGrp[g]==null)return 'ERR no such group '+g;gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];   // as addparts.mjs
     document.getElementById('PADDDS').value=desc;document.getElementById('PADDPT').value=price;
     try{PCloneRow(null,true);}catch(e){return 'ERR '+e.message;}
-    const row=document.getElementById('PROWCNT').value;
+    const row=document.getElementById('PROWCNT').value;if(!(+row>n0))return 'ERR the row was not added';
     if(qty&&qty!=='1'){const q=document.getElementsByName('PBT'+row)[0];if(q){q.value=qty;if(typeof FormStoreUpdate==='function')FormStoreUpdate(q);q.dispatchEvent(new Event('change',{bubbles:true}));}}
     return 'ok';},{g:String(g),desc,price:String(price==null?'':price),qty:String(qty||'1'),cmt:cmt||''});
   if(r!=='ok'){console.log(desc,r);why.push('manual row failed: '+desc+' '+r);}else added++;await page.waitForTimeout(200);

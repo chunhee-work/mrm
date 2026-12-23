@@ -32,7 +32,7 @@ function assertSaved(r) {
   const want = { sleFILENO: REP.adjFile, sleRESERVE: '1500', slePoliceRef: 'KL/123/26', mleINSPECTAT: 'WORKSHOP A', sleInm: 'INSURED ONE', sleIID1: '800101-01-5555', sleODO: '12000', sleENGNO: 'ENG123',
     ddlbMGRNAME: 'VINCENT KANG', ddlbADJNAME: 'Terrence Chia', ddlbFault: 'Third Party', ddlbDAMTYPE: 'Collision', ddlbCollType: 'Private', ddlbLossDesc: 'Hit from side', mleLossDesc: 'Hit from side',
     ddlbLocClaim: 'City Road', ddlbCOLORID: 'White', ddlbIState: 'Selangor', ddlbICity: 'Klang', ddlbDState: 'Selangor', ddlbDCity: 'Klang', ddlbCLMState: 'Selangor', ddlbCLMCity: 'Klang', ddlbCMDState: 'Selangor', ddlbCMDCity: 'Klang', ddlbLossState: 'Selangor', ddlbLOSSCITY: 'Klang',
-    sleIPostCode: '40000', sleDPostCode: '40000', sleCLMPostCode: '40000', sleCMDPostCode: '40000', sleAPcode: '40000' };
+    sleIPostCode: '40000', sleDPostCode: '40000', sleCLMPostCode: '40000', sleCMDPostCode: '40000', sleAPcode: '40000', sleAccPlace: 'JALAN TEST', rdInsuredGstReg: '0' };
   for (const [k, v] of Object.entries(want)) assert.equal(s[k], v, `${k} posted as "${s[k]}"` + r.note);
 }
 const OK = (r) => assert.equal(r.lines[0], `${r.plate}: dsp_selection ✅`, r.note);
@@ -97,15 +97,16 @@ describe('reportpar', { concurrency: 8 }, () => {
     const r = await run({ bounce: 1 });
     OK(r); assertSaved(r);
     assert.equal(r.c.posts.length, 2, r.note);
-    assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \["sleODO"\]$/.test(l)), r.note);
+    assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \[\] put back: 1$/.test(l)), r.note);
   });
-  test('a refused save that empties a postcode or the Manager: put back from the case and saved again, though no red box is left to fill', async () => {
-    for (const clear of [['sleIPostCode'], ['ddlbMGRNAME'], ['sleRESERVE', 'ddlbICity']]) {
+  // review 2026-12-23: a box that is neither red nor one of the ones above was saved empty (['sleODO', 'sleAccPlace']), or the report was given up ('sleAccPlace' alone)
+  test('a refused save that empties any box: put back from the case and saved again, though no red box is left to fill', async () => {
+    await Promise.all([['sleIPostCode'], ['ddlbMGRNAME'], ['sleRESERVE', 'ddlbICity'], ['sleAccPlace'], ['sleODO', 'sleAccPlace', 'ddlbLocClaim', 'rdInsuredGstReg'], ['ddlbIState', 'ddlbICity', 'sleIPostCode']].map(async (clear) => {
       const r = await run({ bounce: 1, clear });
-      OK(r); assertSaved(r);
+      OK2(r); assertSaved(r);
       assert.equal(r.c.posts.length, 2, r.note);
-      assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \[\] put back: [1-9]$/.test(l)), r.note);
-    }
+      assert.ok(r.lines.some((l) => /^\s+\[0\] Save failed, a box was emptied\. -> \[\] put back: [1-9]$/.test(l)), r.note); assert.ok(!/GUESSED/.test(r.out), r.note);
+    }));
   });
   test('a refused save that leaves nothing to mend: not sent again', async () => {
     const r = await run({ bounce: 99, clear: [] });

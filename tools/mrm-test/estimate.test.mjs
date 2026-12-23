@@ -25,6 +25,9 @@ test('rows: prices that come late are read, not taken as empty', () => est({ fil
 test('rows: an estimate that looks empty is waited for the full 5 s (an empty answer can add parts twice)', () => est({ rows: [] }, async (f) => {
   const r = await f.run('rows.mjs', [ID, EXT, S]); assert.equal(last(r), '[]', r.err); assert.ok(r.seconds > 5, `took ${r.seconds} s`);
 }));
+test('rows: rows that are drawn late are read too (playbook 08, CDR332: 30 of 65)', () => est({ lateRows: 1600 }, async (f) => {
+  const r = await f.run('rows.mjs', [ID, EXT, S]); assert.deepEqual(JSON.parse(last(r)), ROWS, r.out + r.err); quick(r, 5);
+}));
 test('cmtread: same output, no fixed wait', () => est({}, async (f) => {
   const r = await f.run('cmtread.mjs', [ID, EXT], { SESSF: S }); assert.equal(last(r), '[["Headlamp","LH"]]', r.out + r.err); quick(r, 2.6);
 }));
@@ -44,36 +47,25 @@ test('listprice: a box that is only not filled yet is not a wrong price', () => 
 }));
 
 // ---- writers ----
-// Playbook 08 (WUH1984 + 7 b16 cases): a manual row added in the middle moves the price boxes below it. listprice.mjs puts back only rows with a catalogue
-// price; a row without one kept its neighbour's price and a manual row that stood there too (review 2026-12-22).
-test('addparts: every row below a new one gets its own price back, with or without a catalogue price', async () => {
-  const man = (name, g, price) => row(name, { v: null, g, manual: true, part: '', list: null, price });
-  const NA = row('Fender Liner', { list: null, price: '' }), CLIPS = [['10', 'Bumper Clips', '10.00', '15', '']];
-  const rows = [row('Bumper Front', { g: 10 }), NA, row('Headlamp', { bracket: 'LH', price: 250, list: 250 }), man('Roof Moulding', 80, '120.00')];
-  const O = { moved: { rows }, still: { rows, shift: false }, lost: { rows, dropPrice: 1 },
-    copies: { rows: [row('Bumper Front', { g: 10 }), NA, man('Bumper Clips', 80, '80.00')] }, twice: { rows: [NA, man('Bumper Clips', 80, '80.00')], twiceNew: 1 },
-    again: { rows: [rows[0], man('Bumper Clips', 10, '10.00'), ...rows.slice(1)] }, blank: { rows } };
-  const C = Object.fromEntries(Object.entries(O).map(([k, o]) => [k, newCase({ ...o, rows: o.rows.map((x) => ({ ...x })) })]));
-  const plan = { copies: [['80', 'Bumper Clips', '80.00', '1', ''], CLIPS[0]] }; plan.twice = plan.copies;
-  let page = 0; Object.defineProperty(C.blank, 'fill', { get: () => (page++ ? 60000 : 400) });   // after the Save the price boxes never fill
-  const f = await startFake(step2Routes(C));
+// Review 2026-12-23: Save posts the whole form. A page whose price boxes are still empty would be stored without its prices, and none of these scripts looked.
+test('no writer saves a page whose price boxes are still empty: it ends without its result line', async () => {
+  const RUN = { setqty: (k) => [k, EXT, S, '{"Bumper":2}'], setcmt: (k) => [k, EXT, S, 'c.json'], setprices: (k) => [k, EXT, S, 'c.json'], delrow: (k) => [k, EXT, S, 'Headlamp'], fillempty: (k) => [k, EXT, S], listprice: (k) => [S, k, EXT], estfill: () => ['TST1', S, 'ext.json', 'v'] };
+  const C = Object.fromEntries(Object.keys(RUN).map((k) => [k, newCase({ fill: 60000, rows: [row('Bumper Front', { cond: '' }), row('Headlamp')] })])), f = await startFake(step2Routes(C));
   try {
-    const R = Object.fromEntries(await Promise.all(Object.keys(O).map(async (k) => [k, await f.run('addparts.mjs', [k, EXT, S, f.file(`man_${k}.json`, JSON.stringify(plan[k] || CLIPS)), 'save'])])));
-    const prices = (k) => C[k].rows.map((x) => `${x.name} ${(+x.price).toFixed(2)}`), said = (k) => R[k].out.split('\n').filter((l) => /^(prices put back|PRICE NOT PUT BACK) /.test(l)), note = (k) => `${k}: ${R[k].out}${R[k].err}`;
-    const RIGHT = ['Bumper Front 100.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Headlamp 250.00', 'Roof Moulding 120.00'];
-    assert.deepEqual(prices('moved'), RIGHT, note('moved')); assert.equal(C.moved.saves.det, 2);
-    assert.deepEqual(said('moved'), ['prices put back ["Fender Liner (page 10.00)","Headlamp [LH] 250.00 (page empty)","Roof Moulding 120.00 (page 250)"]'], note('moved'));
-    assert.match(R.moved.out, /^added 1 of 1 \(existing 1\)$/m); assert.match(R.moved.out, /^VERIFY 5 rows/m);
-    for (const k of ['still', 'again']) assert.deepEqual([said(k), prices(k), C[k].saves.det], [[], RIGHT, 1], note(k));   // nothing moved, or the row stands there already: no second Save
-    // a price that is not there after that Save either is named; the row with a catalogue price is listprice.mjs's
-    assert.deepEqual(said('lost')[1], 'PRICE NOT PUT BACK ["Fender Liner (page 10.00)","Roof Moulding 120.00 (page 250)"]', note('lost')); assert.equal(C.lost.saves.det, 2);
-    // two copies of one name: the new one stands before the old one, each keeps its own price
-    assert.deepEqual([said('copies').length, prices('copies')], [1, ['Bumper Front 100.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Bumper Clips 80.00']], note('copies'));
-    // the new row came out twice: which of the three must show 80.00 is not known, so nothing is written on a guess and the name is said
-    assert.deepEqual([said('twice'), prices('twice')], [['prices put back ["Fender Liner (page 10.00)"]', 'PRICE NOT PUT BACK ["Bumper Clips (page 10.00)"]'],
-      ['Bumper Clips 10.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Bumper Clips 0.00']], note('twice'));
-    // the price boxes never fill: no second Save on such a page and no VERIFY line, which apply_plan.py says on the case
-    assert.equal(C.blank.saves.det, 1, note('blank')); assert.doesNotMatch(R.blank.out, /^VERIFY/m); assert.match(R.blank.err, /the price boxes did not fill/);
+    f.file('c.json', { 'Bumper Front': '88.50' }); f.file('ext.json', { TST1: { cid: 'estfill', extid: EXT } });
+    await Promise.all(Object.keys(RUN).map(async (k) => { const r = await f.run(`${k}.mjs`, RUN[k](k));
+      assert.deepEqual([r.out, r.code, C[k].saves.det], ['', 1, 0], k + ': ' + r.out + r.err); assert.match(r.err, /the price boxes did not fill: nothing saved/, k); }));
+  } finally { await f.close(); }
+});
+test('nothing to write = no Save, and the result lines come all the same', async () => {
+  const C = Object.fromEntries(['setcmt', 'setprices', 'delrow'].map((k) => [k, newCase({ rows: [row('Bumper Front'), row('Headlamp', { cmt: 'LH' }), row('Fender Liner', { list: null, price: '' })] })])), f = await startFake(step2Routes(C));
+  try {
+    f.file('c.json', { Headlamp: 'LH', 'Bumper Front': '' }); f.file('p.json', { 'Bumper Front': '88.50', Nothing: '5.00' });
+    const [cm, pr, de] = await Promise.all([f.run('setcmt.mjs', ['setcmt', EXT, S, 'c.json']), f.run('setprices.mjs', ['setprices', EXT, S, 'p.json']), f.run('delrow.mjs', ['delrow', EXT, S, 'Bonnet'])]);
+    assert.deepEqual(Object.values(C).map((c) => c.saves.det), [0, 0, 0]);
+    assert.equal(cm.out.trim(), 'comments set on Bumper Front, Headlamp\nVERIFYK {"Bumper Front":[null],"Headlamp":["LH"]}\nVERIFY Headlamp -> LH', cm.err);
+    assert.match(pr.out, /^prices set 0\nVERIFY Bumper Front x\S* @100\nunpriced: Fender Liner\s*$/, pr.out + pr.err);
+    assert.match(de.out, /^deleted rows \[\]$/m, de.err);
   } finally { await f.close(); }
 });
 test('setqty: saved, no fixed wait', () => est({}, async (f, c) => {

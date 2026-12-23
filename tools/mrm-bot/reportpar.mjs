@@ -150,6 +150,16 @@ async function reportOne(ctx,PLATE){
   await repick(8000);
   await typed(POSTCODES);   // last: a city picked again just above empties its postcode (playbook 04: postcodes after cities)
   await people();
+  // Playbook 04: a refused save empties the form, "re-fill everything". What every box holds right before the first Save, by name; `refill` puts back what
+  // a refusal has emptied (review 2026-12-23: a box that is not red was saved empty). The two people and the lists of PICKS have their own rule above.
+  // A box the refusals keep emptying is put back twice, then it is the red boxes' turn. -> how many were put back
+  const HELD=await page.evaluate((skip)=>{var o={};document.querySelectorAll('input,select,textarea').forEach(function(e){if(!e.name||e.name in o||skip.includes(e.name)||/^(button|submit|reset|image|file|checkbox)$/.test(e.type)||(e.type==='hidden'&&!/^hidsle/.test(e.name))||(e.type==='radio'&&!e.checked)||!e.value)return;o[e.name]=e.value;});return o;},['ddlbMGRNAME','ddlbADJNAME',...PICKS.map(p=>p.n)]);
+  const again={};
+  const refill=async()=>{const done=await page.evaluate((H)=>Object.keys(H).filter(function(n){var l=[...document.getElementsByName(n)],e=l[0];if(!e)return false;
+      if(e.type==='radio'){if(l.some(x=>x.checked))return false;var r=l.find(x=>x.value===H[n]);if(!r)return false;r.checked=true;r.click();r.dispatchEvent(new Event('change',{bubbles:true}));return true;}
+      if(e.value)return false;e.value=H[n];if(!e.value)return false;   // a list without that option
+      e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));if(e.tagName==='SELECT'&&e.onchange)e.onchange();return true;}),Object.fromEntries(Object.entries(HELD).filter(([n])=>!(again[n]>1))));
+    for(const n of done)again[n]=(again[n]||0)+1;return done.length;};
   for(let attempt=0;attempt<7;attempt++){
     await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
     // answered = the page moved on, or a message with OK is showing. Ceiling 6 s (was 3.2 s fixed)
@@ -160,7 +170,7 @@ async function reportOne(ctx,PLATE){
     await page.evaluate(()=>{var t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t)t.click();});
     await pollUntil(page,()=>![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:1200,settle:0});
     // what came late is there by now, and what the refusal emptied goes in again: before the red boxes get a guess
-    const back=(await people())+(await repick(2000))+(await typed({...CORE,...POSTCODES}));
+    const back=(await refill())+(await people())+(await repick(2000))+(await typed({...CORE,...POSTCODES}));
     const rb=await fillRedBoxes();
     rb.filled.filter(x=>/=sel\?$/.test(x)).forEach(x=>guessed.add(x.replace(/=sel\?$/,'')));   // review r17: a labour type / city / state picked as the first option is told
     rounds.push('['+attempt+'] '+(msg||'?')+' -> '+JSON.stringify(rb.filled)+(rb.unknown.length?' UNK:'+JSON.stringify(rb.unknown):'')+(back?' put back: '+back:''));

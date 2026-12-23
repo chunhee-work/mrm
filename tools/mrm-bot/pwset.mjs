@@ -1,7 +1,9 @@
 // Paintwork Materials: Edit -> Paint Manufacturer "Other" + "anything" -> consumables UNticked -> Submit -> OK -> Save (user video 2026-10-07)
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
+import { pricesMissing, readyToSave } from './waitready.mjs';
 export async function paintStep(page){
+  if(await pricesMissing(page))await readyToSave(page);   // it presses Save itself, and Save posts the whole form (review 2026-12-23)
   const clickOK=async()=>{for(let i=0;i<4;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^(OK|Ok)$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1500);}};
   const has=await page.evaluate(()=>typeof PWEdit==='function');if(!has)return 'noPWEdit';
   await page.evaluate(()=>PWEdit(0,0));await page.waitForTimeout(2000);

@@ -11,7 +11,10 @@ export function newCase(o = {}) {
     saves: { sel: 0, det: 0 }, forms: [], posted: [],
     lat: 80,             // server answer time, ms
     latSave: 0,          // > 0: answer time of a save, ms (otherwise `lat`)
-    fill: 400,           // the price boxes are filled this long after the row elements exist
+    fill: 400,           // the price boxes are filled this long after the row elements exist (a getter can give every page load its own time)
+    lateRows: 0,         // > 0: the second half of the rows is drawn this many ms after the page is there; PROWCNT counts them from the start (CDR332)
+    noGroup: [],         // numbers of part groups the page does not know (oest.PGrp has no such entry)
+    noClone: false,      // true: PCloneRow adds no row and throws nothing
     newRow: 'locked',    // 'locked': condition and comment typed on a row that was never saved are lost (b19); 'kept': they are saved
     shift: true,         // a manual row added in the middle moves the prices of the rows below it
     thatcham: true,      // a save with new ticks comes back with "Apply & Submit"
@@ -60,12 +63,12 @@ const miscRows = (c) => [...(c.paint ? ['Paintwork Materials'] : []), ...c.CM];
 // runs in the page
 const CLIENT = `
 function PG(){}
-var oest={PGrp:new Proxy({},{get:function(t,k){return 'Group '+String(k);}})},DEL={};
+var oest={PGrp:new Proxy({},{get:function(t,k){return NOGROUP.indexOf(String(k))<0?'Group '+String(k):undefined;}})},DEL={};
 var $=function(id){return document.getElementById(id);},one=function(q){return document.querySelector(q);};
 function FormStoreUpdate(e){e.setAttribute('data-stored','1');}
 function AddCmmt(t,i){var e=$('PCM'+i);if(e){e.value='';return e;}e=document.createElement('input');e.className='clsCmmt';e.id='PCM'+i;e.onblur=function(){FormStoreUpdate(e);};$('PTDS'+i).appendChild(e);return e;}
 function PQty(i,q){if(+q===0){DEL[i]=1;one('[name=PPT'+i+']').closest('tr').style.display='none';}}
-function PCloneRow(){gap();var g=$('PADDGP').getAttribute('KEY'),n=+$('PROWCNT').value+1;$('PROWCNT').value=n;
+function PCloneRow(){gap();if(NOCLONE)return;var g=$('PADDGP').getAttribute('KEY'),n=+$('PROWCNT').value+1;$('PROWCNT').value=n;
   var tr=document.createElement('tr');tr.setAttribute('data-g',g);tr.setAttribute('data-new','1');
   tr.innerHTML='<td>'+n+'</td><td id="PTDS'+n+'"><input id="PDS'+n+'" name="PDS'+n+'"></td><td><input name="PBT'+n+'" value="1"></td><td></td><td><input name="PPT'+n+'"></td><td></td>';
   var at=[].slice.call(document.querySelectorAll('#rows tr')).find(function(x){return +x.getAttribute('data-g')>+g;});$('rows').insertBefore(tr,at||null);
@@ -85,7 +88,9 @@ function DSave(){gap();if(NOMAN&&POPT)document.querySelectorAll('#rows tr[data-n
   document.querySelectorAll('input[name^=MMI]').forEach(function(m){o.misc[m.closest('tr').cells[1].innerText.trim()]=m.value;});
   $('data').value=JSON.stringify(o);if(!OKSAVE){$('f').submit();return;}
   var b=document.createElement('input');b.type='button';b.value='OK';b.onclick=function(){$('f').submit();};document.body.appendChild(b);}
-setTimeout(function(){PRICES.forEach(function(p,k){var e=one('[name=PPT'+(k+1)+']');if(e)e.value=p;});},FILL);`;
+setTimeout(function(){PRICES.forEach(function(p,k){var e=one('[name=PPT'+(k+1)+']');if(e)e.value=p;});},FILL);
+if(LATEROWS)document.addEventListener('DOMContentLoaded',function(){var t=[].slice.call(document.querySelectorAll('#rows tr')),from=Math.ceil(t.length/2);t=t.slice(from);t.forEach(function(x){x.remove();});
+  setTimeout(function(){t.forEach(function(x,k){$('rows').appendChild(x);x.querySelector('input[name^=PPT]').value=PRICES[from+k];});},LATEROWS);});`;
 
 let rowIds = 0;   // every row keeps one number: a form posted late updates its own rows, not the ones that stand at their places by then
 function detailsPage(c, id) {
@@ -95,7 +100,7 @@ function detailsPage(c, id) {
   // argument 4 = name, 7 = part number (empty = manual row), 14 = bracket
   const pg = c.rows.map((r) => `PG(${['0', '1', '2', '3', r.name, '5', '6', r.manual ? '' : r.part, '8', '9', '10', '11', '12', '13', r.bracket].map(q).join(',')});`).join('\n');
   const misc = miscRows(c).map((m, k) => `<tr><td>&gt;</td><td>${esc(m)}</td><td><input name="MMI${k + 1}" value="${esc(c.mrow[m] || '')}"></td></tr>`).join('');
-  return `<html><body><script>var gPWM=[{manCustom:${q(c.paint)}}],PRICES=${JSON.stringify(c.rows.map((r) => r.price))},FILL=${c.fill},POPOK=${c.popOk},POPGET=${c.popGet},POPNAV=${c.popNav},NOMAN=${!!c.noMan},OKSAVE=${!!c.okSave};${CLIENT}
+  return `<html><body><script>var gPWM=[{manCustom:${q(c.paint)}}],PRICES=${JSON.stringify(c.rows.map((r) => r.price))},FILL=${c.fill},POPOK=${c.popOk},POPGET=${c.popGet},POPNAV=${c.popNav},NOMAN=${!!c.noMan},OKSAVE=${!!c.okSave},LATEROWS=${c.lateRows},NOGROUP=${JSON.stringify(c.noGroup)},NOCLONE=${!!c.noClone};${CLIENT}
 ${pg}</script><form id=f method=post action="${esc(url('act_details', id))}"><input type=hidden name=data id=data></form>
 <table><tr><td onclick="DSave()">Save</td></tr></table>${c.noMan ? '' : `<span id=pwm_man0>${esc(c.paint)}</span>`}
 <input id=PADDGP><input id=PADDDS><input id=PADDPT><input type=hidden id=PROWCNT name=PROWCNT value="${c.rows.length}">
