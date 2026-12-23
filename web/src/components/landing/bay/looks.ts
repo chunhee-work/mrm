@@ -51,6 +51,7 @@ export type Look = {
     ends: [number, number];
   };
   studio: { boxes: SoftBox[]; dark: V3; light: number; blur: number };
+  /** light from all round for what does not shine, and one straight light (`key`): lacquer mirrors that one as a hard white spot */
   lights: { sky: number; ground: number; fill: number; key: number; keyColor: number; keyAt: V3 };
   car: Finishes;
   /** an older car file's photographed inner frame: how much of its own colour it keeps, and how much light it takes */
@@ -62,7 +63,7 @@ export type Look = {
     line: number; lineWide: number; soft: number; softWide: number; slices: number; slicesEvery: number; slicesReach: number;
     /** the sheet of light in the air */
     sheet: number; sheetColor: V3;
-    /** the light the ball throws on the car while it scans */
+    /** the light the ball throws on everything round it while it scans; it shows in the glass as a round spot */
     lamp: number;
   };
   /** the hairline round every panel */
@@ -107,7 +108,7 @@ const NIGHT: Look = {
       { at: [9, 2.4, -1], to: [0, 0.6, 0], size: [8, 2.4], light: 1.5, soft: [0.7, 1] }, // ahead of the nose
     ],
   },
-  lights: { sky: 0xffffff, ground: 0x101012, fill: 0.25, key: 0.35, keyColor: 0xffffff, keyAt: [1.5, 6, -4] },
+  lights: { sky: 0xffffff, ground: 0x101012, fill: 0.25, key: 0, keyColor: 0xffffff, keyAt: [1.5, 6, -4] },
   car: {
     paint: { rgb: [0.46, 0.468, 0.485], metalness: 0.8, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06 },
     glass: { rgb: [0.004, 0.0045, 0.005], metalness: 0, roughness: 0.08, clearcoat: 0.6, clearcoatRoughness: 0.03, specularIntensity: 1 },
@@ -137,11 +138,11 @@ const NIGHT: Look = {
   backs: 0.22,
   scan: {
     color: [0.86, 0.95, 1.0], line: 2.4, lineWide: 0.011, soft: 0.34, softWide: 0.05, slices: 0.5, slicesEvery: 0.04, slicesReach: 0.26,
-    sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 1.2,
+    sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 0,
   },
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.11, apart: 0.11, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
-  amber: { color: [0.92, 0.33, 0.012], roughness: 0.46, metalness: 0.0, coat: 0.25, lift: 0.1, share: { paint: 1, satin: 0.9, gloss: 0.85, mesh: 0.7, chrome: 0.9, darkChrome: 0.85, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6 } },
-  ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0.35, lightColor: 0xeaf4ff },
+  amber: { color: [0.92, 0.33, 0.012], roughness: 0.46, metalness: 0.0, coat: 0.25, lift: 0.1, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6 } },
+  ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0, lightColor: 0xeaf4ff },
   carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.8, 0.42], light: 1.5 },
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
   machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.05, env: 1.3, slot: [0.9, 1.6], slotColor: [0.96, 0.98, 1.0] },

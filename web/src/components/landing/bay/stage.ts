@@ -21,18 +21,22 @@ export type Shot = {
 
 export const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 
+/** where the machine stands: ahead of the car's nose, on the viewer's side, and so far from the car that at Upload the words have the dark between them */
+export const MACHINE: V3 = [3.7, 0, -2.2];
+const AT_MACHINE: V3 = [MACHINE[0] + 0.03, 0.86, MACHINE[2] - 0.06];
+
 // The camera hardly moves: it stands in front of the turntable, and the car does the turning, so the light on the car
-// comes from the same side at every stop. For Upload it looks away from the car, to the machine ahead of its nose.
+// comes from the same side at every stop. For Upload it looks away from the car, to the machine.
 const WIDE: Shot[] = [
   { az: 78, el: 5.5, dist: 7.1, look: [0, 0.6, 0], fov: 26, shift: [0.042, 0.124] },
-  { az: 102, el: 9, dist: 4.9, look: [2.95, 0.86, -2.7], fov: 30, shift: [-0.03, 0.06] },
+  { az: 102, el: 7.5, dist: 4.9, look: AT_MACHINE, fov: 30, shift: [-0.03, 0.06] },
   { az: 84, el: 8.5, dist: 6.7, look: [0, 0.6, 0], fov: 28, shift: [0.174, 0.098] },
   { az: 86, el: 14, dist: 9.7, look: [0, 0.6, 0], fov: 26, shift: [-0.11, 0.158] },
   { az: 90, el: 2, dist: 6.85, look: [0, 0.6, 0], fov: 28, shift: [0, 0.223] },
 ];
 const TALL: Shot[] = [
   { az: 66, el: 9, dist: 11.1, look: [0, 0.6, 0], fov: 40, shift: [0.046, 0.125] },
-  { az: 111, el: 11, dist: 6.4, look: [2.95, 0.86, -2.7], fov: 42, shift: [0, 0.2] },
+  { az: 111, el: 11, dist: 6.4, look: AT_MACHINE, fov: 42, shift: [0, 0.2] },
   { az: 78, el: 12, dist: 11.2, look: [0, 0.6, 0], fov: 40, shift: [0.042, 0.13] },
   { az: 80, el: 20, dist: 14.6, look: [0, 0.6, 0], fov: 40, shift: [0.024, -0.045] },
   { az: 90, el: 4, dist: 7.6, look: [0, 0.6, 0], fov: 40, shift: [0, 0.225] },
@@ -41,9 +45,10 @@ export const shots = (narrow: boolean) => (narrow ? TALL : WIDE);
 
 /** The shape of picture each set of cameras is made for. A narrower window sees the same width of the room, a wider one the same height. */
 const SHAPE = { wide: 16 / 9, tall: 390 / 844 };
+/** how much smaller everything shows in a window that is narrower than that shape, measured by its height */
+export const squeezeFor = (aspect: number, narrow: boolean) => Math.min(1, aspect / (narrow ? SHAPE.tall : SHAPE.wide));
 export function fieldFor(fov: number, aspect: number, narrow: boolean) {
-  const k = Math.max(1, (narrow ? SHAPE.tall : SHAPE.wide) / aspect);
-  return (Math.atan(Math.tan((fov * Math.PI) / 360) * k) * 360) / Math.PI;
+  return (Math.atan(Math.tan((fov * Math.PI) / 360) / squeezeFor(aspect, narrow)) * 360) / Math.PI;
 }
 
 export type View = { pos: V3; look: V3; fov: number; shift: [number, number] };
@@ -57,7 +62,7 @@ export function viewOf(s: Shot): View {
 }
 
 /** When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the form rises until the last row is ticked. */
-const LEGS = [[0, 0.2], [0.238, 0.45], [0.45, 0.635], [0.818, 1]] as const;
+const LEGS = [[0, 0.2], [0.226, 0.37], [0.45, 0.635], [0.818, 1]] as const;
 
 /** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
 export function viewAt(t: number, narrow: boolean): View {
@@ -122,4 +127,4 @@ export const carriedAt = (t: number, row: number) => clamp01((t - (0.627 + row *
 
 /** The light on the car and on the machine: at Upload the machine has it, everywhere else the car. */
 export const carLightAt = (t: number) => 1 - 0.86 * seg(t, 0.05, 0.16) * (1 - seg(t, 0.262, 0.35));
-export const machineLightAt = (t: number) => seg(t, 0.03, 0.13) * (1 - seg(t, 0.318, 0.36));
+export const machineLightAt = (t: number) => seg(t, 0.03, 0.13) * (1 - seg(t, 0.306, 0.33));

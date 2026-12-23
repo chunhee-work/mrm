@@ -15,8 +15,8 @@ export const GO = new THREE.Color(0x3ddc97);
 /** A colour brighter than white, so the bloom pass picks it up as a light. */
 export const glow = (c: THREE.Color, k: number) => c.clone().multiplyScalar(k);
 
-/** Radius of the turntable, in metres: a hand's width more than the car needs to turn on it. */
-export const TABLE_R = 2.4;
+/** Radius of the turntable, in metres: a hand's width more than the car needs to turn on it. A phone's frame has room for a little less. */
+const TABLE_R = { wide: 2.4, narrow: 2.25 };
 
 /** What the car's paint and glass reflect: a few big soft boxes in a dark room, each one brightest in its middle. */
 export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["studio"]): THREE.Texture {
@@ -145,8 +145,8 @@ export type Room = {
   group: THREE.Group;
   /** the floor's mirror, when there is one */
   reflector: Reflector | null;
-  /** heading of the turntable in radians; how far the car's parts stand out from it, 0..1 */
-  turn(rad: number, apart: number): void;
+  /** heading of the turntable in radians; how far the car's parts stand out from it, 0..1; how much of the light it has */
+  turn(rad: number, apart: number, lit: number): void;
   /** the scan over the floor: where along the car, and how far its light is up */
   scan(at: number, on: number): void;
   /** the green line, 0..1 of the way round */
@@ -163,7 +163,7 @@ export type Room = {
 /** Where the car stands: half its footprint, and its wheels (their middle, half the wheelbase, half the track). */
 export type Stand = { foot: [number, number]; wheels: [number, number, number] };
 
-export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
+export function buildRoom(look: Look, stand: Stand, narrow: boolean): Room {
   const group = new THREE.Group();
   const w = look.wall, f = look.floor;
   const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector4(w.wide, w.high, 0, w.up) } };
@@ -173,10 +173,10 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
     uMirror: { value: new THREE.Vector4(f.mirror[0], f.mirror[1], f.mirrorFades, f.mirrorSoftens) }, uShade: { value: f.shade },
     uTurn: { value: new THREE.Vector2(1, 0) }, uFoot: { value: new THREE.Vector3(stand.foot[0], stand.foot[1], 0.16) }, uWheels: { value: new THREE.Vector3(...stand.wheels) },
     uEnds: { value: new THREE.Vector2(...f.ends) }, uRing: { value: light(f.ring) }, uDone: { value: light(f.done) }, uSweep: { value: 0 },
-    uDots: { value: light(f.dots) }, uScanAt: { value: new THREE.Vector3() }, uR: { value: TABLE_R },
+    uDots: { value: light(f.dots) }, uScanAt: { value: new THREE.Vector3() }, uR: { value: narrow ? TABLE_R.narrow : TABLE_R.wide },
   };
 
-  const poolLight = light(f.pool), wallLight = light(w.glow);
+  const poolLight = light(f.pool), wallLight = light(w.glow), ringLight = light(f.ring);
 
   const dome = new THREE.Mesh(new THREE.SphereGeometry(45, 32, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: wall,
@@ -191,7 +191,7 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
   const empty = { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } };
   const bare = lay(new THREE.Mesh(plate, new THREE.ShaderMaterial({ uniforms: { ...shared, textureMatrix: { value: new THREE.Matrix4() } }, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(false).replace("uniform vec3 color; uniform sampler2D tDiffuse;", "") })));
   let reflector: Reflector | null = null;
-  if (mirrored) {
+  if (!narrow) { // a phone does without the mirror: it draws the whole room a second time
     reflector = new Reflector(plate, { textureWidth: 1024, textureHeight: 1024, clipBias: 0.002, multisample: 4, shader: { name: "Floor", uniforms: empty, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(true) } });
     Object.assign((reflector.material as THREE.ShaderMaterial).uniforms, shared);
     // the softer copies of the mirror picture are made by the graphics card
@@ -204,8 +204,9 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
 
   return {
     group, reflector,
-    turn(rad, apart) {
+    turn(rad, apart, lit) {
       shared.uTurn.value.set(Math.cos(rad), Math.sin(rad));
+      shared.uRing.value.copy(ringLight).multiplyScalar(lit);
       // floating parts throw a wider, thinner shade
       shared.uFoot.value.set(stand.foot[0] + 0.3 * apart, stand.foot[1] + 0.35 * apart, 0.16 + 0.1 * apart);
       shared.uWheels.value.z = stand.wheels[2] + 0.34 * apart;

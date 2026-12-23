@@ -61,6 +61,9 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
 
   // every letter has the same finish, but comes out of the dark in its own time
   const skins = letters.map(() => { const m = material.clone(); disposables.push(m); return m; });
+  // half faded in, a letter would show its own sides through its face: an unseen copy goes first and keeps only what is in front
+  const front = new THREE.MeshBasicMaterial({ colorWrite: false });
+  disposables.push(front);
   const pivots = letters.map((l, i) => {
     const geo = new THREE.ExtrudeGeometry(l.shapes, { depth: DEPTH - BEVEL * 2, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelSegments: 3, curveSegments: 14 });
     disposables.push(geo);
@@ -69,7 +72,9 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     geo.translate(-mid, 0, -(DEPTH - BEVEL));
     const pivot = new THREE.Group();
     pivot.position.set(mid - cx, -cy, 0);
-    pivot.add(new THREE.Mesh(geo, skins[i]));
+    const first = new THREE.Mesh(geo, front);
+    first.renderOrder = 2;
+    pivot.add(first, new THREE.Mesh(geo, skins[i]));
     group.add(pivot);
     return pivot;
   });
@@ -84,7 +89,7 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
       const seen = smooth(clamp01((e - 0.12) / 0.6));
       p.visible = seen > 0.002;
       skins[i].opacity = seen;
-      skins[i].transparent = seen < 0.999;
+      skins[i].transparent = p.children[0].visible = seen < 0.999;
       // leaning back; then up on its feet
       p.rotation.x = -(1 - e) * 0.9;
       p.position.y = -cy - (1 - e) * 70;

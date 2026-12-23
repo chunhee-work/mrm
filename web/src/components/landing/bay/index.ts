@@ -21,7 +21,7 @@ import { clamp01, lerp, pulse, seg, smooth } from "./math";
 import { buildOutlines } from "./outlines";
 import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
-import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAhead, scanAt, scanLight, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
+import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAhead, scanAt, scanLight, squeezeFor, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
 import { buildSurface } from "./surface";
 
 /**
@@ -118,6 +118,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const sky = new THREE.HemisphereLight(look.lights.sky, look.lights.ground, look.lights.fill);
   const key = new THREE.DirectionalLight(look.lights.keyColor, look.lights.key);
   key.position.set(...look.lights.keyAt);
+  // a lamp that never comes on still costs every pixel of the car, so one the look has no use for is not there at all
+  key.visible = look.lights.key > 0;
   // one lamp in front of the logo, at the end
   const spare = new THREE.PointLight(0xffffff, 0, 7, 1.6);
   scene.add(sky, key, spare);
@@ -144,14 +146,16 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const outlines = buildOutlines(car.parts, { width: look.lines.width, feather: look.lines.feather, color: light(look.lines.color), warm: light(look.lines.warm), add: look.picture.blend === "add" }, ABOVE);
   const wheel = (n: string) => car.parts.find((p) => p.name === n)?.home ?? new THREE.Vector3();
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
-  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, !narrow);
+  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow);
   scene.add(room.group);
   const machine = buildConsole(narrow, casefile, casefileHero, look, env, ABOVE);
   scene.add(machine.group);
   const form = buildForm(look, narrow, ABOVE);
   scene.add(form.group);
   const bot = botFile ? buildBot(botFile) : buildFaceBot({ look: look.ball, env });
-  scene.add(bot.group, bot.key);
+  scene.add(bot.group);
+  bot.light.visible = look.ball.light + look.scan.lamp > 0;
+  if (!faceBot) scene.add(bot.key);
   const sheet = buildSheet(car.parts, look);
   sheet.mesh.layers.set(ABOVE);
   car.group.add(sheet.mesh);
@@ -243,7 +247,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       .addScaledVector(up, -(fy - 0.5 - cur.shift[1]) * h);
   }
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
-  const viewer: Viewer = { at: inFrame, tall, quat: camera.quaternion, up };
+  const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up };
 
   /** Where the ball has to stop so that, at the Scan stop, it stands at its place in the frame with the light on the damaged corner; and where in the frame it is when it leaves the car. */
   function findPerch() {
@@ -313,10 +317,12 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     form.group.scale.setScalar(formH);
     form.set(formUp, Array.from({ length: ROWS }, (_, i) => typedAt(t, i)), Array.from({ length: ROWS }, (_, i) => tickedAt(t, i)), seg(t, 0.83, 0.86));
 
+    viewer.squeeze = squeezeFor(W / H, narrow);
+    viewer.middle = 0.5 + cur.shift[1];
     machine.set(t, time, viewer);
 
     // ── the logo: the word stands up where the page keeps its place, swinging round to face you as it does
-    const wordUp = dock ? seg(t, 0.882, 0.955) : 0;
+    const wordUp = dock ? seg(t, 0.885, 0.955) : 0;
     logo.set(wordUp);
     if (dock && wordUp > 0) {
       inFrame(dock.cx / W, dock.cy / H, DOCK_DEPTH, logo.group.position);
@@ -448,7 +454,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit;
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
-    room.turn(spin, apart);
+    room.turn(spin, apart, lit);
     const there = 1 - seg(lit, 0.14, 1); // how much the light on the floor is with the machine
     // the higher the viewer stands the more floor is behind the car, so the light goes there from the wall
     const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.86, 0.97));

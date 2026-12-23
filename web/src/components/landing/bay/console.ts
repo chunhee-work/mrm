@@ -3,7 +3,7 @@ import { CAPPED } from "./hdr";
 import type { Look } from "./looks";
 import { clamp01, lerp, rng, seg, smooth } from "./math";
 import { buildPlinth } from "./plinth";
-import { machineLightAt } from "./stage";
+import { MACHINE, machineLightAt } from "./stage";
 
 /**
  * The machine that reads the case file (a plain white block with a slot in its top, see plinth.ts), and the file itself: a
@@ -13,8 +13,7 @@ import { machineLightAt } from "./stage";
  */
 
 const RAD = Math.PI / 180;
-/** where it stands: ahead of the car's nose, on the viewer's side, so the car is never behind it */
-const PLACE: [number, number, number] = [2.92, 0, -2.64];
+/** how far the machine is turned to the viewer */
 const TURN = -0.5;
 // the picture of the case file: 4 x 3 cells; six pages first, then six photos. The two sheets that hang nearest the
 // viewer have a sharper picture of their own (cells 12 and 13).
@@ -64,6 +63,8 @@ export type Viewer = {
   at(fx: number, fy: number, depth: number, out: THREE.Vector3): THREE.Vector3;
   /** how tall the frame is at that depth, in metres */
   tall(depth: number): number;
+  /** how much smaller things show in a window narrower than the one their places were chosen for, and the height in the frame they shrink towards */
+  squeeze: number; middle: number;
   quat: THREE.Quaternion;
   up: THREE.Vector3;
 };
@@ -80,7 +81,7 @@ export type Console = {
 
 export function buildConsole(narrow: boolean, casefile: THREE.Texture, hero: THREE.Texture, look: Look, env: THREE.Texture, layer: number): Console {
   const group = new THREE.Group();
-  group.position.set(...PLACE);
+  group.position.set(...MACHINE);
   group.rotation.y = TURN;
   const disposables: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
@@ -254,12 +255,13 @@ export function buildConsole(narrow: boolean, casefile: THREE.Texture, hero: THR
       // where it hangs: it is never quite still
       const drift = time * 0.0011 + seed[i];
       const sway = time ? 1 : 0;
-      viewer.at(sh.x + Math.sin(drift * 0.7) * 0.003 * sway, sh.y + Math.sin(drift) * 0.005 * sway, sh.depth, hang);
+      const y = lerp(viewer.middle, sh.y, viewer.squeeze);
+      viewer.at(sh.x + Math.sin(drift * 0.7) * 0.003 * sway, y + Math.sin(drift) * 0.005 * sway, sh.depth, hang);
       viewer.at(from[i].x, from[i].y, from[i].z, p);
       p.lerp(hang, arrive);
       quat.copy(viewer.quat).multiply(tmpQ.copy(spin[i]).slerp(rest[i], arrive));
       if (sway) quat.multiply(tmpQ.setFromEuler(eul.set(Math.sin(drift * 0.8) * 0.01, Math.sin(drift * 0.6 + 1) * 0.016, 0)));
-      const tall = viewer.tall(sh.depth) * sh.h;
+      const tall = viewer.tall(sh.depth) * sh.h * viewer.squeeze;
       const page = isPage(sh.cell);
       sc.set(tall * (page ? PAGE_ASPECT : PHOTO_ASPECT), tall, 1);
       let sink = 1;
