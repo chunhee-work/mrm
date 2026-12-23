@@ -362,12 +362,13 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
 // Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. In the wide setting: the hero
 // and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. Upright: at the top, under the bar.
 // A window wider than 16:9 shows more room at both sides of the same picture: there Upload stays beside the machine, off the car.
+// On a phone held sideways the words take more of the height: Upload ends higher there, and the hero starts nearer to the bar.
 // An upright tablet has the wide picture in the lower half of a tall stage: the words in the middle stand halfway between it and the bar.
 // The corner starts on the same line as the logo and the cards: 4.5% in, and in a window over 2400px as far in as `.stage-wrap`.
 const CORNER = "inset-x-5 top-[max(8%,60px)] wide:inset-x-[max(4.5%,calc(50%-1200px+4.5vw))] wide:top-[max(12%,60px)]";
 const PLACE = [
-  "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,60px)] tablet:top-[20%]",
-  "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[42%] wide:-translate-y-1/2",
+  "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,min(60px,18.5%))] tablet:top-[20%]",
+  "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[42%] wide:-translate-y-1/2 wide:[@media(max-height:480px)]:top-[calc(54%-33px)] wide:[@media(max-height:480px)]:-translate-y-full",
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
@@ -417,6 +418,9 @@ function Pieces({ line, className, together = false }: { line: string[]; classNa
   ));
 }
 
+// lower where the window is lowest (a small phone held sideways, with its browser's bars), so that it stays off the car's roof
+const STAGE_BUTTON = "btn-pill pointer-events-auto [@media(max-height:320px)]:h-9";
+
 function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
   // two lines on an upright phone, one line where there is the width for it
   const half = "block wide:inline";
@@ -429,7 +433,7 @@ function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string 
       </h1>
       <p data-bit="" className="hero-sub mt-2.5 text-balance text-mute wide:mt-[min(14px,1.8svh)]">{c.sub}</p>
       <div data-bit="" className="mt-4 wide:mt-[min(28px,3.4svh)]">
-        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+        <Link href={href} className={STAGE_BUTTON}>{cta}</Link>
       </div>
     </>
   );
@@ -458,7 +462,7 @@ function EndText({ word, line, cta, href, oRef, live = false }: { word: string; 
       </h2>
       <p data-bit="" className="mt-2 text-balance font-display text-[21px] font-semibold leading-[1.3] wide:mt-[min(10px,1.2svh)] wide:text-[clamp(19px,4.3svh,28px)]"><Pieces line={line} className="block wide:inline-block" together /></p>
       <div data-bit="" className="mt-5 wide:mt-[min(24px,3svh)]">
-        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+        <Link href={href} className={STAGE_BUTTON}>{cta}</Link>
       </div>
     </>
   );
