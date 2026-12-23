@@ -1,8 +1,6 @@
 import { getT } from "@/lib/i18n-server";
 import { pageMeta } from "@/lib/meta";
 import { SITE, showCompany, whatsappHref } from "@/lib/site";
-import { Arrow } from "@/components/icons";
-import ScanEdge from "@/components/scan-edge";
 
 export const generateMetadata = () => pageMeta("contact.title", { desc: "meta.d.contact" });
 
@@ -26,57 +24,59 @@ function IconMail() {
 export default async function Contact() {
   const { t } = await getT();
   const company = showCompany();
-  const mailCell = "group flex min-h-[150px] flex-col justify-between gap-6 bg-panel p-6 transition-colors hover:bg-panel2 lg:p-7";
+  const card = "group flex flex-col justify-between gap-12 rounded-[28px] bg-panel p-7 lg:min-h-[300px] lg:p-10";
+  const label = "text-[17px] tracking-[-0.022em] text-mute";
   return (
-    <div className="wrap pb-20 pt-12 lg:pb-28 lg:pt-20">
-      <h1 className="display font-display font-semibold tracking-tight text-[clamp(2.6rem,7.4vw,5.5rem)] text-fg">{t("contact.title")}</h1>
-      <p className="mt-5 max-w-[52ch] text-[17px] leading-relaxed text-mute lg:mt-7 lg:text-[19px]">{t("contact.sub")}</p>
+    <div className="phrases wrap pb-[90px] pt-12 lg:pb-36 lg:pt-20">
+      <h1 className="page-title">{t("contact.title")}</h1>
+      <p className="mt-4 text-balance text-[19px] leading-[1.38] text-mute md:mt-5 md:text-[21px]">{t("contact.sub")}</p>
 
       {/* ways in: WhatsApp always; email once the company details are real */}
-      <div className={`relative mt-9 grid gap-px overflow-hidden rounded-[28px] bg-hair lg:mt-12 ${company ? "lg:grid-cols-[1.6fr_1fr]" : ""}`}>
-        <ScanEdge />
-        {/* the whole block is the link; the button inside it is what says "press here" */}
-        <a href={whatsappHref(t("wa.msg"))} target="_blank" rel="noopener noreferrer" className="group flex flex-col gap-7 bg-panel p-6 transition-colors hover:bg-panel2 sm:flex-row sm:items-center sm:justify-between lg:p-7">
-          <span className="flex items-center gap-5">
-            <span className="shrink-0 text-ice"><IconChat /></span>
+      <div className={`mt-8 grid gap-5 lg:mt-12 ${company ? "lg:grid-cols-3" : ""}`}>
+        {/* the whole card is the link; the button inside it is what says "press here" */}
+        <a href={whatsappHref(t("wa.msg"))} target="_blank" rel="noopener noreferrer" className={`${card} ${company ? "lg:col-span-2" : ""}`}>
+          <IconChat />
+          <span className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
             <span>
-              <span className="block text-[15px] font-medium text-mute">{t("contact.chat")}</span>
-              <span className="display-2 num mt-1.5 block font-display font-semibold tracking-tight whitespace-nowrap text-[clamp(1.7rem,3.4vw,2.8rem)] text-fg">{SITE.whatsapp}</span>
+              <span className={`block ${label}`}>{t("contact.chat")}</span>
+              <span className="mt-1 block whitespace-nowrap font-display text-[clamp(30px,4vw,48px)] font-semibold leading-[1.1] tracking-[-0.01em]">{SITE.whatsapp}</span>
             </span>
-          </span>
-          <span className="btn-primary w-full shrink-0 sm:w-auto">
-            {t("contact.open")}
-            <Arrow className="transition-transform duration-200 group-hover:translate-x-1" />
+            <span className="btn-pill self-start group-hover:bg-icehi sm:self-auto">{t("contact.open")}</span>
           </span>
         </a>
         {company && (
-          <a href={`mailto:${SITE.email}`} className={mailCell}>
-            <span className="flex items-start justify-between text-link">
-              <IconMail />
-              <Arrow className="mt-1 transition-transform duration-200 group-hover:translate-x-1" />
-            </span>
+          <a href={`mailto:${SITE.email}`} className={card}>
+            <IconMail />
             <span>
-              <span className="block text-[15px] font-medium text-mute">{t("contact.write")}</span>
-              <span className="mt-1.5 block break-all text-[19px] font-medium text-fg">{SITE.email}</span>
+              <span className={`block ${label}`}>{t("contact.write")}</span>
+              <span className="mt-1 block font-display text-[21px] font-semibold leading-[1.3] text-link underline decoration-transparent underline-offset-4 transition-colors [overflow-wrap:anywhere] group-hover:decoration-link">{SITE.email}</span>
             </span>
           </a>
         )}
       </div>
 
-      {/* when someone answers */}
-      <dl className="mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[15px] leading-snug">
-        <dt className="note text-mute">{t("contact.hoursLabel")}</dt>
-        <dd className="text-fg">{t("contact.hours")}</dd>
-      </dl>
-
-      {/* who you are talking to */}
-      {company && (
-        <address className="mt-8 grid gap-px overflow-hidden rounded-[28px] bg-hair text-[15px] not-italic leading-snug text-fg sm:grid-cols-3 lg:mt-10 lg:grid-cols-[1fr_1.5fr_0.9fr]">
-          <div className="bg-panel px-6 py-5 font-semibold">{SITE.legalName}</div>
-          <div className="num bg-panel px-6 py-5">{t("footer.reg")} {SITE.regNo}</div>
-          <div className="bg-panel px-6 py-5">{SITE.address}</div>
-        </address>
-      )}
+      {/* when someone answers, and who you are talking to */}
+      <address className="mt-10 not-italic lg:mt-12">
+        <dl className="grid gap-x-5 gap-y-6 text-[17px] leading-[1.38] tracking-[-0.022em] sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <dt className="text-mute">{t("contact.hoursLabel")}</dt>
+            <dd className="mt-1 text-balance">{t("contact.hours")}</dd>
+          </div>
+          {company && (
+            <>
+              <div>
+                <dt className="text-mute">{t("contact.company")}</dt>
+                <dd className="mt-1">{SITE.legalName}</dd>
+                <dd>{t("footer.reg")} <span className="num inline-block">{SITE.regNo}</span></dd>
+              </div>
+              <div>
+                <dt className="text-mute">{t("contact.office")}</dt>
+                <dd className="mt-1">{SITE.address}</dd>
+              </div>
+            </>
+          )}
+        </dl>
+      </address>
     </div>
   );
 }

@@ -1,89 +1,99 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { appOriginFor } from "@/lib/hosts";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { HomeCopy } from "@/lib/home-copy";
 import InView from "@/components/in-view";
-import { Arrow, IconApprove, IconCells, IconKey, IconShield, Tick } from "@/components/icons";
+import { IconApprove, IconCells, IconKey, IconShield, Tick } from "@/components/icons";
 
 type C = HomeCopy;
 const css = (v: Record<string, string>) => v as CSSProperties;
 
-const SECTION = "wrap grid gap-y-10 py-24 lg:grid-cols-12 lg:gap-x-12 lg:py-36";
-// the same block as the first thing on a page of its own
-const PAGE = "wrap grid gap-y-10 pb-24 pt-12 lg:grid-cols-12 lg:gap-x-12 lg:pb-36 lg:pt-20";
-const HEAD = "display-2 text-[clamp(2.2rem,4vw,3.6rem)] text-fg";
+// Brand guide: white cards with 28px corners on the grey band, no border, no shadow, 20px between them.
+const CARD = "rounded-[28px] bg-panel p-7 lg:p-10";
+// the landing page's two rows of cards: narrower on a small laptop, and the same in both rows, so their words start on one line
+const HOME = "rounded-[28px] bg-panel p-7 lg:p-8 min-[1400px]:p-10";
+// a section of an information page: its heading on the left, the matter on the right; `page`: the first thing on a page of its own
+const SECTION = "wrap grid gap-y-8 pt-14 lg:grid-cols-12 lg:gap-x-5 lg:pt-[90px]";
+const PAGE = "wrap grid gap-y-8 pt-12 lg:grid-cols-12 lg:gap-x-5 lg:pt-20";
+const HEAD = "text-balance font-display font-semibold text-[clamp(32px,3.4vw,48px)] leading-[1.08] tracking-[-0.01em]";
 
-export function Seam() {
-  return <div className="wrap" aria-hidden="true"><div className="reg-rule" /></div>;
-}
-
-/** Time per case, drawn to scale: two light bars on the same 20-minute floor. */
-export function Proof({ c }: { c: C["time"] }) {
-  const fig = "display num text-[clamp(4.5rem,13vw,8.5rem)] leading-[0.82]";
-  const unit = "display-2 text-[clamp(1.4rem,2.6vw,2.25rem)]";
-  const lbl = "note uppercase tracking-[0.16em]";
+/** The small blue mark after a line that leads somewhere. Kept on the line of the last word. A Chinese mark at the end brings its own gap. */
+function Chevron({ after }: { after: string }) {
   return (
-    <section id="after-journey" aria-labelledby="proof-h" className="wrap scroll-mt-20 py-20 lg:py-28">
-      <h2 id="proof-h" className="sr-only">{c.title}</h2>
-      <InView className="grid gap-14 lg:grid-cols-2 lg:gap-x-16 lg:gap-y-16">
-        <div>
-          <p className={`${lbl} text-mute`}>{c.handLabel}</p>
-          <p className="mt-3 flex items-baseline gap-3 text-mute">
-            <span className={fig}>{c.handValue}</span>
-            <span className={unit}>{c.unit}</span>
-          </p>
-          {/* 0 to 15 solid, 15 to 20 fading: "15 to 20" */}
-          <div className="mt-6 h-[6px] w-full rounded-full bg-hair" aria-hidden="true">
-            <div className="lightbar h-full rounded-full" style={css({ "--to": "100%", "--t": "1.8s", background: "linear-gradient(90deg, #5A6573 0, #5A6573 75%, rgba(90,101,115,0.25) 100%)" })} />
-          </div>
-        </div>
-        <div>
-          <p className={`${lbl} text-ice`}>{c.autoLabel}</p>
-          <p className="mt-3 flex items-baseline gap-3 text-ice">
-            <span className={fig}>{c.autoValue}</span>
-            <span className={unit}>{c.unit}</span>
-          </p>
-          <div className="mt-6 flex items-center gap-4" aria-hidden="true">
-            <div className="h-[6px] w-full rounded-full bg-hair">
-              {/* 5 of 20 minutes; the first fifth of it (1 minute) is the user's */}
-              <div className="lightbar h-full rounded-full shadow-[0_0_18px_rgba(191,233,255,0.6)]" style={css({ "--to": "25%", "--t": "0.6s", "--w": "1.8s", background: "linear-gradient(90deg, #FFB020 0, #FFB020 20%, #BFE9FF 20%)" })} />
-            </div>
-          </div>
-          <p className="mt-4 flex items-center gap-2.5 text-[15px] font-medium text-fg lg:text-[17px]">
-            <span className="h-[10px] w-[10px] shrink-0 rounded-[2px] bg-amber" aria-hidden="true" />
-            {c.yours}
-          </p>
-        </div>
-        <p className="flex flex-col gap-4 text-[18px] font-medium leading-snug text-fg sm:flex-row sm:items-center sm:gap-5 lg:col-span-2 lg:text-[21px]">
-          <span className="flex shrink-0 gap-[4px]" aria-hidden="true">
-            {Array.from({ length: 12 }, (_, i) => <span key={i} className="pip h-[14px] w-[14px] rounded-[2px] bg-go" style={css({ "--w": `${2400 + i * 70}ms` })} />)}
-          </span>
-          {c.proof}
-        </p>
-      </InView>
-    </section>
+    <svg className={`relative -top-[0.04em] inline-block h-[0.66em] w-[0.38em] text-link ${/[。？！]$/.test(after) ? "" : "ml-[0.32em]"}`} viewBox="0 0 7 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5-5 5" />
+    </svg>
   );
 }
 
-/** The three steps, in order, as the top of the "How it works" page. */
-export function Steps({ c }: { c: C["how"] }) {
+/** The quiet way on beside a button: a blue link with the small mark after it. */
+export function GoLink({ href, children }: { href: string; children: string }) {
   return (
-    <section aria-labelledby="how-h" className="wrap pb-6 pt-12 lg:pb-10 lg:pt-20">
-      <h1 id="how-h" className="display text-[clamp(2.6rem,7.4vw,5.5rem)] text-fg">{c.title}</h1>
-      <InView>
-        <ol className="mt-10 grid gap-px overflow-hidden rounded-[3px] border border-hair bg-hair sm:grid-cols-3 lg:mt-14">
-          {c.steps.map((s, i) => (
-            <li key={s.name} className="flex min-h-[180px] flex-col justify-between bg-panel p-6 lg:min-h-[260px] lg:p-9">
-              <span className="jd-num text-[clamp(3.6rem,7vw,6rem)]" aria-hidden="true"><span className="jd-num-line">{i + 1}</span></span>
-              <span>
-                <span className="display-2 block text-[clamp(1.7rem,2.6vw,2.4rem)] text-fg"><span className="sr-only">{i + 1}. </span>{s.name}</span>
-                <span className="mt-2 block text-[16px] leading-snug text-mute lg:text-[17px]">{s.line}</span>
+    <Link href={href} className="inline-flex h-11 items-center whitespace-nowrap text-[17px] tracking-[-0.022em] text-link underline decoration-transparent underline-offset-4 transition-colors hover:decoration-link">
+      {children}<Chevron after={children} />
+    </Link>
+  );
+}
+
+/** One way to do a case: its name, its time in big figures, and that time as a bar on a track that is 20 minutes long. */
+function Time({ label, value, unit, tone, bar, note }: { label: string; value: string; unit: string; tone: { label: string; value: string }; bar: ReactNode; note?: ReactNode }) {
+  return (
+    <div>
+      <dt className={`text-[17px] font-semibold tracking-[-0.022em] first-letter:uppercase ${tone.label}`}>{label}</dt>
+      <dd className={`mt-0.5 ${tone.value}`}>
+        {/* pulled left a little: big figures carry more air at their side than the small label above them */}
+        <span className="-ml-[0.045em] font-display text-[clamp(64px,7.4vw,104px)] font-semibold leading-none tracking-[-0.015em]">{value}</span>
+        <span className="font-display text-[28px] font-semibold"> {unit}</span>
+      </dd>
+      <dd className="relative isolate mt-4 flex h-3 overflow-hidden rounded-full bg-hairsoft lg:mt-5" aria-hidden="true">
+        {bar}
+        <span className="track-lid absolute inset-0 bg-hairsoft" />
+      </dd>
+      {note}
+    </div>
+  );
+}
+
+/** Time per case, drawn to scale, and the batch it was measured on. Both bars fill together at one speed: a second is ten minutes. */
+export function Proof({ c }: { c: C["time"] }) {
+  return (
+    <section id="after-journey" aria-labelledby="proof-h" className="phrases stage-wrap -scroll-mt-[84px] pt-14 lg:pt-[90px]">
+      <h2 id="proof-h" className={HEAD}>{c.title}</h2>
+      <div className="mt-6 grid gap-5 lg:mt-9 lg:grid-cols-3">
+        <InView className={`${HOME} lg:col-span-2`}>
+          <dl className="grid gap-10 lg:gap-12">
+            <Time
+              label={c.handLabel} value={c.handValue} unit={c.unit} tone={{ label: "text-mute", value: "text-[#86868b]" }}
+              // 0 to 15 solid, 15 to 20 lighter: "15 to 20"
+              bar={<><span className="w-3/4 bg-[#86868b]" /><span className="w-1/4 bg-[#c7c7cc]" /></>}
+            />
+            <Time
+              label={c.autoLabel} value={c.autoValue} unit={c.unit} tone={{ label: "text-fg", value: "text-fg" }}
+              // 5 of the 20 minutes; the first of them is the user's
+              bar={<span className="flex w-1/4 overflow-hidden rounded-full"><span className="w-1/5 bg-amber" /><span className="flex-1 bg-fg" /></span>}
+              note={
+                <dd className="mt-4 flex items-center gap-2.5 text-[17px] tracking-[-0.022em]">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber" aria-hidden="true" />
+                  {c.yours}
+                </dd>
+              }
+            />
+          </dl>
+        </InView>
+        <InView className={`${HOME} flex flex-col justify-between gap-10 sm:max-lg:flex-row sm:max-lg:items-center`}>
+          {/* twelve cases, done one after another */}
+          <div className="grid w-max shrink-0 grid-cols-4 gap-3" aria-hidden="true">
+            {Array.from({ length: 12 }, (_, i) => (
+              <span key={i} className="relative h-7 w-7 rounded-full bg-hairsoft">
+                <span className="lit absolute inset-0 grid place-items-center rounded-full bg-go text-white" style={css({ "--w": `${300 + i * 110}ms` })}><Tick className="h-5 w-5 [stroke-linecap:round] [stroke-linejoin:round]" /></span>
               </span>
-            </li>
-          ))}
-        </ol>
-      </InView>
+            ))}
+          </div>
+          {/* a number stays on the line of the word it counts */}
+          <p className="max-w-[24ch] text-balance font-display text-[24px] font-semibold leading-[1.2]">{c.proof.replace(/(\d) /g, "$1\u00a0")}</p>
+        </InView>
+      </div>
     </section>
   );
 }
@@ -91,22 +101,23 @@ export function Steps({ c }: { c: C["how"] }) {
 /** The way from the home page to the three pages that hold the detail. Each card says what is behind it in that page's own words. */
 export function More({ c, label }: { c: C; label: string }) {
   const cards = [
-    { href: "/how-it-works", name: c.how.title, line: c.how.steps.map((s) => s.name).join(" · ") },
-    { href: "/security", name: c.security.title, line: c.security.items[0].name },
-    { href: "/faq", name: c.faq.title, line: c.faq.items[0].q },
+    { href: "/how-it-works", pic: "how", name: c.how.title, line: c.how.steps.map((s) => s.name).join(" · ") },
+    { href: "/security", pic: "security", name: c.security.title, line: c.security.items[0].name },
+    { href: "/faq", pic: "faq", name: c.faq.title, line: c.faq.items[0].q },
   ];
   return (
-    <section aria-labelledby="more-h" className="wrap pb-24 lg:pb-32">
+    <section aria-labelledby="more-h" className="phrases stage-wrap py-14 lg:py-[90px]">
       <h2 id="more-h" className="sr-only">{label}</h2>
-      <ul className="relative grid gap-px overflow-hidden rounded-[3px] border border-hair bg-hair md:grid-cols-3">
+      <ul className="grid gap-5 lg:grid-cols-3">
         {cards.map((k) => (
           <li key={k.href} className="flex">
-            <Link href={k.href} className="group flex min-h-[150px] w-full flex-col justify-between bg-panel p-6 transition-colors hover:bg-panel2 lg:min-h-[220px] lg:p-9">
-              <span className="flex items-start justify-between gap-4">
-                <span className="display-2 text-[clamp(1.7rem,2.6vw,2.4rem)] text-fg transition-colors group-hover:text-ice">{k.name}</span>
-                <Arrow className="mt-2 shrink-0 text-ice transition-transform duration-200 group-hover:translate-x-1" />
-              </span>
-              <span className="mt-6 block text-[16px] leading-snug text-mute lg:text-[17px]">{k.line}</span>
+            <Link href={k.href} className="group flex w-full flex-col overflow-hidden rounded-[28px] bg-panel sm:max-lg:flex-row">
+              <div className="px-7 pb-3 pt-7 sm:max-lg:w-1/2 sm:max-lg:pb-7 lg:px-8 lg:pt-8 min-[1400px]:px-10 min-[1400px]:pt-10">
+                <h3 className="font-display text-[28px] font-semibold leading-[1.14]">{k.name}</h3>
+                <p className="mt-1.5 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{k.line}<Chevron after={k.line} /></p>
+              </div>
+              {/* the picture's own ground is white, so it melts into the card and runs out over its lower edge */}
+              <img src={`/landing/card-${k.pic}.webp`} alt="" width={1200} height={900} loading="lazy" decoding="async" className="mt-auto h-auto w-full transition-transform duration-300 ease-out group-hover:scale-[1.02] motion-reduce:transition-none sm:max-lg:w-1/2" />
             </Link>
           </li>
         ))}
@@ -115,22 +126,43 @@ export function More({ c, label }: { c: C; label: string }) {
   );
 }
 
+/** The three steps, in order, as the top of the "How it works" page. */
+export function Steps({ c }: { c: C["how"] }) {
+  return (
+    <section aria-labelledby="how-h" className="phrases wrap pt-12 lg:pt-20">
+      <h1 id="how-h" className="page-title">{c.title}</h1>
+      <ol className="mt-8 grid gap-5 md:grid-cols-3 lg:mt-12">
+        {c.steps.map((s, i) => (
+          <li key={s.name} className={`${CARD} flex flex-col justify-between gap-8 md:min-h-[240px] lg:min-h-[320px]`}>
+            <span className="font-display text-[40px] font-semibold leading-none text-[#86868b] lg:text-[56px]" aria-hidden="true">{i + 1}</span>
+            <div>
+              <h2 className="font-display text-[28px] font-semibold leading-[1.14] lg:text-[40px] lg:leading-[1.1]">{s.name}</h2>
+              <p className="mt-2 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{s.line}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** Everything that is keyed: a checklist that ticks itself. */
 export function Keyed({ c }: { c: C["keyed"] }) {
+  const row = "flex min-h-16 items-center justify-between gap-4 border-b border-hair text-[17px] tracking-[-0.022em] last:border-0 sm:[&:nth-last-child(2)]:border-0";
   return (
-    <section aria-labelledby="keyed-h" className={SECTION}>
+    <section aria-labelledby="keyed-h" className={`phrases ${SECTION}`}>
       <h2 id="keyed-h" className={`${HEAD} lg:col-span-4`}>{c.title}</h2>
-      <InView className="lg:col-span-8">
-        <ul className="grid border-t border-hair sm:grid-cols-2">
+      <InView className="rounded-[28px] bg-panel px-7 py-3 lg:col-span-8 lg:px-10 lg:py-5">
+        <ul className="grid sm:grid-cols-2 sm:gap-x-10">
           {c.items.map((it, i) => (
-            <li key={it} className="flex min-h-[64px] items-center justify-between gap-4 border-b border-hair sm:odd:pr-8 sm:even:border-l sm:even:pl-8 lg:min-h-[72px]">
-              <span className="display-3 text-[18px] text-fg lg:text-[20px]">{it}</span>
-              <span className="text-go" style={css({ "--w": `${i * 90}ms` })}><Tick className="h-[20px] w-[20px]" draw /></span>
+            <li key={it} className={row}>
+              <span className="text-balance">{it}</span>
+              <span className="text-go" style={css({ "--w": `${i * 90}ms` })}><Tick className="h-[18px] w-[18px]" draw /></span>
             </li>
           ))}
-          <li className="flex min-h-[64px] items-center justify-between gap-4 border-b border-go bg-gotint px-4 sm:pl-8 lg:min-h-[72px]">
-            <span className="display-3 text-[18px] text-go lg:text-[20px]">{c.signoff}</span>
-            <span className="text-go" style={css({ "--w": "900ms" })}><Tick className="h-[22px] w-[22px]" draw /></span>
+          <li className={`${row} font-semibold`}>
+            {c.signoff}
+            <span className="-mr-[3px] grid h-6 w-6 place-items-center rounded-full bg-go text-white" style={css({ "--w": "900ms" })}><Tick className="h-3 w-3" draw /></span>
           </li>
         </ul>
       </InView>
@@ -141,16 +173,17 @@ export function Keyed({ c }: { c: C["keyed"] }) {
 export function Security({ c, page = false }: { c: C["security"]; page?: boolean }) {
   const icons = [<IconKey key="k" />, <IconCells key="c" />, <IconShield key="s" />, <IconApprove key="a" />];
   const H = page ? "h1" : "h2";
+  const N = page ? "h2" : "h3";
   return (
-    <section id="security" aria-labelledby="security-h" className={page ? PAGE : SECTION}>
-      <H id="security-h" className={`${HEAD} lg:col-span-4`}>{c.title}</H>
-      <ul className="grid gap-px overflow-hidden rounded-[3px] border border-hair bg-hair sm:grid-cols-2 lg:col-span-8">
+    <section id="security" aria-labelledby="security-h" className={`phrases ${page ? PAGE : SECTION}`}>
+      <H id="security-h" className={`${page ? "page-title lg:col-span-12" : `${HEAD} lg:col-span-4`}`}>{c.title}</H>
+      <ul className={`grid gap-5 sm:grid-cols-2 ${page ? "lg:col-span-12 lg:mt-4" : "lg:col-span-8"}`}>
         {c.items.map((it, i) => (
-          <li key={it.name} className="flex gap-5 bg-panel p-6 sm:flex-col sm:gap-0 sm:p-8 lg:p-10">
-            <span className="shrink-0 text-ice">{icons[i]}</span>
+          <li key={it.name} className={`${CARD} flex gap-5 sm:flex-col sm:gap-14`}>
+            <span className="shrink-0">{icons[i]}</span>
             <div>
-              <h3 className="display-3 text-[20px] text-fg sm:mt-8 lg:text-[23px]">{it.name}</h3>
-              <p className="mt-2 max-w-[34ch] text-[16px] leading-snug text-mute lg:text-[17px]">{it.line}</p>
+              <N className="text-balance font-display text-[21px] font-semibold leading-[1.19] lg:text-[28px] lg:leading-[1.14]">{it.name}</N>
+              <p className="mt-2 max-w-[42ch] text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{it.line}</p>
             </div>
           </li>
         ))}
@@ -163,18 +196,18 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
   const H = page ? "h1" : "h2";
   return (
     <section id="faq" aria-labelledby="faq-h" className={page ? PAGE : SECTION}>
-      <H id="faq-h" className={`${HEAD} lg:col-span-4`}>{c.title}</H>
-      <div className="faq lg:col-span-8">
+      <H id="faq-h" className={`${page ? "page-title" : HEAD} lg:col-span-4`}>{c.title}</H>
+      <div className="faq rounded-[28px] bg-panel px-7 py-2 lg:col-span-8 lg:px-10 lg:py-4">
         {c.items.map((it) => (
-          <details key={it.q} className="group border-t border-hair last:border-b">
-            <summary className="flex min-h-[68px] items-center justify-between gap-6 py-4 lg:min-h-[80px]">
-              <span className="display-3 text-[19px] text-fg group-open:text-ice lg:text-[22px]">{it.q}</span>
-              <svg className="shrink-0 text-ice" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <details key={it.q} className="border-b border-hair last:border-0">
+            <summary className="flex min-h-[68px] items-center justify-between gap-6 py-4 lg:min-h-[76px]">
+              <span className="phrases text-balance font-display text-[19px] font-semibold leading-[1.21] tracking-[0.004em] lg:text-[21px]">{it.q}</span>
+              <svg className="shrink-0 text-link" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <path d="M1 9h16" />
                 <path className="pm-v" d="M9 1v16" />
               </svg>
             </summary>
-            <p className="max-w-[58ch] pb-7 text-[17px] leading-relaxed text-mute">{it.a}</p>
+            <p className="max-w-[60ch] text-pretty pb-7 text-[17px] leading-[1.47] tracking-[-0.022em] text-mute">{it.a}</p>
           </details>
         ))}
       </div>
@@ -182,23 +215,16 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
   );
 }
 
-/** The last screen: the light comes back on, one button. */
+/** The last thing on an information page: one line, one button. A step smaller than the page's own title. */
 export async function Closing({ c, authed, labels }: { c: C["closing"]; authed: boolean; labels: { start: string; cases: string } }) {
   // on the marketing domain the account pages are on the app host: link straight there (a relative link is prefetched across hosts and fails)
   const app = appOriginFor((await headers()).get("host"));
   return (
-    <section aria-labelledby="closing-h" className="relative overflow-hidden border-t border-hair">
-      <span className="scan-edge" aria-hidden="true" />
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ backgroundImage: "radial-gradient(60% 90% at 50% 0%, rgba(191,233,255,0.16), rgba(191,233,255,0.04) 45%, transparent 75%)" }} />
-      <div className="wrap relative flex flex-col items-start gap-10 py-28 lg:py-44">
-        <h2 id="closing-h" className="display max-w-[13ch] text-balance text-[clamp(3rem,8.4vw,8.5rem)] text-fg">{c.title}</h2>
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-          <Link href={app + (authed ? "/dashboard" : "/signup")} className="btn-primary !h-14 !px-8 !text-[16px]">
-            {authed ? labels.cases : labels.start}
-            <Arrow />
-          </Link>
-          <Link href="/contact" className="btn-quiet">{c.talk}</Link>
-        </div>
+    <section aria-labelledby="closing-h" className="phrases wrap py-[90px] text-center lg:py-36">
+      <h2 id="closing-h" className="mx-auto max-w-[32ch] text-balance font-display text-[clamp(34px,3.9vw,56px)] font-semibold leading-[1.08] tracking-[-0.01em]">{c.title}</h2>
+      <div className="mt-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-1 lg:mt-9">
+        <Link href={app + (authed ? "/dashboard" : "/signup")} className="btn-pill">{authed ? labels.cases : labels.start}</Link>
+        <GoLink href="/contact">{c.talk}</GoLink>
       </div>
     </section>
   );

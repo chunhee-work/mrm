@@ -274,3 +274,11 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 
 ## 2026-12-23: Health no longer asks for EXT_CONNECT on the website
 - The website's `EXT_CONNECT` only opens the old in-page Merimen window (`/connection`, `/api/ext/browser/*`), off since 2026-11-21. The first-page details card saves the login without it. With it on, the 5-minute sweep would query Neon and keep it awake. The Mac mini worker reads its own `EXT_CONNECT`; the website cannot see that one.
+
+## 2026-12-23: the public pages follow the brand guide (docs/brand-guide.md)
+- The landing page keeps its dark 3D stage; the part under it and every other public page is light. `.light-part` (`globals.css`) is the `.theme-light` token set for one part of a dark page: `:root:has(.theme-light)` would have turned the document behind the stage white as well. The top bar watches `[data-light-part]` (IntersectionObserver) and changes colour when that part slides under it.
+- The pinned section is 725svh: five screens for the four moves, a quarter of a screen in which the finished picture stands still, one screen in which the light part slides up over it (`.light-sheet`, css only). `journey.tsx` divides by `height - 2.25 stages`: change the two together. The scene stops drawing once it is covered.
+- The big type on the stage follows the window's width and height, so a block of words stays in its own place beside the picture; Malay is set a step smaller, a Chinese line breaks only after a mark.
+- One web font is left (Inter, for devices without SF Pro). Outlined, glowing and gradient lettering, square buttons and the shades behind the words are gone.
+- `scripts/landing-posters.mjs` pictures the stage without bar, button, light part and words: the still version lays the real words over it. Run it again after every change of the scene.
+- The still pictures lie exactly where the live scene draws the same thing (`.poster` in `globals.css`, `MIDDLE` in `journey.tsx` = 0.5 + the cameras' `shift`), so nothing jumps when the 3D takes over. They used to be cropped to the window: on an iPhone in Safari the car shrank by a fifth at that moment. The script now makes them in four shapes of window (16:9, wide, full-screen phone, phone with its browser's bars): the ball, the sheets and the form keep their distance from the window's edge, so one picture cannot fit all.

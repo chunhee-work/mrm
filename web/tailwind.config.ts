@@ -12,9 +12,8 @@ export default {
     extend: {
       colors: {
         // Two sets of the same tokens (values in globals.css, as CSS variables):
-        // "Night Bay", an inspection bay at night, for the landing and the public site,
-        // and a white working set (.theme-light) for the signed-in app and the account pages.
-        // One light (ice) does the looking, amber marks what needs attention, green only ever means done.
+        // the dark stage, for the landing page's 3D room, and the white set of the brand guide (.theme-light, .light-part)
+        // for everything else. Amber marks what needs attention, green only ever means done.
         bay: v("bay"), // the room — page
         panel: v("panel"), // raised surface — cards, inputs, menus
         panel2: v("panel2"), // second level — hover, wells
@@ -24,13 +23,13 @@ export default {
         hairsoft: v("hairsoft"), // faint grid
         fg: v("fg"), // text
         mute: v("mute"), // secondary text
-        ice: v("ice"), // primary buttons, links, focus (the scan light at night, ink on white)
+        ice: v("ice"), // primary buttons, focus (white on the dark stage, ink on white)
         icehi: v("icehi"), // a primary button under the pointer
         icetint: v("icetint"), // quiet fill
         onice: v("onice"), // text on a primary (ice) button
         link: v("link"), // inline links
         band: v("band"), // heading strip inside a white card
-        scan: v("scan"), // the scan light as a colour accent: progress, the lit edge of a panel
+        scan: v("scan"), // a blue accent: progress
         amber: v("amber"), // damaged / needs attention / being keyed / error
         ambertint: v("ambertint"),
         go: v("go"), // done
@@ -40,8 +39,6 @@ export default {
         // Brand guide: SF Pro, shown through the system stack (it may not be shipped as a web font);
         // other devices fall back to Helvetica Neue / Arial. Chinese falls back to system CJK fonts.
         display: [...sf("Display"), ...cjk, "sans-serif"],
-        // the wordmark's own typeface, for the landing page's big lettering
-        brand: ["var(--font-brand)", ...cjk, "system-ui", "sans-serif"],
         sans: [...sf("Text"), ...cjk, "sans-serif"],
         mono: ["ui-monospace", '"SF Mono"', "SFMono-Regular", "Menlo", "Consolas", ...cjk, "monospace"],
       },

@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type React from "react";
 import Link from "next/link";
-import type { JourneyCopy } from "@/lib/landing-copy";
+import { gap, type JourneyCopy } from "@/lib/landing-copy";
 import { Wordmark } from "@/components/brand-mark";
 import { canDrawLive3D } from "@/lib/gpu";
 
@@ -12,6 +12,7 @@ import { canDrawLive3D } from "@/lib/gpu";
  * The whole picture is a pure function of one number `t` in [0, 1]; scrolling only moves `t`.
  * Each stretch between two stops takes the same scroll distance and eases in and out, so the
  * camera arrives, rests and leaves: point to point.
+ * After the last stop the stage stays pinned while the light part of the page slides up over it.
  *
  * With reduced motion, or when there is no graphics card to draw on (no WebGL, or WebGL drawn on the
  * processor), the same five frames are shown as still pictures in an ordinary page (mode "still").
@@ -20,14 +21,17 @@ import { canDrawLive3D } from "@/lib/gpu";
  */
 
 const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
-// For each block: fade in from a to b, hold, fade out from c to d (in t).
+// For each block of words: come in from a to b, hold, leave from c to d (in t). No two are ever on the screen together,
+// and each is gone before the picture moves into its place.
 const WINDOWS: [number, number, number, number][] = [
   [-1, -1, 0.045, 0.105],
-  [0.125, 0.18, 0.27, 0.325],
-  [0.37, 0.43, 0.52, 0.575],
+  [0.125, 0.18, 0.25, 0.29],
+  [0.37, 0.43, 0.49, 0.53],
   [0.62, 0.68, 0.775, 0.83],
   [0.9, 0.96, 2, 2],
 ];
+// where each of the four progress dots becomes the current one (the last value only closes the list)
+const MARKS = [0.1, 0.33, 0.56, 0.84, 1.1];
 
 // how long the scene keeps breathing with nobody touching the page
 const IDLE_MS = 60_000;
@@ -49,21 +53,23 @@ function tOfScroll(p: number) {
 type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; degrade(): boolean; dispose(): void };
 type Mode = "boot" | "live" | "still";
 
-export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta: string; href: string; poster: { desktop: string[]; mobile: string[] } }) {
+export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const blockRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const segRefs = useRef<(HTMLSpanElement | null)[]>([]);
-  const railRef = useRef<HTMLDivElement>(null);
+  const seenRef = useRef<HTMLDivElement>(null);
+  const dotRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const dotsRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
-  const shadeRefs = useRef<(HTMLDivElement | null)[]>([]);
   const oRef = useRef<SVGGElement>(null);
+  const repaint = useRef<(() => void) | null>(null);
   const [mode, setMode] = useState<Mode>("boot");
 
   useEffect(() => {
     const section = sectionRef.current;
     const canvas = canvasRef.current;
-    if (!section || !canvas) return;
+    const stage = canvas?.parentElement;
+    if (!section || !canvas || !stage) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setMode("still"); return; }
     // ?still=1: no loop and no idle motion; a script sets t and reads the frame (used to render the posters)
     const capture = new URLSearchParams(window.location.search).has("still");
@@ -80,57 +86,26 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
     let last = 0;
     let slow = 0;
 
-    // the moving pieces of each block, looked up once
-    const parts = blockRefs.current.map((el) => el ? {
-      chars: Array.from(el.querySelectorAll<HTMLElement>("[data-ch]")),
-      fill: el.querySelector<HTMLElement>("[data-fill]"),
-      num: el.querySelector<HTMLElement>("[data-num]"),
-      rule: el.querySelector<HTMLElement>("[data-rule]"),
-      line: el.querySelector<HTMLElement>("[data-line]"),
-    } : null);
-
     const paint = (tt: number) => {
       for (let i = 0; i < 5; i++) {
         const el = blockRefs.current[i];
         if (!el) continue;
         const [wa, wb, wc, wd] = WINDOWS[i];
-        const a = alphaAt(tt, WINDOWS[i]);
-        const pt = parts[i];
-        const animated = !!pt && pt.chars.length > 0;
-        el.style.visibility = a < 0.01 ? "hidden" : "visible";
-        if (!animated) {
-          // the hero: arrives from below, leaves upward, the same direction the page is moving
-          el.style.opacity = a.toFixed(3);
-          el.style.transform = `translate3d(0, ${((1 - a) * (tt < wb ? 28 : -28)).toFixed(1)}px, 0)`;
-        } else if (pt) {
-          // a step: its number lands, its word rises letter by letter out of a slot, a rule draws, the line follows.
-          // It leaves the same way, upward. All of it is tied to the scroll, so it plays backwards too.
-          const inP = wb <= wa ? 1 : clamp01((tt - wa) / (wb - wa));
-          const outP = wd <= wc ? 0 : clamp01((tt - wc) / (wd - wc));
-          el.style.opacity = Math.min(1, inP * 4, (1 - outP) * 4).toFixed(3);
-          const n = pt.chars.length;
-          for (let j = 0; j < n; j++) {
-            const lag = (j / n) * 0.6;
-            const up = smooth(clamp01(inP * 1.6 - lag));
-            const off = smooth(clamp01(outP * 1.6 - lag));
-            pt.chars[j].style.transform = `translate3d(0, ${((1 - up) * 108 - off * 108).toFixed(1)}%, 0)`;
-          }
-          const land = smooth(inP);
-          if (pt.num) {
-            pt.num.style.opacity = (land * (1 - smooth(outP))).toFixed(3);
-            pt.num.style.transform = `translate3d(${((1 - land) * -26).toFixed(1)}px, ${(-smooth(outP) * 30).toFixed(1)}px, 0) scale(${(1 + (1 - land) * 0.22).toFixed(3)})`;
-          }
-          // the number fills with light while you stay on its step
-          if (pt.fill) pt.fill.style.clipPath = `inset(${((1 - smooth(clamp01((tt - wb + 0.02) / Math.max(0.01, Math.min(wc, 1) - wb + 0.02)))) * 100).toFixed(1)}% 0 0 0)`;
-          if (pt.rule) pt.rule.style.transform = `scaleX(${(smooth(clamp01(inP * 1.5 - 0.3)) * (1 - smooth(outP))).toFixed(3)})`;
-          if (pt.line) {
-            const k = smooth(clamp01(inP * 2 - 1)) * (1 - smooth(clamp01(outP * 2)));
-            pt.line.style.opacity = k.toFixed(3);
-            pt.line.style.transform = `translate3d(0, ${((1 - k) * (outP > 0 ? -14 : 14)).toFixed(1)}px, 0)`;
-          }
-        }
-        const shade = shadeRefs.current[i];
-        if (shade) shade.style.opacity = a.toFixed(3);
+        const on = alphaAt(tt, WINDOWS[i]) >= 0.01;
+        // a block nobody sees keeps its words for a screen reader, but not its link (see the class on the block)
+        el.toggleAttribute("data-on", on);
+        el.style.opacity = on ? "1" : "0";
+        if (!on) continue;
+        // its pieces rise into place one after another and leave together, upward: the way the page is moving.
+        // All of it is tied to the scroll, so it plays backwards too. Looked up each time: another language has other pieces.
+        const bits = el.querySelectorAll<HTMLElement>("[data-bit]");
+        const inP = wb <= wa ? 1 : (tt - wa) / (wb - wa);
+        const out = wd <= wc ? 0 : smooth(clamp01((tt - wc) / (wd - wc)));
+        bits.forEach((bit, j) => {
+          const up = smooth(clamp01(inP * (1 + 0.4 * (bits.length - 1)) - 0.4 * j));
+          bit.style.opacity = (up * (1 - out)).toFixed(3);
+          bit.style.transform = `translate3d(0, ${((1 - up - out) * 20).toFixed(1)}px, 0)`;
+        });
       }
       const end = alphaAt(tt, WINDOWS[4]);
       // the ending's logo is an object in the 3D room; the page only keeps its place, and tells the room where that is
@@ -141,18 +116,34 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
         const c = canvas.getBoundingClientRect();
         bay.setDock(r.width > 0 ? { cx: r.left + r.width / 2 - c.left, cy: r.top + r.height / 2 - c.top, w: r.width, by: b.top + b.height / 2 - c.top, bh: b.height } : null);
       }
-      const rail = railRef.current;
-      if (rail) rail.style.opacity = ((1 - alphaAt(tt, WINDOWS[0])) * (1 - end)).toFixed(3);
-      for (let k = 0; k < 4; k++) {
-        const seg = segRefs.current[k];
-        if (seg) seg.style.transform = `scaleX(${clamp01((tt - STOPS[k]) / (STOPS[k + 1] - STOPS[k])).toFixed(3)})`;
+      const dots = dotsRef.current;
+      if (dots) {
+        dots.style.opacity = ((1 - alphaAt(tt, WINDOWS[0])) * (1 - end)).toFixed(3);
+        // the current dot opens into a pill and fills from the left while you are on its step
+        const passed = (k: number) => smooth(clamp01((tt - MARKS[k]) / 0.03 + 0.5));
+        let x = 0;
+        for (let k = 0; k < 4; k++) {
+          const dot = dotRefs.current[k];
+          const open = passed(k) - passed(k + 1);
+          const w = 8 + 36 * open;
+          if (dot) {
+            dot.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+            dot.style.clipPath = `inset(0 ${(44 - w).toFixed(1)}px 0 0 round 4px)`;
+            const fill = dot.firstElementChild as HTMLElement;
+            fill.style.opacity = open.toFixed(3);
+            fill.style.transform = `translate3d(${((clamp01((tt - MARKS[k]) / (MARKS[k + 1] - MARKS[k])) - 1) * 44).toFixed(1)}px, 0, 0)`;
+          }
+          x += w + 8;
+        }
       }
       if (hintRef.current) hintRef.current.style.opacity = (1 - clamp01(tt / 0.04)).toFixed(3);
     };
+    repaint.current = () => paint(t);
 
     const measure = () => {
       const r = section.getBoundingClientRect();
-      const travel = r.height - window.innerHeight;
+      // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
+      const travel = r.height - 2.25 * stage.offsetHeight;
       target = tOfScroll(travel > 0 ? -r.top / travel : 0);
     };
 
@@ -185,9 +176,17 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
     };
     const onPointerGone = () => bay?.setPointer(0, 0);
     const onScroll = () => { measure(); wake(); };
-    const onResize = () => { bay?.resize(); measure(); wake(); };
+    const onResize = () => { bay?.resize(); measure(); paint(t); wake(); };
     const onShown = () => { if (!document.hidden) wake(); };
-    const io = new IntersectionObserver((es) => { visible = es.some((e) => e.isIntersecting); run(); }, { rootMargin: "120px" });
+    // the ending's button can get the keyboard while the light part lies over it: scroll back until it is clear
+    const onFocus = () => { const over = 2 * stage.offsetHeight - section.getBoundingClientRect().bottom; if (over > 0) window.scrollBy(0, -over); };
+    const io = new IntersectionObserver((es) => {
+      const was = visible;
+      visible = es[es.length - 1].isIntersecting;
+      // nobody saw the picture meanwhile: it goes on from where the page is now, instead of hurrying there
+      if (visible && !was) { measure(); t = target; paint(t); bay?.setProgress(t); }
+      run();
+    });
 
     (async () => {
       try {
@@ -220,7 +219,8 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
         window.addEventListener("keydown", wake);
         document.addEventListener("visibilitychange", onShown);
         document.documentElement.addEventListener("pointerleave", onPointerGone);
-        io.observe(section);
+        stage.addEventListener("focusin", onFocus);
+        io.observe(seenRef.current ?? section);
         wake();
       } catch {
         if (alive) setMode("still");
@@ -238,25 +238,25 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
       window.removeEventListener("keydown", wake);
       document.removeEventListener("visibilitychange", onShown);
       document.documentElement.removeEventListener("pointerleave", onPointerGone);
+      stage.removeEventListener("focusin", onFocus);
+      repaint.current = null;
       bay?.dispose();
     };
   }, []);
 
-  const still = mode === "still";
+  // another language brings new pieces of text: put them where the scroll has them
+  useEffect(() => { repaint.current?.(); }, [c]);
+
   const words = [null, ...c.steps];
 
-  if (still) {
-    // Five ordinary screens, one still frame each.
+  if (mode === "still") {
+    // Five ordinary screens, one still frame each, the words in the same places. On an upright tablet a frame is only as tall as it is wide.
     return (
       <section aria-label={c.h1.join(" ")}>
         {words.map((s, i) => (
-          <div key={i} className={`relative flex min-h-[100svh] flex-col overflow-hidden ${i === 4 ? "justify-center" : "justify-start pt-[112px] md:justify-center md:pt-0"}`}>
-            <picture>
-              <source media="(max-width: 767px)" srcSet={poster.mobile[i]} />
-              <img src={poster.desktop[i]} alt="" className="absolute inset-0 h-full w-full object-cover" loading={i ? "lazy" : "eager"} />
-            </picture>
-            <div aria-hidden="true" className={`${SHADE[i]} opacity-100`} />
-            <div className={`wrap relative ${i === 1 ? "md:flex md:justify-end" : ""}`}>
+          <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden [--seam:0.1] md:max-h-[100vw]">
+            <Still i={i} />
+            <div className={`absolute ${PLACE[i]}`}>
               {!s ? <HeroText c={c} cta={cta} href={href} /> : i === 4 ? <EndText word={s.word} line={s.line} cta={cta} href={href} /> : <StepText n={i} word={s.word} line={s.line} />}
             </div>
           </div>
@@ -266,49 +266,44 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
   }
 
   return (
-    <section ref={sectionRef} aria-label={c.h1.join(" ")} className="relative h-[600svh]">
-      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-20 focus:z-50 focus:rounded-[3px] focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-bay">
+    <section ref={sectionRef} aria-label={c.h1.join(" ")} data-pinned="" className="relative h-[725svh]">
+      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-16 focus:z-50 focus:rounded-full focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-onice">
         {c.skip}
       </a>
+      {/* as long as this part of the page is on the screen, some of the stage can be seen; past it the light part covers it all */}
+      <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(100svh+2px)] top-0" />
       <div className="sticky top-0 h-[100svh] overflow-hidden">
-        {/* the first frame as a picture, so the hero is there before the 3D has loaded */}
-        <picture>
-          <source media="(max-width: 767px)" srcSet={poster.mobile[0]} />
-          <img src={poster.desktop[0]} alt="" fetchPriority="high" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${mode === "live" ? "opacity-0" : "opacity-100"}`} />
-        </picture>
+        {/* the first frame as a picture, so the hero is there before the 3D has loaded; the live one fades in on top of it, and then it goes */}
+        <Still i={0} className={`transition-[visibility] duration-700 ${mode === "live" ? "invisible" : ""}`} />
         <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
 
-        {/* a shadow for each block of words to stand in, wherever in the frame that block is */}
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} ref={(el) => { shadeRefs.current[i] = el; }} aria-hidden="true" data-shade="" className={SHADE[i]} style={i === 0 ? undefined : { opacity: 0 }} />
-        ))}
-        {/* the words */}
-        <div className="wrap pointer-events-none relative h-full">
+        {/* the words: they stand on the dark of the picture, nothing is laid behind them */}
+        <div data-words="" className="pointer-events-none absolute inset-0">
           {words.map((s, i) => (
             <div
               key={i}
               ref={(el) => { blockRefs.current[i] = el; }}
-              className={`absolute inset-x-4 will-change-[opacity,transform] sm:inset-x-8 lg:inset-x-10 ${PLACE[i]}`}
-              style={i === 0 ? undefined : { opacity: 0, visibility: "hidden" }}
+              data-on={i === 0 ? "" : undefined}
+              className={`absolute [&:not([data-on])_a]:invisible ${PLACE[i]}`}
+              style={i === 0 ? undefined : { opacity: 0 }}
             >
-              <div className={INNER[i]}>
-                {!s ? <HeroText c={c} cta={cta} href={href} /> : i === 4 ? <EndText word={s.word} line={s.line} cta={cta} href={href} oRef={oRef} live={mode === "live"} /> : <StepText n={i} word={s.word} line={s.line} />}
-              </div>
+              {!s ? <HeroText c={c} cta={cta} href={href} /> : i === 4 ? <EndText word={s.word} line={s.line} cta={cta} href={href} oRef={oRef} live={mode === "live"} /> : <StepText n={i} word={s.word} line={s.line} />}
             </div>
           ))}
 
-          {/* four-part progress mark */}
-          <div ref={railRef} aria-hidden="true" className="absolute bottom-[max(28px,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 gap-1.5 opacity-0">
-            {[0, 1, 2, 3].map((k) => (
-              <span key={k} className="block h-[3px] w-10 overflow-hidden rounded-full bg-fg/15 sm:w-14">
-                <span ref={(el) => { segRefs.current[k] = el; }} className="block h-full w-full origin-left scale-x-0 bg-ice" />
-              </span>
-            ))}
+          {/* how far along you are: four dots, one for each step, on a small see-through pill, so they read on whatever the picture has there */}
+          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] md:bottom-4">
+            <div className="relative h-2 w-[92px]">
+              {[0, 1, 2, 3].map((k) => (
+                <span key={k} ref={(el) => { dotRefs.current[k] = el; }} className="absolute left-0 top-0 h-2 w-11 bg-white/30">
+                  <span className="block h-full w-full rounded-full bg-white" />
+                </span>
+              ))}
+            </div>
           </div>
 
-          <div ref={hintRef} aria-hidden="true" className="note absolute bottom-[max(24px,env(safe-area-inset-bottom))] left-4 flex items-center gap-3 uppercase tracking-[0.18em] text-mute sm:left-8 lg:left-10">
-            <span className="scroll-hint block h-9 w-px bg-gradient-to-b from-ice to-transparent" />
-            {c.scroll}
+          <div ref={hintRef} aria-hidden="true" className="absolute bottom-[max(32px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 text-mute md:bottom-[22px]">
+            <svg className="float" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 9l7 7 7-7" /></svg>
           </div>
         </div>
       </div>
@@ -316,94 +311,99 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
   );
 }
 
-// Where each block of words stands on a wide screen: the hero on the left, Upload on the right, Scan at the bottom left,
-// Autopilot at the top left, the ending in the middle. On a phone they all stand at the top, the ending in the middle.
+// Where each block of words stands, measured on the stage itself, so it keeps its place beside the picture. On a wide screen: the hero
+// and the ending in the middle, Upload on the right, Scan and Autopilot in the very same corner. On a phone: at the top, under the bar.
+const CORNER = "inset-x-5 top-[max(8%,60px)] md:inset-x-[4.5%] md:top-[max(12%,60px)]";
 const PLACE = [
-  "top-[104px] md:top-1/2",
-  "top-[104px] md:top-1/2 md:flex md:justify-end",
-  "top-[104px] md:bottom-[12%] md:top-auto",
-  "top-[104px] md:top-[15%]",
-  "top-[40%] md:top-[38%]",
-];
-const INNER = ["md:-translate-y-[56%]", "md:-translate-y-[56%]", "", "", "-translate-y-1/2"];
-const SHADE_BASE = "pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(7,9,12,0.92)_0%,rgba(7,9,12,0.6)_30%,rgba(7,9,12,0)_52%)]";
-const SHADE = [
-  `${SHADE_BASE} md:bg-[linear-gradient(90deg,rgba(7,9,12,0.9)_0%,rgba(7,9,12,0.62)_30%,rgba(7,9,12,0)_58%)]`,
-  `${SHADE_BASE} md:bg-[linear-gradient(270deg,rgba(7,9,12,0.9)_0%,rgba(7,9,12,0.62)_28%,rgba(7,9,12,0)_54%)]`,
-  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_100%,rgba(7,9,12,0.94)_0%,rgba(7,9,12,0.7)_45%,rgba(7,9,12,0)_100%)]`,
-  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_0%,rgba(7,9,12,0.94)_0%,rgba(7,9,12,0.7)_45%,rgba(7,9,12,0)_100%)]`,
-  // the ending: darkest behind the words, the car still showing round them
-  "pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_34%,rgba(7,9,12,0.8)_0%,rgba(7,9,12,0.55)_55%,rgba(7,9,12,0)_100%)]",
+  "inset-x-5 top-[max(8%,60px)] text-center md:top-[max(11%,60px)]",
+  "inset-x-5 top-[max(8%,60px)] md:left-[62%] md:right-[4.5%] md:top-[42%] md:-translate-y-1/2",
+  CORNER,
+  CORNER,
+  // the logo's middle is at one fifth of the height
+  "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(46px,11.7vw)] sm:[--logo:min(60px,11.7svh)] md:[--logo:min(6.6vw,11.7svh,104px)]",
 ];
 
-const Arrow = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" /></svg>;
+// The still pictures are made in four shapes of window (scripts/landing-posters.mjs): a full-screen phone, a phone with its browser's bars,
+// a wide window and, as the plain file, 16:9. The first that fits is shown; `.poster` in globals.css knows the same four shapes.
+const SHAPES = [
+  ["-m", "(max-width: 767px) and (max-aspect-ratio: 1/2)"],
+  ["-s", "(max-width: 767px)"],
+  ["-w", "(min-aspect-ratio: 19/10)"],
+];
+// Where the middle of each picture stands in the window, from the left and from the top: on a wide screen, then on a phone.
+// These are the cameras' own numbers (0.5 + `shift` in bay/stage.ts).
+const MIDDLE = [
+  ["54.2%", "62.4%", "54.6%", "62.5%"],
+  ["47%", "56%", "50%", "70%"],
+  ["67.4%", "59.8%", "54.2%", "63%"],
+  ["39%", "65.8%", "52.4%", "45.5%"],
+  ["50%", "72.3%", "50%", "72.5%"],
+];
 
-function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
+/** A stop as a still picture, lying exactly where the live scene draws the same thing. */
+function Still({ i, className = "" }: { i: number; className?: string }) {
+  const [x, y, phoneX, phoneY] = MIDDLE[i];
   return (
-    <div className="pointer-events-auto max-w-[720px]">
-      <h1 className="jd jd-hero text-[clamp(3rem,13.4vw,4.8rem)] md:text-[clamp(3.8rem,6.6vw,7.8rem)]">
-        <span className="jd-thin block">{c.h1[0]}</span>
-        <span className="jd-steel block">{c.h1[1]}</span>
-      </h1>
-      <p className="mt-5 text-[17px] leading-snug text-mute md:mt-7 md:text-[19px]">{c.sub}</p>
-      <Link href={href} className="btn-hero mt-7 md:mt-9">
-        {cta}
-        <Arrow />
-      </Link>
-    </div>
+    <picture className={`poster ${className}`} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
+      {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={`/landing/bay-${i}${tail}.jpg`} />)}
+      <img src={`/landing/bay-${i}.jpg`} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
+    </picture>
   );
 }
 
-// one sentence per line where it fits: a line never breaks in the middle of a sentence it could hold
-const sentences = (line: string) => line.split(/(?<=[.。])\s*(?=\S)/).flatMap((x, i) => [i ? " " : "", <span key={i} className="inline-block">{x}</span>]);
+/** A line in its pieces: it breaks between them, not inside one. */
+function Pieces({ line, className }: { line: string[]; className: string }) {
+  return line.map((x, i) => (
+    <Fragment key={i}>
+      {i ? gap(line[i - 1]) : ""}
+      <span data-bit="" className={className}>{x}</span>
+    </Fragment>
+  ));
+}
 
-/** A word as letters, each in its own slot, so the page can raise them one after another. */
-function Letters({ text }: { text: string }) {
+function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
+  // two lines on an upright phone, one line where there is the width for it
+  const half = "block md:inline [@media(max-height:480px)]:inline";
   return (
     <>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true" className="inline-flex flex-wrap">
-        {Array.from(text).map((ch, i) => (
-          <span key={i} className="jd-slot"><span data-ch="" className="jd-steel inline-block will-change-transform">{ch === " " ? " " : ch}</span></span>
-        ))}
-      </span>
+      <h1 data-bit="" className="hero-line">
+        <span className={half}>{c.h1[0]}</span>
+        {gap(c.h1[0])}
+        <span className={half}>{c.h1[1]}</span>
+      </h1>
+      <p data-bit="" className="hero-sub mt-2.5 text-balance text-mute md:mt-[min(14px,1.8svh)]">{c.sub}</p>
+      <div data-bit="" className="mt-4 md:mt-[min(28px,3.4svh)]">
+        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+      </div>
     </>
   );
 }
 
-function StepText({ n, word, line }: { n: number; word: string; line: string }) {
+function StepText({ n, word, line }: { n: number; word: string; line: string[] }) {
   return (
-    <div className="max-w-[640px]">
-      <div className="flex items-end gap-4 md:gap-6">
-        {/* the step's number: an outline that fills with light */}
-        <span data-num="" aria-hidden="true" className="jd-num relative block text-[clamp(4.6rem,21vw,7rem)] md:text-[clamp(6.5rem,10.5vw,12.5rem)]">
-          <span className="jd-num-line">{n}</span>
-          <span data-fill="" className="jd-num-fill absolute inset-0">{n}</span>
-        </span>
-        <h2 className="jd pb-[0.14em] text-[clamp(2.6rem,11.6vw,4rem)] md:text-[clamp(3.3rem,5.5vw,6.6rem)]"><span className="sr-only">{n}. </span><Letters text={word} /></h2>
-      </div>
-      <span data-rule="" aria-hidden="true" className="mt-4 block h-px w-full max-w-[420px] origin-left bg-gradient-to-r from-ice/80 to-ice/0 md:mt-5" />
-      <p data-line="" className="mt-4 max-w-[26ch] text-balance text-[18px] leading-snug text-fg/85 md:mt-5 md:text-[21px]">{sentences(line)}</p>
-    </div>
+    <h2>
+      <span data-bit="" className="kicker block">
+        <span className="mr-[0.6em] text-mute">{n}</span>
+        {word}
+      </span>
+      <span className="statement mt-1.5 block max-w-[12em] md:mt-2.5"><Pieces line={line} className="inline-block" /></span>
+    </h2>
   );
 }
 
 /** The ending: the logo, the last word, and the way in. Centred, with the finished car facing you under it. */
-function EndText({ word, line, cta, href, oRef, live = false }: { word: string; line: string; cta: string; href: string; oRef?: React.Ref<SVGGElement>; /** the 3D room is drawing the logo: keep its place and its name, not its picture */ live?: boolean }) {
+function EndText({ word, line, cta, href, oRef, live = false }: { word: string; line: string[]; cta: string; href: string; oRef?: React.Ref<SVGGElement>; /** the 3D room is drawing the logo: keep its place and its name, not its picture */ live?: boolean }) {
   return (
-    <div className="mx-auto flex max-w-[860px] flex-col items-center text-center">
-      {/* the logo is the last picture; the word under it is a stamp on the finished job, not a second headline */}
-      <Wordmark className={`h-[46px] w-auto text-fg sm:h-[60px] md:h-[clamp(72px,6.6vw,104px)] ${live ? "opacity-0" : ""}`} oRef={oRef} />
-      <h2 className="jd jd-go jd-tag mt-5 flex items-center gap-4 text-[17px] md:mt-7 md:gap-5 md:text-[22px]">
-        <span aria-hidden="true" className="block h-px w-10 bg-gradient-to-r from-go/0 to-go/70 md:w-16" />
-        <span className="jd-tag-word"><Letters text={word} /></span>
-        <span aria-hidden="true" className="block h-px w-10 bg-gradient-to-r from-go/70 to-go/0 md:w-16" />
+    <>
+      <Wordmark className={`mx-auto block h-[var(--logo)] w-auto text-fg ${live ? "opacity-0" : ""}`} oRef={oRef} />
+      <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 md:mt-[min(28px,3.4svh)]">
+        <svg className="text-go" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 10.8l4.2 4.2 8.8-10" /></svg>
+        {word}
       </h2>
-      <p data-line="" className="mt-3 text-balance text-[15px] leading-snug text-fg/70 md:mt-4 md:text-[17px]">{sentences(line)}</p>
-      <Link href={href} className="btn-hero pointer-events-auto mt-7 md:mt-9">
-        {cta}
-        <Arrow />
-      </Link>
-    </div>
+      <p className="mt-2 font-display text-[21px] font-semibold leading-[1.3] md:mt-[min(10px,1.2svh)] md:text-[clamp(19px,4.3svh,28px)]"><Pieces line={line} className="block md:inline-block" /></p>
+      <div data-bit="" className="mt-5 md:mt-[min(24px,3svh)]">
+        <Link href={href} className="btn-pill pointer-events-auto">{cta}</Link>
+      </div>
+    </>
   );
 }
