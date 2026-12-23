@@ -527,7 +527,7 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
   let W = 1, H = 1;
   let handSpin = 0;
   let drift: number | null = null; // null: the ball goes round with the turntable
-  let start = 0, lastTime = 0, breath = 0;
+  let fresh = true, start = 0, lastTime = 0, breath = 0;
 
   function pose(time: number) {
     const spin = HEADING + handSpin;
@@ -605,9 +605,10 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
     if (time) {
       const dt = lastTime ? Math.min(100, time - lastTime) : 16;
       lastTime = time;
-      if (!start) start = time;
+      if (fresh) start = time;
       breath += (smooth((time - start - 140) / 650) - breath) * (1 - Math.exp(-dt / 240));
     } else breath = 0;
+    fresh = false;
     // a breath of camera drift, never enough to change what the frame says
     camera.position.set(eye.x + (time ? Math.sin(time * 0.00021) * 0.07 : 0), eye.y + (time ? Math.sin(time * 0.00017 + 1.3) * 0.035 : 0), eye.z);
     camera.aspect = W / H;
