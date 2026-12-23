@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 _P = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "mrm.py")
 
 
@@ -86,6 +88,13 @@ def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
     assert m.logged_in() is False
     # review r6: no clear answer (a page that did not load) is read once more, each start spaced like any other
     assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs", "gap", "chklogin.mjs"]
+    # not one word from any of them (round 3): they never reached Chrome (held by a page without an answer), which is no logout: every script says that itself
+    R.stdout = ""
+    assert m.logged_in() is None
+    m.wait_login(start=True)
+    with pytest.raises(SystemExit):   # a script that SAID it is logged out still ends the run
+        m.wait_login()
+    R.stdout = "not sure"
     monkeypatch.delenv("MRM_WORKER"); order.clear()
     assert m.logged_in() is None and order == ["gap", "chklogin_passive.mjs"]
 

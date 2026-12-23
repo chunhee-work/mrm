@@ -4,7 +4,7 @@ tests reuse WYP5152, the Merimen sandbox case). Refuses any other Merimen case.
 
     python3 tools/batch/reset_test_case.py <batch_dir> <PLATE>
 
-1. Removes the Phase B marks of the plate (plan_made / plan_done / plan_applied / plan_unloaded, the batch's final_plan copy, the list
+1. Removes the Phase B marks of the plate (every plan_<mark>_<PLATE>.txt of the worker, the batch's final_plan copy, the list
    of what the worker ticked) and the plate's plan files in ~/mrm-bot/s2, so the next Phase B plans again.
 2. Unticks every ticked part / labour / misc box on Select Parts (untick.mjs, by label from selstate.mjs).
 3. Deletes every row still on the estimate (delrow.mjs: the manual rows; the ticked rows went with step 2).
@@ -43,7 +43,7 @@ def main() -> int:
     # starts a fresh head start at its end, and the reset runs right after Phase A, while that planner may still be working)
     keep = ("cat_", "headstart_")
     s2 = [f for f in glob.glob(os.path.join(H, "s2", f"*{plate}*")) if not os.path.basename(f).startswith(keep)]
-    for f in [os.path.join(batch, f"{k}_{plate}.txt") for k in ("plan_made", "plan_done", "plan_applied", "plan_unloaded")] + \
+    for f in glob.glob(os.path.join(batch, f"plan_*_{plate}.txt")) + \
             [os.path.join(batch, f"{k}_{plate}.json") for k in ("final_plan", "manual_prices", "ticked")] + s2:
         if os.path.isfile(f):
             os.remove(f)

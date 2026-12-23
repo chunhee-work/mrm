@@ -46,6 +46,17 @@ class Checkall(unittest.TestCase):
         return sorted(c[0] for c in self.calls), r.stdout
     def saved(self, n): return json.load(open(f"{self.t}/mrm-bot/state/{n}_{P1}_now.json"))
 
+    def test_a_plate_whose_check_breaks_does_not_take_the_other_lines_with_it(self):
+        """a half-written catalogue file: finish.py sees that the plate has no line (and runs this once more); the other plate keeps its own"""
+        Q = "TST5678"; real = subprocess.run
+        def run(cmd, **k):
+            t = k["cwd"]; open(f"{t}/batch/ids.txt", "a").write(f"{Q} 7000002 800002\n"); os.makedirs(f"{t}/mrm-bot/s2", exist_ok=True); open(f"{t}/mrm-bot/s2/cat_{P1}.json", "w").write('{"cat": [["a", ')
+            shutil.copy(f"{t}/mrm-bot/state/rows_{P1}_now.json", f"{t}/mrm-bot/state/rows_{Q}_now.json"); self.r = real([*cmd, Q], **k); return subprocess.CompletedProcess(cmd, 0, "", "")
+        subprocess.run = run
+        try: self.go()
+        finally: subprocess.run = real
+        self.assertEqual(self.r.returncode, 1); self.assertIn("JSONDecodeError", self.r.stderr); self.assertNotIn(f"{P1}: ", self.r.stdout); self.assertRegex(self.r.stdout, rf"(?m)^{Q}: .*TOTAL RM")
+
     def test_reused_case_opens_no_page(self):
         n, out = self.go(env={"REUSE": P1, "ROWS_STATE": "1"}, fresh={}); self.assertEqual(n, [], out); self.assertIn("TOTAL RM9,000.00", out)
     def test_comments_come_from_the_rows(self):

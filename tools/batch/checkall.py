@@ -21,7 +21,7 @@ conditions, total; state/sel_<P>_now.json) -> no Merimen page is opened for them
 ROWS_LIVE=P1,P2 = finish.py changed those cases after the rows file was written -> read the rows here, even with ROWS_STATE=1;
 SEL_STATE=P1,P2 = state/sel_<P>_now.json is what Select Parts shows now -> selstate.mjs is not run for them.
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, H, close_tabs_if_alone
@@ -209,7 +209,12 @@ def main():
         probs.append(f"TOTAL RM{t}" + ("  < 6000 !" if low else ""))
         return p, probs
 
-    res = par(one, plates)
+    broke = []
+    def alone(p):
+        """a plate whose check breaks (a half-written file) does not take the other plates' lines with it: finish.py sees that its line is missing"""
+        try: return one(p)
+        except Exception: broke.append(p); print(traceback.format_exc(), file=sys.stderr, flush=True)
+    res = [x for x in par(alone, plates) if x]
     dbn = os.path.join(b, "db_names")
     if os.path.isdir(dbn):
         r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "naming-desk", "sync_check.py"), dbn, *plates], capture_output=True, text=True)
@@ -223,6 +228,7 @@ def main():
         bad = "\n".join(l for l in sync.splitlines() if l.strip() and not l.endswith(": OK"))
         print("SYNC: all OK" if not bad else "SYNC:\n" + bad)
     close_tabs_if_alone()
+    if broke: sys.exit(1)
 
 
 if __name__ == "__main__":

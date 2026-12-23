@@ -93,6 +93,10 @@ def upload(b, plates):
         names = [x[2] for x in plan]
         seen = {"out": None, "cut": False, "now": False}   # 2026-12-06 Mac: resume_point's last settled read / an upload was cut by a logout / the upload counted every photo
         ownf = os.path.join(b, f"photos_own_{p}")
+        def mark(name, x):
+            """for phase_b.py (2026-12-23): photos_plan_<P>.json = the plan Merimen is given (its photos are found by these names, also when the names change
+            before it runs); photos_over_<P>.json = the photos of a run that went over its time limit, whose tab may go on sending them"""
+            with open(os.path.join(b, f"photos_{name}_{p}.json"), "w") as f: json.dump(x, f)
         def keep_own(n):
             """2026-12-22: the upload page's own count of an upload that was cut (None = no such count, or the list changes now). The next run, or
             phase_b.py, goes on after that many photos although their names repeat."""
@@ -151,14 +155,14 @@ def upload(b, plates):
             A logout, an aborted window (review r10) or a run that ended early (no "docs now" line, review r12) is NEVER answered by running the
             same upload again (that re-sends what landed before it, DCD4004): the list is read and the upload goes on from what is there. A second
             time only when at least one whole window went in since (before: one resume per window). -> False when it had to stop."""
-            ch = int(os.environ.get("UPLOAD_CHUNK", "30")); end = min(to, len(names)); at = frm; resumed = False
+            ch = int(os.environ.get("UPLOAD_CHUNK", "30")); end = min(to, len(names)); at = frm; resumed = False; mark("plan", plan)
             while True:
                 win = [str(ch)] if 0 < ch < end - at else []
                 t0 = time.time(); keep_own(None)
                 try:
                     o = run("uploadphotos.mjs", p, c, e, str(at), str(to), *win, timeout=3600 * (-(-(end - at) // ch) if win else 1))
                 except subprocess.TimeoutExpired:  # review r15: the killed script's popup may still be sending: never resumed (round 9 rule)
-                    seen["cut"] = True
+                    seen["cut"] = True; mark("over", [x[0] for x in plan[at:to]])
                     print(p, "the upload ran over its time limit: unconfirmed, NOT re-sent (playbook 06)", flush=True); return False
                 for l in o.splitlines():   # why a window failed, was left out or waited to its limit (the times go into the line below)
                     if re.match(r"uploadphotos: (?!\S+ window \d+: \d+ photos in )|Error:|ABORT", l):
@@ -227,7 +231,7 @@ def upload(b, plates):
                 try:
                     o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200)
                 except subprocess.TimeoutExpired:
-                    o = "ABORT batch (ran over)"
+                    o = "ABORT batch (ran over)"; mark("over", [plan[int(i)][0]])
                 if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:  # never sent again blind: the check below says what is short
                     if any(x in o for x in LOGOUT):
                         wait_login()

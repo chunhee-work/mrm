@@ -122,10 +122,13 @@ def rel(plan, b, p):
 
 
 def before_plans(b, p, ppf):
-    """The photo plans Phase A can have uploaded, the likeliest first (Merimen's list says which: holds): report/before_<P>.json (kept by a run that
-    did not reach its end, or a TEST), report/final_<P>.json (naming.py final, run by hand, writes the user's names there), and photoplan.json. That
-    one is keyed by plate, so another case of the same car may have written it since: only when it names this batch's photos."""
+    """The photo plans Phase A can have uploaded, the likeliest first (Merimen's list says which: holds): photos_plan_<P>.json (photos.py, before it
+    sends the first photo; a second Phase A run may have named a photo anew since), report/before_<P>.json (kept by a run that did not reach its
+    end, or a TEST), report/final_<P>.json (naming.py final, run by hand, writes the user's names there), and photoplan.json. That one is keyed by
+    plate, so another case of the same car may have written it since: only when it names this batch's photos."""
     out = []
+    try: out.append(rel(json.load(open(os.path.join(b, f"photos_plan_{p}.json"))), b, p))
+    except (OSError, ValueError): pass
     for x in ("before", "final"):
         try: out.append([[r["src"], "", r["name"]] for r in json.load(open(os.path.join(b, "report", f"{x}_{p}.json")))])
         except (OSError, ValueError, KeyError): pass
@@ -197,6 +200,9 @@ class Photos:
         - added on the website after Phase A's upload (2026-12-22): its file is not in the old plan, so it was never sent.
         Only when two reads 10 s apart agree, and never when the list has a name nobody knows. -> the rows Merimen then holds."""
         if self.there is None: return rows
+        try:   # photos.py ran over its time limit with these: its tab may go on sending them (as RAN_OVER below)
+            self.sent.update({x[0]: SENDS for x in rel([[f] for f in json.load(open(os.path.join(self.b, f"photos_over_{self.p}.json")))], self.b, self.p)})
+        except (OSError, ValueError): pass
         todo = [j for j, x in enumerate(new) if x[0] not in self.there and self.sent.get(x[0], 0) < SENDS]
         if not todo: return rows
         M = self.M; time.sleep(10); self.look()
@@ -243,7 +249,12 @@ class Photos:
 
 def main():
     b, db, plates = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]   # the node scripts run in ~/mrm-bot
-    rep = os.path.join(b, "report")
+    rep = os.path.join(b, "report"); many = len(plates) > 1; left = []
+    def leave(p, why):
+        """The owner's batches (several plates): one that cannot go on does not take the others with it. It is left out, that is said, and the run ends
+        with exit 1. With one plate (the worker) the error is the run's own."""
+        if not many: raise RuntimeError(why)
+        plates.remove(p); left.append(p); print(f"STOP: {why}. {p} is left out, the other plates go on", flush=True)
     data = {p: json.load(open(os.path.join(b, "data", p + ".json"))) for p in plates}
     # the names the head start was made with (Phase A = the model's names). naming.py final writes over final_<P>.json at once, so they are kept
     # beside it until a run of this plate reaches its end: a run that broke and is started again, or a TEST, still finds what changed since
@@ -261,26 +272,31 @@ def main():
             try: os.remove(os.path.join(b, "db", f"names_ready_{p}"))
             except OSError: pass
         wait_login(start=True)
-        for p in plates:   # what Merimen holds, before anything changes
+        for p in list(plates):   # what Merimen holds, before anything changes
             for again in range(2):   # 2026-11-12: a flaky page load reads 0 photos -> read once more, 10 s later (playbook 06), before deciding "upload"
                 if again: time.sleep(10)
                 if C[p].look() is None:   # no count line (a logged-out or broken page): unreadable, never "0 photos" (a second upload, review r4).
                     # Raised with a clear reason: the worker puts a crashed run back by itself, nothing was changed yet
-                    raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
+                    leave(p, f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)"); break
                 if C[p].count[0]: break
             else:
                 zero.append(p)
-    o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
-    fo = (o.stdout + o.stderr).strip()
-    print("1 final names:", fo[-400:])
-    for l in fo.splitlines():  # review r14: the NEEDS A NAME line in full, however long the cut above is (a note on the case)
-        if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
-    if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
-        print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
-    o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
-    print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
-    if o.returncode != 0:
-        print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
+    for p in list(plates):   # one plate at a time: naming.py ends at the first plate it cannot do
+        o = subprocess.run([sys.executable, ND, "final", rep, db, p], capture_output=True, text=True)
+        fo = (o.stdout + o.stderr).strip()
+        print("1 final names:", fo[-400:])
+        for l in fo.splitlines():  # review r14: the NEEDS A NAME line in full, however long the cut above is (a note on the case)
+            if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
+        no = f"naming.py final failed (exit {o.returncode}): no final names"   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for them
+        if o.returncode == 0:
+            o = subprocess.run([sys.executable, ND, "plan", rep, b, p], capture_output=True, text=True)
+            print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
+            no = f"naming.py plan failed (exit {o.returncode}): no photo plan"
+        if o.returncode == 0: continue
+        print(f"STOP: {p} {no}, nothing was changed in Merimen")
+        if not many: sys.exit(1)
+        plates.remove(p); left.append(p)
+    zero = [p for p in zero if p in plates]
     newplan = {p: rel(json.load(open(PPF)).get(p, []), b, p) for p in plates}
     # 2026-12-22 speed job: the Step 2 draft needs only the final names, never the photos in Merimen, so it is built BEFORE the photo work
     # (it used to wait for the whole upload / relabel). Then names_ready_<P> says: final names, extras, photoplan and draft are written.
@@ -317,13 +333,19 @@ def main():
         for p in zero: C[p].note([newplan[p], *C[p].plans])   # the plan before stays: when photos are there after all, the list says whose names they have
         subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *zero],
                        env={**os.environ, "PHOTOS_ZERO_READ": ",".join(p for p in zero if C[p].first)})
-    for p in plates:
+    for p in list(plates):
         if TEST:
             lab, ordm, *_ = moves(C[p].plans[0], newplan[p]); print(f"3 {p}: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"); continue
         if p in zero: print(f"3 {p}: upload with final names"); C[p].look()
         else: C[p].now = False   # read against the plan file before this run changed it: the check line is read again
-        C[p].finish(newplan[p])
-        if os.path.exists(bef[p]): os.remove(bef[p])
+        try: C[p].finish(newplan[p])
+        except Exception as e:   # e.g. a relabel over its time limit
+            if not many: raise
+            leave(p, f"{p}: the photo work broke ({type(e).__name__}: {str(e)[:120]})"); continue
+        # only when the photos are as the plan has them: the run that puts right the rest must still say which names changed (revise_<P>.json)
+        n = C[p].count
+        if n and n[0] == n[1] and not n[2] and os.path.exists(bef[p]): os.remove(bef[p])
+    if left: sys.exit(1)
 
 
 if __name__ == "__main__":

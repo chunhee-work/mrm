@@ -46,6 +46,7 @@ class World:
         names = self.plans[p][int(frm):int(to)]; land, out = names, None
         if i in self.cut:
             n, out = self.cut[i]; land = names[:n]
+        if out == "OVER": self.lab[p] += land; raise photos.subprocess.TimeoutExpired("node", timeout)   # killed at its time limit; its tab may go on
         with self.lock:
             self.lab[p] += [n for n in land if n not in self.drop]
             if p in self.slow: self.show[p], self.step[p] = self.slow[p]
@@ -151,6 +152,15 @@ class Upload(unittest.TestCase):
         self.assertEqual(w.logins, 2)      # one at the start, one after the cut
         self.assertEqual(w.lab["P1"], N)                                    # no photo twice
         self.assertIn("photos 65 plan 65 mismatch 0", out)
+
+    def test_what_phase_b_needs_to_know_is_in_the_batch_folder(self):
+        """the plan Merimen was given (before the first photo goes out), and the photos of a run that went over its time limit"""
+        read = lambda b, k: json.load(open(os.path.join(b, f"photos_{k}_P1.json"))) if os.path.exists(os.path.join(b, f"photos_{k}_P1.json")) else None
+        b = tempfile.mkdtemp(dir=TMP); N = names(40); w = World({"P1": N}, {"P1": N}); go(w, {"FORCE": "1"}, b); self.assertEqual((read(b, "plan"), read(b, "over")), (None, None))   # nothing sent
+        w = World({"P1": N}); w.cut = {0: (12, "OVER")}; out = go(w, b=b); self.assertIn("ran over its time limit", out)
+        self.assertEqual([x[2] for x in read(b, "plan")], N); self.assertEqual(read(b, "over"), [f"/x/{n}.jpg" for n in N]); self.assertEqual(w.ups("P1"), [(0, 999)])
+        b = tempfile.mkdtemp(dir=TMP); w = World({"P1": names(5)}); w.drop = {"Photo 3"}; w.cut = {1: (0, "OVER")}; go(w, b=b)      # the second send of a dropped photo
+        self.assertEqual((w.ups("P1"), read(b, "over")), ([(0, 999), (3, 4)], ["/x/Photo 3.jpg"]))
 
     def repeated(self, says, held=None):
         """TBD5045: the names of the photos that landed come again later in the plan; the upload stops after 9 of them."""

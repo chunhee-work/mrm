@@ -22,6 +22,7 @@ const ROWS: [string, string, string, string][] = [
   // documents
   [M + "mac_run.py", " PDF documents are in Merimen", "NOTE BNN6055: only 1 of 3 PDF documents are in Merimen (missing DOC, P.REPORT): check this in Merimen before submitting", "Documents: still missing in Merimen: DOC, P.REPORT"],
   [M + "mac_run.py", " PDF documents are in Merimen", "NOTE BNN6055: only 2 of 3 PDF documents are in Merimen: check this in Merimen before submitting", "Documents: only 2 of 3 are in Merimen"],
+  [M + "mac_run.py", " PDF documents are in Merimen, this case has ", "NOTE BNN6055: 3 PDF documents are in Merimen, this case has 3: one may be there twice (missing INS): check this in Merimen before submitting", "Documents: still missing in Merimen: INS"],
   [M + "mac_run.py", " PDF documents are in Merimen, this case has ", "NOTE BNN6055: 4 PDF documents are in Merimen, this case has 3: one may be there twice: check this in Merimen before submitting", "Documents: 4 are in Merimen, this case has 3. One may be there twice"],
   [M + "mac_run.py", "Merimen's list of documents could not be read", "NOTE BNN6055: Merimen's list of documents could not be read: check this in Merimen before submitting", "Documents: Merimen's document list could not be read"],
   // the Adjuster Report and the car

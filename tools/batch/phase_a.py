@@ -67,11 +67,12 @@ class _LaneOut:
 
 
 def wl_rows(wl):
-    """wl.mjs output -> {plate: {caseid: extid}} (in the worklist's order)."""
+    """wl.mjs output -> {plate: {caseid: extid}} (in the worklist's order). A row is "<PLATE> <case number> <number>": the text of an error has lines
+    of three words too ("page.goto: Page crashed", "at <file> {") and is never a row, or a worklist nobody read would count as read."""
     rows = {}
     for l in wl.splitlines():
         x = l.split()
-        if len(x) == 3: rows.setdefault(x[0], {})[x[1]] = x[2]
+        if len(x) == 3 and x[1].isdigit(): rows.setdefault(x[0], {})[x[1]] = x[2]
     return rows
 
 
@@ -79,7 +80,7 @@ def worklist():
     """(wl.mjs output, it is an answer) for the website worker. A page without a row says nothing by itself: it may be blank or still loading.
     wl.mjs says EMPTY only when the page is the worklist and its own list is empty (a firm with no open case, 2026-12-22: without this no
     case of such a firm could ever be created); it counts when a second read 8 s later says the same."""
-    rows = lambda o: any(len(l.split()) == 3 for l in o.splitlines())
+    rows = lambda o: bool(wl_rows(o))
     o = safe("wl.mjs") or ""
     if rows(o) or not o.strip().startswith("EMPTY"): return o, rows(o)
     time.sleep(8); o = safe("wl.mjs") or ""
@@ -135,6 +136,18 @@ def wanted(case):
     return next((v for k, v in WORKSHOPS.items() if k in (case.get("workshopMatch") or "")), None)
 
 
+def mac_unsure(p, why):
+    """Mac: create_unsure_<P> = the next run of this batch never sends the plate's form again by itself (step 3)"""
+    with open(os.path.join(sys.argv[1], f"create_unsure_{p}"), "w") as f: f.write(why + "\n")
+
+
+def mac_known(p):
+    """Mac: it is known what became of the plate's create (its numbers are in ids.txt, or no case was made): both marks go"""
+    for f in (os.path.join(sys.argv[1], f"create_unsure_{p}"), _next(p)):
+        try: os.remove(f)
+        except OSError: pass
+
+
 def create_go(todo, cf, want, started=False):
     """Step 3 on the Mac: ONE run of createpar2_sinar.mjs (word "go") fills every form, compares every workshop with the COID asked for
     (`want`) and only then sends them. -> (result lines, {plate: why} for a form that went out and has no result line, [plates never sent]).
@@ -147,7 +160,8 @@ def create_go(todo, cf, want, started=False):
     for n in (1, 2):
         cut = False
         try:
-            o = run("createpar2_sinar.mjs", ",".join(left), "session_base.txt", cf, "go", json.dumps({p: want[p] for p in left if want.get(p)}), timeout=2400)
+            o = run("createpar2_sinar.mjs", ",".join(left), "session_base.txt", cf, "go", json.dumps({p: want[p] for p in left if want.get(p)}), timeout=2400,
+                    env={"BATCH_DIR": os.path.abspath(sys.argv[1])})   # it writes create_next_<P> there the moment before it presses Next
         except subprocess.TimeoutExpired as e:   # cut off: what the script had printed by then still counts
             cut = True; o = e.stdout or ""; o = o.decode("utf-8", "replace") if isinstance(o, bytes) else o
         L = [l.strip() for l in o.splitlines()]; tail = o.strip()[-120:]
@@ -183,9 +197,9 @@ def _next(p):
 
 
 def next_pressed(p):
-    """createpar2_sinar.mjs leaves this file the moment before it presses Next on the create form (website worker only). With it
-    and no known result, the case may exist in Merimen. Without it the run was cut off while the form was being filled: nothing
-    was sent, so submitting again is safe."""
+    """createpar2_sinar.mjs leaves this file the moment before it presses Next on the create form. With it and no known result, the
+    case may exist in Merimen. Without it the run was cut off while the form was being filled: nothing was sent, so submitting
+    again is safe. (The Mac takes it away once the result is known: mac_known.)"""
     return os.path.exists(_next(p))
 
 
@@ -216,8 +230,9 @@ def sibling_cases(p, rows):
         try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
         except (OSError, ValueError): got = set()
         if o and o.get("made"):
-            # made, but its second number was never known (no ids.txt line) and the worklist does not show it: held like an unknown result
-            if age is not None and age < OPEN_DAYS * 86400 and not got and o["made"] not in rows.get(p, {}): out["?"] = d
+            # made, but the worklist does not show it, and it never did (its second number was not known: no ids.txt line; or it had no
+            # Adjuster yet when its batch went on: "hidden"): held like an unknown result
+            if age is not None and age < OPEN_DAYS * 86400 and (not got or o.get("hidden")) and o["made"] not in rows.get(p, {}): out["?"] = d
             got.add(o["made"])
         elif o and age is not None:
             # that batch pressed Next and its result is not known: a row new since its submit is its case. With no such row its
@@ -399,21 +414,22 @@ T = {}
 CREATE_NOTE = {}   # plate -> why this run's submit shows no case (s3 fills it, s4 prints it when the case is not in the worklist)
 
 
-DOC_NAMES = ((r"GERAN|\bRC\b|OWNERSHIP", "RC"), (r"JPJ|SEARCH|\bTP\s*INS", "JPJ SEARCH"), (r"POLICY|\bINS\b|\bINSURAN", "INS"),
+DOC_NAMES = ((r"\bGERAN|\bRC\b|OWNERSHIP", "RC"), (r"JPJ|SEARCH|\bTP\s*INS", "JPJ SEARCH"), (r"POLICY|\bINS\b|\bINSURAN", "INS"),
              (r"\bP\.?\s*REPORT|POLICE|POLIS|LAPORAN|KEPUTUSAN", "P.REPORT"))
 
 
 def doc_name(f):
     """The Document Name (FDESC) of a PDF of the case, by what it is (playbook 06 "Documents"), read from its file name; DOC = one bundle, or not known.
-    The third party's insurance comes before the client's own (TP INS), and "polis insurans" is a policy, not the police."""
-    return next((n for rx, n in DOC_NAMES if re.search(rx, f, re.I)), "DOC")
+    The third party's insurance comes before the client's own (TP INS), and "polis insurans" is a policy, not the police. "_" stands between words."""
+    return next((n for rx, n in DOC_NAMES if re.search(rx, f.replace("_", " "), re.I)), "DOC")
 
 
-def docs_missing(files, n, rows, lost=()):
+def docs_missing(files, n, rows, lost=(), say=False):
     """Which of the case's PDFs Merimen's list lacks -> [files]. n = its PDF rows, rows = their texts, lost = the file names an upload run did not
     see land. Judged name by name: no row of a name = all its files; fewer rows than files (two DOC, one row) = the lost ones when they are
     exactly as many as are short, else it is not known which: none. A row under a name that is none of ours can be any of them, and so can a
-    name that is there twice: [] = send nothing (a duplicate is worse than a gap; the case carries on with a note)."""
+    name that is there twice: [] = send nothing (a duplicate is worse than a gap; the case carries on with a note).
+    say = only for that note: a name without a row is named although another one is there twice (three rows for three files, one is missing)."""
     if n == 0:
         return list(files)
     def says(row, word):   # whole words: AAA1_DOC is not AAA1_DOC_2
@@ -425,7 +441,7 @@ def docs_missing(files, n, rows, lost=()):
         have = sum(1 for r in rows if any(says(r, w) for w in (name, *stems))); known += have
         gone = [f for f in mine if os.path.basename(f["path"]) in lost]
         out += mine if not have else gone if len(gone) == len(mine) - have else []
-    return out if known == n and len(out) <= len(files) - n else []
+    return out if known == n and (say or len(out) <= len(files) - n) else []
 
 
 def step(name):
@@ -563,8 +579,8 @@ def main():
                 v, c = answer(r, k); who = "at-fault insurer" if k == "ins" else "client insurer"
                 if v != mine and c >= 0.80: out.append(note(f"{who} '{txt}'", mine, v) if WORKER else "⚠️ Jev %s '%s' = %s (%.2f), ours %s -> re-read I-SEARCH/policy" % (who, txt, v, c, mine))
             if "br" in qs:
-                v, c = answer(r, "br"); bm = case.get("branchMatch", "")
-                if c >= 0.80 and v.split()[0].lower() not in bm.lower(): out.append(note(f"Liberty branch for '{rep.get('accPlace')}'", bm or "HQ", v) if WORKER else "⚠️ Jev Liberty branch = %s (%.2f), ours branchMatch '%s' (HQ fails the create)" % (v, c, bm))
+                v, c = answer(r, "br"); bm = re.sub(r"[\\^$]", "", case.get("branchMatch") or "")   # a pattern ("^East\ Coast", "Klang|KL"): its words
+                if c >= 0.80 and not any(x.strip().lower() in v.lower() for x in bm.split("|") if x.strip()): out.append(note(f"Liberty branch for '{rep.get('accPlace')}'", bm or "HQ", v) if WORKER else "⚠️ Jev Liberty branch = %s (%.2f), ours branchMatch '%s' (HQ fails the create)" % (v, c, bm))
             if WORKER and out: return out
             return [f"{p}: " + (" · ".join(out) or "Jev agrees on insurer" + (" + Liberty branch" if "br" in qs else ""))]
         except Exception as e:
@@ -706,17 +722,17 @@ def main():
             # Mac 2026-11-29: a plate already in the worklist is never created again (a re-run for 1-2 plates must not make
             # duplicates). The website worker checks the worklist above by rows new since its own submit instead (an older claim
             # on the same car must not block a new case there).
-            wlt = safe("wl.mjs"); have_wl = {l.split()[0] for l in wlt.splitlines() if len(l.split()) == 3}
+            wlt = safe("wl.mjs"); have_wl = set(wl_rows(wlt))
             if not have_wl:   # Mac 2026-12-16: a blank page prints nothing; the account always has open cases -> no check possible, no create
                 print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wlt.strip()[-80:]})"); sys.exit(1)
             old = [p for p in todo if p in have_wl]
             if old:
                 print(f"   already in the worklist, not created again: {', '.join(old)}")
-            for p in list(todo):
-                f = os.path.join(b, f"create_unsure_{p}")
-                if not os.path.exists(f): continue
-                if p in have_wl: os.remove(f); continue   # it shows now: step 4 takes it
-                print(f"   STOP: {p} not created again: the last create of this batch had no known result, a case without an Adjuster may exist (not in the worklist). Check Merimen by hand; no case there -> delete {f} and run again")
+            for p in list(todo):   # create_next_<P> alone = that run was cut off after Next, before anybody could say what became of it
+                held = [f for f in (os.path.join(b, f"create_unsure_{p}"), _next(p)) if os.path.exists(f)]
+                if not held: continue
+                if p in have_wl: mac_known(p); continue   # it shows now: step 4 takes it
+                print(f"   STOP: {p} not created again: the last create of this batch had no known result, a case without an Adjuster may exist (not in the worklist). Check Merimen by hand; no case there -> delete {' and '.join(held)} and run again")
                 todo.remove(p); plates.remove(p)
             todo = [p for p in todo if p not in have_wl]
             if not todo: return
@@ -817,6 +833,9 @@ def main():
             for p, got in [(p, printed(p, said)) for p in todo]:
                 if got and any(got[0] in r for r in old.values()): UNSURE[p] = f"the page after Next named case {got[0]}, which was open before this create"
                 elif got: MADE[p] = got
+                # at once, not only at the end of step 4: this run may be cut off while it looks for the case in the worklist
+                if p in UNSURE: mac_unsure(p, UNSURE[p])
+                elif p not in MADE: mac_known(p)   # Merimen refused the form, or it never went out
     s3()
 
     @step("4 ids")
@@ -845,6 +864,7 @@ def main():
                 except (OSError, ValueError): continue
                 if isinstance(m, dict) and m.get("made") and m.get("ext"):
                     I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} does not show in the worklist yet, going on with the numbers the create gave")
+                    m["hidden"] = 1; json.dump(m, open(_mark(p), "w"))   # another website case of this car cannot see it there (sibling_cases)
         else:
             new_ids_mac([p for p in plates if p not in NOT_SENT], b, I, wl, lambda: safe("wl.mjs"))
             late = [p for p in plates if p not in I and p in MADE]; now = wl_rows(safe("wl.mjs")) if late else {}
@@ -855,6 +875,8 @@ def main():
                 else: UNSURE[p] = f"the page after Next named case {c}, which is the one of {whose}" if whose else f"case {c} was made, its second number was not on the page"
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
             open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
+        if not WORKER and not TEST:
+            for p in I: mac_known(p)
         miss = [p for p in plates if p not in I]
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
@@ -867,7 +889,7 @@ def main():
                 print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE.get(p) or 'Merimen gave no answer'} (a case may exist, playbook 02)")
             elif CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         for p in [p for p in miss if p in UNSURE]:   # Mac
-            with open(os.path.join(b, f"create_unsure_{p}"), "w") as f: f.write(UNSURE[p] + "\n")   # the next run of this batch never sends it again by itself (step 3)
+            mac_unsure(p, UNSURE[p])
             print(f"   STOP: {p} a case may exist (a case without an Adjuster is not in the worklist): check Merimen by hand before any re-run, playbook 02. The create script said: {UNSURE[p]}")
         if miss:
             print("   not in the worklist (create failed?):", miss)
@@ -1010,7 +1032,7 @@ def main():
         for p in ok:
             r = subprocess.run([sys.executable, "-c", "import sys\nfrom autopilot_worker import mac_headstart as h\n"
                                 "print('head start', sys.argv[2], 'started now' if h.start(sys.argv[1], sys.argv[2]) else 'not started now')", b, p],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, cwd=os.path.join(REPO, "worker"))   # where autopilot_worker is, however the worker was started
             print("   " + ((r.stdout.strip() or r.stderr.strip()[-160:] or "head start: no answer").splitlines() or [""])[-1])
 
     @step("7 narratives")
@@ -1036,14 +1058,17 @@ def main():
                     k += 1; dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}_{k}.pdf")
                 if os.path.getsize(src) > 5_000_000:
                     # user 2026-11-03 (CEW7805): one pass at 150 dpi left 14.7 MB and Merimen dropped it silently -> step down until < 4.8 MB
-                    for dpi, jq in ((150, 70), (120, 60), (100, 55), (85, 50), (72, 45), (60, 40)):
-                        d = fitz.open(src); o = fitz.open()
-                        for pg in d:
-                            q = o.new_page(width=pg.rect.width, height=pg.rect.height); q.insert_image(q.rect, stream=pg.get_pixmap(dpi=dpi).tobytes("jpeg", jpg_quality=jq))
-                        o.save(dst, deflate=True, garbage=4)
-                        if os.path.getsize(dst) < 4_800_000:
-                            break
-                    print(f"   {p}: {f} compressed to {os.path.getsize(dst)/1e6:.1f} MB at {dpi} dpi")
+                    try:
+                        for dpi, jq in ((150, 70), (120, 60), (100, 55), (85, 50), (72, 45), (60, 40)):
+                            d = fitz.open(src); o = fitz.open()
+                            for pg in d:
+                                q = o.new_page(width=pg.rect.width, height=pg.rect.height); q.insert_image(q.rect, stream=pg.get_pixmap(dpi=dpi).tobytes("jpeg", jpg_quality=jq))
+                            o.save(dst, deflate=True, garbage=4)
+                            if os.path.getsize(dst) < 4_800_000:
+                                break
+                        print(f"   {p}: {f} compressed to {os.path.getsize(dst)/1e6:.1f} MB at {dpi} dpi")
+                    except Exception as e:   # e.g. a locked PDF: no plate may lose its documents and photos over it. When Merimen drops it, the count below says so
+                        shutil.copy(src, dst); print(f"   {p}: {f} could not be made smaller ({type(e).__name__}), sent as it is")
                 else:
                     shutil.copy(src, dst)
                 files.append({"path": dst, "fdesc": desc})
@@ -1123,7 +1148,7 @@ def main():
         # what each case's list holds in the end. Short, not read or one too many never stops the case; the website worker makes this line a note
         # on the finished case (mac_run.py _checks_a; playbook 06 "carries on with a note")
         for p in ok:
-            n, rows = last[p]; want = len(full[p]); miss = docs_missing(full[p], n, rows, _lost(p)) if 0 <= n < want else []
+            n, rows = last[p]; want = len(full[p]); miss = docs_missing(full[p], n, rows, _lost(p), say=True) if n >= 0 else []
             print(f"   {p}: PDF rows in Merimen = {'?' if n < 0 else n} of {want}" + (f", missing {', '.join(x['fdesc'] for x in miss)}" if miss else "")
                   + ("" if n >= want else "   [not blocking, carrying on]"))
 
@@ -1172,9 +1197,10 @@ def main():
     @step("11 car-model report")
     def s11():
         vmm = re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S)
-        if not vmm:   # review r10/r11: no JSON (Chrome not reached): no crash, and the rows already in the report stay as they are
+        try: vm = json.loads(vmm.group(0)) if vmm else None
+        except ValueError: vm = None   # the text of an error has braces too
+        if vm is None:   # review r10/r11: no JSON (Chrome not reached): no crash, and the rows already in the report stay as they are
             print("   car-model report not read (vmodel.mjs printed nothing)"); return
-        vm = json.loads(vmm.group(0))
         rows = ["| 车牌 | Registration Date | RC 资料 | Merimen 选的车型 | 车型年份范围 | 选择理由 |", "|---|---|---|---|---|---|"]
         for p in ok:
             v = data[p]["case"]["veh"]; reg = data[p]["report"]["veh"].get("jpjReg", "")

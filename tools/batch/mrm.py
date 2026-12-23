@@ -246,15 +246,17 @@ def logged_in():
     if os.environ.get("MRM_WORKER") != "1":
         return None
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
+    said = False
     for _ in range(2):   # review r6: NOTLOADED / no answer = the page did not load, not a logout: read once more first
         _stagger()
         try:
             r = subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120, env=acc_env()).stdout.strip()
         except subprocess.TimeoutExpired:
             r = ""
+        said = said or bool(r)
         if r.endswith("OK") or r.endswith("LOGGEDOUT"):
             break
-    return r.endswith("OK")
+    return r.endswith("OK") if said else None   # not one word: the checks never reached Chrome (held by a page without an answer): not known, no logout
 
 
 def wait_login(start=False, unsure_ok=False):

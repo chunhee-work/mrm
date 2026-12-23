@@ -90,6 +90,7 @@ class CreateGo(unittest.TestCase):
 
     def setUp(self):
         self.old = (A.run, A.wait_login); self.calls = []; self.logins = 0; self.started = False; A.wait_login = self._login
+        p = mock.patch.object(sys, "argv", ["phase_a.py", tempfile.gettempdir()]); p.start(); self.addCleanup(p.stop)
 
     def tearDown(self):
         A.run, A.wait_login = self.old
@@ -176,8 +177,9 @@ class Step3(unittest.TestCase):
     class Reached(Exception):
         """step 5 was reached: the test ends here"""
 
-    def main(self, creates, lists, plates=("AAA1", "BBB2"), worker=False, marks=None):
-        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats); marks = files an earlier run left in the batch folder"""
+    def main(self, creates, lists, plates=("AAA1", "BBB2"), worker=False, marks=None, cut=0, cut_read=0):
+        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats); marks = files an earlier run left in the batch folder;
+        cut / cut_read = the whole run is killed in that create run / that worklist read"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); runs, reads, sleeps = [], [], []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(H, "s2")): os.makedirs(x)
         with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump({"TOYOTA": [{"v": "1", "t": "VIOS"}]}, f)
@@ -189,11 +191,17 @@ class Step3(unittest.TestCase):
         def safe(name, *a, **k):
             if name == "createpar2_sinar.mjs": return run(name, *a)
             if name != "wl.mjs": raise self.Reached(name)
-            reads.append(1); return "\n".join(lists[min(len(reads), len(lists)) - 1]) + "\n"
+            reads.append(1)
+            if len(reads) == cut_read: raise KeyboardInterrupt
+            return "\n".join(lists[min(len(reads), len(lists)) - 1]) + "\n"
         def run(name, *a, **k):
             if worker and a[-1] == "submit":      # the create script's own mark, written the moment before it presses Next
                 for p in a[0].split(","): open(os.path.join(b, "create_next_" + p), "w").close()
-            runs.append((a[0],) + a[3:]); return "\n".join(creates[min(len(runs), len(creates)) - 1]) + "\n"
+            runs.append((a[0],) + a[3:]); out = creates[min(len(runs), len(creates)) - 1]
+            for l in out:      # ... and on the Mac (word "go"), in the folder phase_a names
+                if l.endswith(" SENDING"): open(os.path.join(k["env"]["BATCH_DIR"], "create_next_" + l.split()[0]), "w").close()
+            if len(runs) == cut: raise KeyboardInterrupt
+            return "\n".join(out) + "\n"
         stubs = {"H": H, "safe": safe, "run": run, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
                  "UNSURE": {}, "MADE": {}, "NOT_SENT": set(), "T": {}, "LANES": False, "WORKER": worker, "CREATE_NOTE": {}}
         jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
@@ -204,8 +212,10 @@ class Step3(unittest.TestCase):
             st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, *plates])); out = io.StringIO(); st.enter_context(contextlib.redirect_stdout(out))
             try: A.main(); end = "ended"
             except self.Reached as e: end = "step 5"
+            except KeyboardInterrupt: end = "killed"
             except SystemExit as e: end = f"exit {e.code}"
         self.runs, self.reads, self.sleeps, self.out = runs, len(reads), sleeps, out.getvalue()
+        self.marks = sorted(x for x in os.listdir(b) if x.startswith(("create_next_", "create_unsure_")))
         self.ids = None
         if os.path.exists(os.path.join(b, "ids.txt")):
             with open(os.path.join(b, "ids.txt")) as f: self.ids = f.read().split("\n")[:-1]
@@ -265,6 +275,23 @@ class Step3(unittest.TestCase):
         self.assertIn("   STOP: AAA1 case 7000001 was made by this batch, but the worklist does not show it", self.out); self.assertNotIn("by hand", self.out)
 
 
+    ERRORS = ("page.goto: Page crashed", "page.evaluate: Target crashed", "    at file:///Users/x/mrm-bot/wl.mjs:3:24 {", "    at name (node:internal/modules/esm:85)")
+
+    def test_on_the_mac_a_worklist_that_was_not_read_is_no_list(self):
+        for l in self.ERRORS:
+            self.assertEqual(self.main([["never"]], [[l]]), "exit 1", l); self.assertEqual(self.runs, []); self.assertIn("AAA1, BBB2 not created: " + self.BAD, self.out)
+
+    def test_on_the_mac_a_run_that_was_cut_off_after_next_sends_nothing_again(self):
+        S = [self.G.F1, self.G.F2, self.G.S1, self.G.S2]
+        self.assertEqual(self.main([S], [[self.OTHER]], cut=1), "killed"); self.assertEqual(self.marks, ["create_next_AAA1", "create_next_BBB2"])      # in the create script itself
+        self.assertEqual(self.main([S + [self.G.OK1]], [[self.OTHER]], cut_read=3), "killed"); self.assertEqual(self.marks, ["create_next_AAA1", "create_next_BBB2", "create_unsure_BBB2"])      # while step 4 looks for the cases
+        # the next run of the batch: only a plate that shows in the worklist goes on
+        self.assertEqual(self.main([["never"]], [[self.OTHER, self.W1]], marks={"create_next_AAA1": 1, "create_next_BBB2": 1, "create_before_AAA1.json": []}), "step 5")
+        self.assertEqual((self.runs, self.ids, self.marks), ([], [self.W1], ["create_next_BBB2"])); self.assertIn("STOP: BBB2 not created again", self.out); self.assertIn("create_next_BBB2 and run again", self.out)
+        # a known result leaves no mark: made, or refused by Merimen
+        self.assertEqual(self.main([self.FULL], [[self.OTHER], [self.OTHER, self.W1, self.W2]]), "step 5"); self.assertEqual(self.marks, [])
+        no = self.NO.replace("must have Handling Insurer indicated", "bad date"); self.main([S + [self.G.OK1, no], [self.G.F2, self.G.S2, no]], [[self.OTHER], [self.OTHER, self.W1]]); self.assertEqual((self.ids, self.marks), ([self.W1], []))
+
     SILENT, NOWS = "AAA1: ERR the workshop Lookup did not answer (still loading)", 'AAA1 FILL v=next2 branch=1 ws_rows=["Motor Repairer - A1"] ws=no rep= {}'
     BAD = "the worklist could not be read"
 
@@ -286,8 +313,9 @@ class Step3(unittest.TestCase):
     def test_website_worker_a_firm_without_an_open_case_gets_its_first_one(self):
         E = ["EMPTY: the worklist page shows no case"]
         self.assertEqual(self.one([[self.DRY], [self.G.OK1]], [E, E, [self.W1]]), "step 5"); self.assertEqual((self.ids, self.sleeps), ([self.W1], [8]))
-        for lists in ([E, [""]], [[""]], [E, ["Error: the page crashed"]]):      # said once only, or not at all: nobody knows, so no create
-            self.assertEqual(self.one([["never"]], lists), "exit 1"); self.assertEqual(self.runs, []); self.assertIn(self.BAD, self.out)
+        # said once only, or not at all: nobody knows, so no create. An error's text has lines of three words, as a row of the list has
+        for lists in ([E, [""]], [[""]], [E, ["Error: the page crashed"]], *([[l]] for l in self.ERRORS)):
+            self.assertEqual(self.one([["never"]], lists), "exit 1", lists); self.assertEqual(self.runs, []); self.assertIn(self.BAD, self.out)
         self.assertEqual(self.main([["never"]], [E]), "exit 1"); self.assertEqual(self.runs, []); self.assertIn(self.BAD, self.out)      # the owner's account always has open cases
 
     def test_website_worker_a_number_that_is_somebody_elses_case_is_never_taken(self):
@@ -364,10 +392,13 @@ class Model(unittest.TestCase):
         self.assertNotIn("NOTE", self.out); self.assertIn("AAA1: ⚠️ Jev at-fault insurer 'LONPAC INS' = Liberty General Insurance (0.93), ours Lonpac", self.out)
         self.main(*car, case=case, votes={"ins": ("Lonpac Insurance Bhd", 0.99), "cli": ("Liberty General Insurance", 0.79)})      # agrees / is not sure
         self.assertNotIn("NOTE", self.out); self.assertIn("   AAA1: Jev agrees on insurer\n", self.out)
-        case = {"insName": "LIBERTY", "insCOID": "61", "branchMatch": "Johor"}; yes = ("Liberty General Insurance", 0.99)
-        self.main(*car, case=case, place="JALAN AMPANG", votes={"ins": yes, "br": ("Klang Valley", 0.95)})
-        self.assertIn("   NOTE AAA1: the Liberty branch for 'JALAN AMPANG' was entered as Johor, a second check reads Klang Valley: check it in", self.out)
-        self.main(*car, case={**case, "branchMatch": "Klang"}, place="JALAN AMPANG", votes={"ins": yes, "br": ("Klang Valley", 0.95)}); self.assertNotIn("NOTE", self.out)
+        # the branch is a pattern: what create_spec.py sends ("^" + re.escape(region)), or the Mac's own words
+        case = {"insName": "LIBERTY", "insCOID": "61"}; yes = ("Liberty General Insurance", 0.99)
+        for ours, said, words in (("^East\\ Coast", "Klang Valley", "East Coast"), ("^East\\ Coast", "East Malaysia", "East Coast"), ("Johor", "Klang Valley", "Johor"), ("", "Southern", "HQ")):
+            self.main(*car, case={**case, "branchMatch": ours}, place="JALAN AMPANG", votes={"ins": yes, "br": (said, 0.95)})
+            self.assertIn(f"   NOTE AAA1: the Liberty branch for 'JALAN AMPANG' was entered as {words}, a second check reads {said}: check it in", self.out)
+        for ours, said in (("^Klang\\ Valley", "Klang Valley"), ("KL|Klang", "Klang Valley"), ("^East\\ Coast", "East Coast"), ("^Northern", "Northern")):
+            self.main(*car, case={**case, "branchMatch": ours}, place="JALAN AMPANG", votes={"ins": yes, "br": (said, 0.95)}); self.assertNotIn("NOTE", self.out)
         self.main(*car, case=case); self.assertIn("   AAA1: Jev option check skipped: ", self.out)      # no answer: nothing is said about the insurer
 
     def test_a_make_without_options_is_said_as_what_it_is(self):
@@ -545,6 +576,11 @@ class Documents(unittest.TestCase):
     def test_a_list_with_a_row_too_many_is_said(self):
         self.assertEqual(self.step8([self.rows("RC", "P.REPORT", "JPJ SEARCH", "DOC")]), []); self.assertEqual(self.last, "4 of 3")
 
+    def test_as_many_rows_as_files_with_one_twice_says_the_missing_one_and_sends_nothing(self):
+        self.assertEqual(self.step8([self.rows("RC", "RC", "P.REPORT")]), []); self.assertEqual(self.last, "3 of 3, missing JPJ SEARCH")
+        self.assertEqual(self.step8([self.rows("RC", "RC", "P.REPORT", "P.REPORT")]), []); self.assertEqual(self.last, "4 of 3, missing JPJ SEARCH")
+        self.assertEqual(self.step8([self.rows("RC", "SCAN", "P.REPORT")]), []); self.assertEqual(self.last, "3 of 3")      # a name nobody knows can be it
+
     def test_an_empty_list_of_a_case_an_earlier_run_worked_on_is_read_twice(self):
         full = self.rows("RC", "P.REPORT", "JPJ SEARCH")
         self.assertEqual(self.step8(["0\n", full], made=True), []); self.assertEqual((self.last, self.reads), ("3 of 3", 2))
@@ -554,6 +590,7 @@ class Documents(unittest.TestCase):
         for f, name in (("BNN6055 GERAN.pdf", "RC"), ("bnn6055 rc.pdf", "RC"), ("BNN6055 POLICY.pdf", "INS"), ("BNN6055 INS.pdf", "INS"), ("POLIS INSURANS BNN6055.pdf", "INS"),
                         ("BNN6055 POLICE REPORT.pdf", "P.REPORT"), ("BNN6055 P.REPORT.pdf", "P.REPORT"), ("LAPORAN POLIS.pdf", "P.REPORT"), ("AMENDED KEPUTUSAN KES BNN6055.pdf", "P.REPORT"),
                         ("JPJ SEARCH WXY1234.pdf", "JPJ SEARCH"), ("BNN6055 TP INS.pdf", "JPJ SEARCH"), ("BNN6055 TP INSURANCE.pdf", "JPJ SEARCH"),
+                        ("BNN6055_RC.pdf", "RC"), ("RC_2.pdf", "RC"), ("INS_2.pdf", "INS"), ("POLIS_INSURANS.pdf", "INS"), ("BNN6055_TP_INS.pdf", "JPJ SEARCH"), ("LAPORAN POLIS PENGERANG.pdf", "P.REPORT"),
                         ("BNN6055.pdf", "DOC"), ("BNN6055 COVER NOTE.pdf", "DOC"), ("TOPINS scan.pdf", "DOC"), ("MARCH.pdf", "DOC")):
             self.assertEqual(A.doc_name(f), name, f)
 

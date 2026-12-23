@@ -233,5 +233,12 @@ class Finish(unittest.TestCase):
         n, _, out = self.go([BUMPER, row("Door Front Hinge [RH Upper,LH Lower]")])
         self.assertIn(f"HINGE CHECK {P1} Door Front Hinge [RH Upper,LH Lower]: the door's side is unclear: write Upper / Lower and the side in its comment before submitting", out)
         self.assertNotIn("STOP", out)
+    # review 2026-12-23: one plate that breaks took the checks of every other plate of the batch with it
+    def test_a_plate_that_breaks_does_not_take_the_others(self):
+        self.go([BUMPER]); open(f"{self.t}/batch/ids.txt", "a").write("TST5678 7000002 800002\n")   # the second one has no plan file
+        r = subprocess.run([sys.executable, f"{self.t}/tools/step2/finish.py", P1, "TST5678"], capture_output=True, text=True, cwd=self.t, env=self.env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr); self.assertIn("Traceback", r.stderr); self.assertIn("TST5678 broke in finish.py", r.stderr)
+        for l in (f"== {P1}", f"{P1}: OK", f"FULL CHECK {P1}: ran", "SHEET ROWS"): self.assertIn(l, r.stdout)
+        self.assertNotIn(f"{P1} broke", r.stderr); self.assertNotIn("== TST5678", r.stdout)
 
 if __name__ == "__main__": unittest.main()

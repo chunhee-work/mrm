@@ -19,7 +19,7 @@ const caseData = (plate, o = {}) => ({
   atfault: { policy: 'POL1', from: '01/01/2026', to: '31/12/2026', ownerNric: '700101015555', ownerName: 'OWNER ONE', plate: 'WAA1111' }, ...o,
 });
 // plates: one or two; `form` = what the fake page does; mode 'submit' | 'dry' | 'go' (`want(names)` = {PLATE: workshop COID}); `data` may be a function of the plate's index
-async function run(form = {}, { plates = 1, mode = 'submit', worker = false, data = {}, want = () => ({}), env = {} } = {}) {
+async function run(form = {}, { plates = 1, mode = 'submit', worker = false, data = {}, want = () => ({}), env = {}, named = worker } = {}) {   // named: BATCH_DIR is given
   const sid = 's' + (++seq), names = Array.from({ length: plates }, (_, i) => 'TST' + seq + String.fromCharCode(65 + i));
   const batch = path.join(f.dir, 'batch_' + seq); mkdirSync(batch);
   const q = forms[sid] = newForm({ ...form });
@@ -27,7 +27,7 @@ async function run(form = {}, { plates = 1, mode = 'submit', worker = false, dat
   q.onPost = (_q, d) => { q.markAtPost.push(names.map((n) => existsSync(path.join(batch, 'create_next_' + n)))); };
   const sess = f.file(`S_${sid}.txt`, 'sid=' + sid);
   const js = f.file(`C_${sid}.json`, Object.fromEntries(names.map((n, i) => [n, caseData(n, typeof data === 'function' ? data(i) : data)])));
-  const r = await f.run('createpar2_sinar.mjs', [names.join(','), sess, js, ...(mode === 'submit' ? ['submit'] : mode === 'go' ? ['go', JSON.stringify(want(names))] : [])], { ...(worker ? { MRM_WORKER: '1', BATCH_DIR: batch } : {}), ...env });
+  const r = await f.run('createpar2_sinar.mjs', [names.join(','), sess, js, ...(mode === 'submit' ? ['submit'] : mode === 'go' ? ['go', JSON.stringify(want(names))] : [])], { ...(worker ? { MRM_WORKER: '1' } : {}), ...(named ? { BATCH_DIR: batch } : {}), ...env });
   const lines = r.out.split('\n').filter(Boolean);
   const line = (n) => lines.find((l) => (l.startsWith(n + ':') || l.startsWith(n + ' ')) && !l.includes(': WAIT ceiling '));   // phase_a.py skips those lines too
   return { ...r, q, sid, names, plate: names[0], lines, line, batch, note: `\n${r.out}${r.err}\nposts ${q.posts.length} confirms ${q.confirms.length} made ${q.made.length}` };
@@ -234,6 +234,13 @@ describe('createpar2', { concurrency: 8 }, () => {
       assert.match(res(r, n), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
       const at = (x) => r.lines.findIndex((l) => l.startsWith(x)); assert.ok(at(n + ' FILL v=next2 ') >= 0 && at(n + ' FILL') < at(n + ' SENDING') && at(n + ' SENDING') < at(n + ': branch='), 'FILL, SENDING, result in this order' + r.note);
     }
+  });
+  test('go with a batch folder (the Mac): the create_next mark is there before the POST, and only for a plate that is sent', async () => {
+    const r = await run({}, { plates: 2, mode: 'go', want: all('29709'), named: true });
+    assert.equal(r.q.posts.length, 2, r.note); assert.deepEqual(r.names.map((n) => existsSync(path.join(r.batch, 'create_next_' + n))), [true, true], r.note);
+    r.q.posts.forEach((p, i) => assert.ok(r.q.markAtPost[i][r.names.indexOf(p.sleREGNO)], 'Next was pressed before the mark was written' + r.note));
+    const no = await run({}, { plates: 2, mode: 'go', named: true, want: (n) => ({ [n[0]]: '29709', [n[1]]: '72619' }) });
+    assert.deepEqual(no.names.map((n) => existsSync(path.join(no.batch, 'create_next_' + n))), [false, false], no.note);
   });
   test('go: one plate has another workshop than asked for: nothing is sent for any plate', async () => {
     const r = await run({}, { plates: 2, mode: 'go', want: (n) => ({ [n[0]]: '29709', [n[1]]: '72619' }) });

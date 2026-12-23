@@ -65,7 +65,7 @@ const RULES: Rule[] = [
   [/^(\d+) photos in Merimen for (\d+) files/, "note.photosTwice", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^(\d+) of (\d+) photos in Merimen differ from the naming page/, "note.photosDiffer", (m) => ({ vars: { k: m[1], n: m[2] } })],
   // the documents in Merimen (mac_run.py _checks_a)
-  [/^only \d+ of \d+ PDF documents are in Merimen \(missing (.+?)\)/, "note.docsMissing", (m) => ({ vars: { list: m[1] } })],
+  [/^(?:only \d+ of \d+|\d+) PDF documents are in Merimen(?:, this case has \d+: one may be there twice)? \(missing (.+?)\)/, "note.docsMissing", (m) => ({ vars: { list: m[1] } })],
   [/^only (\d+) of (\d+) PDF documents are in Merimen/, "note.docsShort", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^(\d+) PDF documents are in Merimen, this case has (\d+)/, "note.docsTwice", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^Merimen's list of documents could not be read/, "note.docsUnread"],

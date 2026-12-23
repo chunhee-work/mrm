@@ -210,9 +210,9 @@ async function createOne(ctx,PLATE){
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
   let before=[]; const WK=process.env.MRM_WORKER==='1';
   if(WK||GO){try{if(WK)before=await MSGS();await page.evaluate(()=>{window.__mrm_form=1;});}catch(e){await page.close();return PLATE+NO+'form hints not read, Next not pressed';}}
-  // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
+  // from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
   // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
-  if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+NO+'create_next mark not written, Next not pressed';}}
+  if((WK||GO)&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+NO+'create_next mark not written, Next not pressed';}}
   // ONE press of Next. navWatch marks this document and sees the navigation request. Next is pressed by a real click when a button exists
   // (no 4 s wait for one that does not: the live Next is a link, the page's SubmitEntry() sends the form). SubmitEntry() is the fallback only
   // when the click did not happen AND nothing shows that the form went out (no navigation, no act_ request, no dialog, no box).

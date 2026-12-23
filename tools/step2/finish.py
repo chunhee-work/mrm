@@ -13,7 +13,7 @@ Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google She
 2026-12-22: what a case shows after its last change is read by checkall.py only (ROWS_LIVE), not here and there; comments come from the
 rows; all quantities are written by ONE setqty.mjs and all comments by ONE setcmt.mjs (each save is a page load + a Save).
 """
-import datetime, json, os, re, signal, subprocess, sys
+import datetime, json, os, re, signal, subprocess, sys, traceback
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "batch")); sys.path.insert(0, HERE)
 from mrm import safe, par, ids, wait_login, H  # noqa: E402
@@ -325,8 +325,18 @@ def one(p):
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 
 
+CRASHED = []
+
+
+def alone(p):
+    """one(); a case that breaks does not keep the others from their checks (as in apply_plan.py). Its traceback is printed as Python prints it (mac_run
+    makes it a stop of that case), everything of it is read from Merimen again below, and this run ends with exit 1."""
+    try: one(p)
+    except Exception: CRASHED.append(p); DIRTY.add(p); TICKS.discard(p); print(traceback.format_exc() + f"{p} broke in finish.py", file=sys.stderr, flush=True)
+
+
 wait_login(True)
-par(one, plates)
+par(alone, plates)
 # Rows files first (the full check below needs every case's rows file). one() wrote the file of every unchanged case; a changed case is
 # read by checkall.py. Only an unchanged case whose file is missing (a failed read) is read here.
 for p in [x for x in plates if x not in DIRTY and not os.path.exists(os.path.join(H, "state", f"rows_{x}_now.json"))]:
@@ -375,3 +385,4 @@ for p in plates:
     print(f"FULL CHECK {p}: " + ("ran" if re.search(rf"^{p}: (OK|\d+ to check)", full, re.M) else "DID NOT RUN" + (f" ({why})" if why else "")))
 d = datetime.date.today().strftime("%d/%m/%Y"); w = os.environ.get("WORKSHOP", "?")
 print("SHEET ROWS\n" + "\n".join(f"{d}\t{p}\t{w}\tD" for p in plates))
+if CRASHED: sys.exit(1)

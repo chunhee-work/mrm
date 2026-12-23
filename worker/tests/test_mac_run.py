@@ -459,6 +459,7 @@ def test_rates_that_merimen_did_not_keep_are_a_note_without_a_third_try(tmp_path
     ("the second upload ran over 2400 s", "Merimen's list of documents could not be read"),  # no count: the check did not run
     ("PDF rows in Merimen = 3 of 3", ""),
     ("PDF rows in Merimen = 4 of 3", "4 PDF documents are in Merimen, this case has 3: one may be there twice"),
+    ("PDF rows in Merimen = 3 of 3, missing INS", "3 PDF documents are in Merimen, this case has 3: one may be there twice (missing INS)"),
 ])
 def test_a_document_that_did_not_arrive_is_a_note_without_a_third_try(tmp_path, line, words):
     """Owner 2026-12-14 (a short list never stops a case) and 2026-11-30 (never skip silently). phase_a.py sends what is missing once more by itself."""
@@ -1078,6 +1079,14 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     os.remove(other / "create_next_BNN6055")
     (other / "ids.txt").write_text("BNN6055 333 9003\n")
     assert pa.sibling_cases("BNN6055", {}) == {}  # both numbers were known, so it was worked on: closed since then
+    # ... unless it never showed there: made without an Adjuster, its batch went on with the numbers the create gave
+    json.dump({"before": [], "made": "333", "ext": "9003", "hidden": 1}, open(other / "create_submitted_BNN6055", "w"))
+    open(other / "create_next_BNN6055", "w").write("1")
+    assert pa.sibling_cases("BNN6055", {}) == {"?": "c2"}
+    assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
+    os.utime(other / "create_next_BNN6055", (old, old))
+    assert pa.sibling_cases("BNN6055", {}) == {}
+    os.remove(other / "create_next_BNN6055")
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
     # ... also when this batch's own submit stopped BEFORE Next (mark written, Next not pressed): it would be submitted now
     assert not pa.next_pressed("BNN6055") and pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
