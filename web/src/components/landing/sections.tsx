@@ -202,7 +202,7 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
       <div className="faq rounded-[28px] bg-panel px-7 py-2 lg:col-span-8 lg:px-10 lg:py-4">
         {c.items.map((it) => (
           <details key={it.q} className="border-b border-hair last:border-0">
-            <summary className="flex min-h-[68px] items-center justify-between gap-6 py-4 lg:min-h-[76px]">
+            <summary className="-mx-3 flex min-h-[68px] items-center justify-between gap-6 px-3 py-4 focus-visible:rounded-xl focus-visible:-outline-offset-2 lg:min-h-[76px]">
               <span className="phrases text-balance font-display text-[19px] font-semibold leading-[1.21] tracking-[0.004em] lg:text-[21px]">{it.q}</span>
               <svg className="shrink-0 text-link" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <path d="M1 9h16" />

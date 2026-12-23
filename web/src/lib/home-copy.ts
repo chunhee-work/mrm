@@ -155,7 +155,7 @@ const zh: HomeCopy = {
   security: {
     title: "安全",
     items: [
-      { name: "Merimen 登录只属于你。", line: "你自己登录，我们看不到你的密码。" },
+      { name: "Merimen\u00a0登录\u200b只属于你。", line: "你自己登录，我们看不到你的密码。" }, // a narrow card breaks after 登录, not behind Merimen
       { name: "每家公司各自独立。", line: "文件和案件按公司隔离。" },
       { name: "PDPA 2010。", line: "依照马来西亚《个人资料保护法》处理。" },
       { name: "先由你确认。", line: "你确认照片名称之前，不会录入任何零件。" },
