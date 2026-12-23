@@ -8,7 +8,7 @@ import MobileMenu from "./mobile-menu";
 import NavBar from "./nav-bar";
 
 // a word in the bar: 12px, and the whole height of the bar is its target. The focus ring stays inside the bar.
-const LINK = "h-11 items-center px-3 text-[12px] tracking-[-0.01em] text-fg/80 transition-colors duration-200 hover:text-fg focus-visible:rounded-lg focus-visible:-outline-offset-8";
+const LINK = "h-11 items-center px-3 text-[12px] tracking-[-0.01em] text-fg/80 transition-colors duration-200 hover:text-fg focus-visible:rounded-2xl focus-visible:-outline-offset-8";
 
 /** Top bar of every public page. `overlay`: laid over the page (the landing page's 3D stage starts at the very top). */
 export default async function SiteNav({ authed, overlay = false }: { authed: boolean; overlay?: boolean }) {
@@ -27,7 +27,7 @@ export default async function SiteNav({ authed, overlay = false }: { authed: boo
   return (
     <NavBar overlay={overlay}>
       <div className={`${inner} flex h-11 items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
-        <Link href="/" className="flex h-11 items-center justify-self-start focus-visible:rounded-lg focus-visible:-outline-offset-4" aria-label={t("nav.home")}>
+        <Link href="/" className="flex h-11 items-center justify-self-start focus-visible:rounded-xl focus-visible:-outline-offset-4" aria-label={t("nav.home")}>
           <Wordmark className="h-4 w-auto" />
         </Link>
         <nav aria-label={t("nav.menu")} className="hidden lg:flex">

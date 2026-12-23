@@ -31,7 +31,7 @@ export default function MobileMenu({ label, items, inner }: { label: string; ite
         aria-expanded={open}
         aria-controls="mobile-menu"
         onClick={() => setOpen((v) => !v)}
-        className="-mr-[13px] flex h-11 w-11 items-center justify-center focus-visible:rounded-lg focus-visible:-outline-offset-4"
+        className="-mr-[13px] flex h-11 w-11 items-center justify-center focus-visible:rounded-xl focus-visible:-outline-offset-4"
       >
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
           {open ? <path d="M3.5 3.5l11 11M14.5 3.5l-11 11" /> : <path d="M1.5 6h15M1.5 12h15" />}

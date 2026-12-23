@@ -128,6 +128,8 @@
     :lang(ms) .hero-line { font-size: clamp(40px, min(4.9vw, 9svh), 70px); }
     :lang(ms) .statement { font-size: clamp(25px, min(3.1vw, 6.5svh), 52px); }
   }
+  /* short public copy: in Chinese a line breaks after a mark or a space, never inside a word (a piece longer than the line still may) */
+  .phrases:lang(zh-CN) { word-break: keep-all; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums lining-nums; }
   .note {
     font-family: theme(fontFamily.mono);
@@ -190,11 +192,13 @@
 }
 
 /* ───────────────────────── landing ───────────────────────── */
-/* things that play once when scrolled into view (components/in-view.tsx): bars run out from the left, marks light up, ticks draw.
+/* things that play once when scrolled into view (components/in-view.tsx): bars fill from the left, marks light up, ticks draw.
    Without scripts or with reduced motion they are simply there. */
+/* a bar fills because the empty track lying over it slides away to the right: two bars side by side fill at one speed, like one clock */
+.track-lid { transform: translateX(101%); }
 @media (prefers-reduced-motion: no-preference) {
-  .armed .run { transform: translateX(-101%); }
-  .armed.inview .run { transform: none; transition: transform var(--t, 1s) linear var(--w, 0s); }
+  .armed .track-lid { transform: none; }
+  .armed.inview .track-lid { transform: translateX(101%); transition: transform 2s linear 0.2s; }
   .armed .lit { opacity: 0; }
   .armed.inview .lit { opacity: 1; transition: opacity 0.25s ease-out var(--w, 0s); }
   .armed .draw { stroke-dasharray: 1; stroke-dashoffset: 1; }

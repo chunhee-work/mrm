@@ -3,9 +3,8 @@ import { getT } from "@/lib/i18n-server";
 import { getUserOrNull } from "@/lib/session";
 import SiteNav from "@/components/site-nav";
 import SiteFooter from "@/components/site-footer";
-import { Arrow } from "@/components/icons";
-import ScanEdge from "@/components/scan-edge";
 import WhatsAppFab from "@/components/whatsapp-fab";
+import { GoLink } from "@/components/landing/sections";
 
 export { lightViewport as viewport } from "@/lib/theme";
 
@@ -19,20 +18,13 @@ export default async function NotFound() {
   return (
     <div className="theme-light flex min-h-screen flex-col bg-bay text-fg">
       <SiteNav authed={!!me} />
-      <main id="main" className="wrap flex flex-1 flex-col justify-center py-16 lg:py-24">
-        {/* an empty bay: the light is on, nothing is parked in it */}
-        <div className="relative overflow-hidden rounded-[28px] bg-panel px-6 py-14 sm:px-12 lg:px-16 lg:py-24">
-          <ScanEdge />
-          <p aria-hidden="true" className="display num relative font-display font-semibold tracking-tight text-[clamp(5.5rem,20vw,15rem)] leading-[0.8] text-ice">404</p>
-          <h1 className="display-2 relative mt-8 font-display font-semibold tracking-tight text-[clamp(1.75rem,3.4vw,2.75rem)] text-fg lg:mt-12">{t("nf.title")}</h1>
-          <p className="relative mt-4 max-w-[46ch] text-[17px] leading-relaxed text-mute">{t("nf.sub")}</p>
-          <div className="relative mt-8 flex flex-wrap items-center gap-x-8 gap-y-3">
-            <Link href="/" className="btn-primary">
-              {t("nf.home")}
-              <Arrow />
-            </Link>
-            {me ? <Link href="/dashboard" className="btn-quiet !text-link !decoration-transparent hover:!decoration-link">{t("nf.cases")}</Link> : <Link href="/contact" className="btn-quiet !text-link !decoration-transparent hover:!decoration-link">{t("nav.contact")}</Link>}
-          </div>
+      <main id="main" className="phrases wrap flex flex-1 flex-col items-center justify-center py-[90px] text-center">
+        <p aria-hidden="true" className="kicker text-mute">404</p>
+        <h1 className="page-title mt-2 text-balance md:mt-3">{t("nf.title")}</h1>
+        <p className="mt-4 max-w-[46ch] text-balance text-[19px] leading-[1.38] text-mute md:mt-5 md:text-[21px]">{t("nf.sub")}</p>
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-1 lg:mt-9">
+          <Link href="/" className="btn-pill">{t("nf.home")}</Link>
+          {me ? <GoLink href="/dashboard">{t("nf.cases")}</GoLink> : <GoLink href="/contact">{t("nav.contact")}</GoLink>}
         </div>
       </main>
       <div className="wrap"><div className="reg-rule" /></div>

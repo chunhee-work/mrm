@@ -12,7 +12,7 @@ import { canDrawLive3D } from "@/lib/gpu";
  * The whole picture is a pure function of one number `t` in [0, 1]; scrolling only moves `t`.
  * Each stretch between two stops takes the same scroll distance and eases in and out, so the
  * camera arrives, rests and leaves: point to point.
- * After the last stop the stage stays pinned for one more screen while the light part of the page slides up over it.
+ * After the last stop the stage stays pinned while the light part of the page slides up over it.
  *
  * With reduced motion, or when there is no graphics card to draw on (no WebGL, or WebGL drawn on the
  * processor), the same five frames are shown as still pictures in an ordinary page (mode "still").
@@ -142,8 +142,8 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
 
     const measure = () => {
       const r = section.getBoundingClientRect();
-      // the section's last screen is where the light part slides over the stage: the picture stands still there
-      const travel = r.height - 2 * stage.offsetHeight;
+      // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
+      const travel = r.height - 2.25 * stage.offsetHeight;
       target = tOfScroll(travel > 0 ? -r.top / travel : 0);
     };
 
@@ -180,7 +180,13 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
     const onShown = () => { if (!document.hidden) wake(); };
     // the ending's button can get the keyboard while the light part lies over it: scroll back until it is clear
     const onFocus = () => { const over = 2 * stage.offsetHeight - section.getBoundingClientRect().bottom; if (over > 0) window.scrollBy(0, -over); };
-    const io = new IntersectionObserver((es) => { visible = es.some((e) => e.isIntersecting); run(); }, { rootMargin: "120px" });
+    const io = new IntersectionObserver((es) => {
+      const was = visible;
+      visible = es[es.length - 1].isIntersecting;
+      // nobody saw the picture meanwhile: it goes on from where the page is now, instead of hurrying there
+      if (visible && !was) { measure(); t = target; paint(t); bay?.setProgress(t); }
+      run();
+    });
 
     (async () => {
       try {
@@ -264,12 +270,12 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
   }
 
   return (
-    <section ref={sectionRef} aria-label={c.h1.join(" ")} data-pinned="" className="relative h-[700svh]">
+    <section ref={sectionRef} aria-label={c.h1.join(" ")} data-pinned="" className="relative h-[725svh]">
       <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-16 focus:z-50 focus:rounded-full focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-onice">
         {c.skip}
       </a>
-      {/* as long as this part of the page is on the screen, the stage can be seen; below it the light part covers it */}
-      <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[100svh] top-0" />
+      {/* as long as this part of the page is on the screen, some of the stage can be seen; past it the light part covers it all */}
+      <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(100svh+2px)] top-0" />
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* the first frame as a picture, so the hero is there before the 3D has loaded */}
         <picture>

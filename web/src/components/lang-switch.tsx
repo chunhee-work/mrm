@@ -46,7 +46,7 @@ export default function LangSwitch() {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-11 min-w-11 items-center justify-center gap-1.5 px-3 text-[12px] tracking-[-0.01em] text-fg/80 transition-colors duration-200 hover:text-fg focus-visible:rounded-lg focus-visible:-outline-offset-8"
+        className="flex h-11 min-w-11 items-center justify-center gap-1.5 px-3 text-[12px] tracking-[-0.01em] text-fg/80 transition-colors duration-200 hover:text-fg focus-visible:rounded-2xl focus-visible:-outline-offset-8"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10" />
