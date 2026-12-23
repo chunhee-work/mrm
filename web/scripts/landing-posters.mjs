@@ -30,7 +30,7 @@ const SIZES = [
   { suffix: "-x", viewport: { width: 1746, height: 900 }, ...desk },
   { suffix: "-w", viewport: { width: 1890, height: 900 }, ...desk },
   { suffix: "-l", viewport: { width: 750, height: 331 }, ...phone, wing: 0.25 },
-  { suffix: "-m", viewport: { width: 422, height: 844 }, ...phone },
+  { suffix: "-m", viewport: { width: 390, height: 844 }, ...phone },
   { suffix: "-s", viewport: { width: 390, height: 664 }, ...phone },
   { suffix: "-q", viewport: { width: 462, height: 660 }, ...phone },
 ];
