@@ -374,21 +374,26 @@ const PLACE = [
   "inset-x-5 top-[calc(20%-var(--logo)/2)] text-center [--logo:min(max(46px,8vw),11.7vw)] wide:[--logo:min(6.6vw,11.7svh,104px)] tablet:top-[calc(25%-var(--logo)/2)]",
 ];
 
-// The still pictures are made in four shapes of window (scripts/landing-posters.mjs): a very wide one, 16:9 (the plain file), a full-screen
-// phone and a phone with its browser's bars. The first that fits is shown; `.poster` in globals.css knows the same four shapes.
+// The ball, the sheets and the claim form keep their distance from the window's edge, so one picture cannot fit all: the stills are made in
+// seven shapes of window (scripts/landing-posters.mjs). The first that fits is shown: a phone held sideways, two wide ones, 16:9 (the plain
+// file), a full-screen phone, a small phone or tablet, and else a phone with its browser's bars. Each gives way to the next one halfway
+// between their two shapes, but a phone whose bar goes away has to stay with its picture.
 const SHAPES = [
-  ["-w", "(min-aspect-ratio: 19/10)"],
+  ["-l", "(min-aspect-ratio: 19/10) and (max-height: 470px)"],
+  ["-w", "(min-aspect-ratio: 101/50)"],
+  ["-x", "(min-aspect-ratio: 93/50)"],
   ["", WIDE],
   ["-m", "(max-aspect-ratio: 1/2)"],
+  ["-q", "(min-aspect-ratio: 13/20)"],
 ];
 // Where the middle of each picture stands in the window, from the left and from the top: in the wide setting, then upright.
 // These are the cameras' own numbers (0.5 + `shift` in bay/stage.ts).
 const MIDDLE = [
-  ["54.2%", "62.4%", "54.6%", "62.5%"],
-  ["47%", "56%", "50%", "70%"],
-  ["67.4%", "59.8%", "54.2%", "63%"],
-  ["39%", "65.8%", "52.4%", "45.5%"],
-  ["50%", "72.3%", "50%", "72.5%"],
+  [0.542, 0.624, 0.546, 0.625],
+  [0.47, 0.56, 0.5, 0.7],
+  [0.674, 0.598, 0.542, 0.63],
+  [0.39, 0.658, 0.524, 0.455],
+  [0.5, 0.723, 0.5, 0.725],
 ];
 
 /** A stop as a still picture, lying exactly where the live scene draws the same thing. */
