@@ -7,7 +7,7 @@ You read ONE motor-claim case's documents and write `<batch>/data/<PLATE>.json`.
 1. `playbook/01-read-documents.md` — which page is which, parties, at-fault rules, missing-document rules.
 2. `playbook/02-create-case.md` — what the create needs (`case` part).
 3. `playbook/04-adjuster-report.md` — what the Adjuster Report needs (`report` part: police, loss place, insured / driver / claimant, city rules).
-4. `playbook/12-model-choices.md` lines 1–152 (rules only; never the tables below them).
+4. `playbook/12-model-choices.md`, the part above the heading `## All RCs read` (rules only; never the tables below it).
 5. `tools/step1/lessons.md` — mistakes earlier readers made and what the right value was. Do not repeat them.
 6. Memory (facts and lessons behind the playbooks): `memory/claim-extraction-output-format.md`, `memory/merimen-adjuster-report-fields.md`,
    `memory/merimen-claimant-insurance-fields.md`, `memory/merimen-data-conflict-rules.md`, `memory/workshop-from-desktop-folder.md`,

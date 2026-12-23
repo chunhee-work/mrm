@@ -22,8 +22,9 @@
 
 这种案子可能已经在 Merimen 里了：按过 Next 却没有结果，或同一辆车有别的案子。任务已经失败，不会自己再看，网站上也没有按钮。先在 Merimen 按车牌搜；没设 Adjuster 的案子不在个人工作清单（worklist）里，要在全公司的案件里找。
 - 真的没有：① 在 Mac mini 上删掉挡住它的 `create_submitted_<车牌>` 和 `create_next_<车牌>`（在该案子的批次文件夹里；时间线说是「another website case」时，在那一个案子的文件夹里）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。
-- 找到了：把它的两个号码写进该案子的 `merimen_caseid` 和 `merimen_extid`。只写一个，脚本不认，会再停一次。
-- 两种情况最后都要把停下的任务放回去，不要插新的任务。直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
+- 找到了，而且是这个案子自己按 Next 建的（时间线没有说「another website case」）：把它的两个号码写进该案子的 `merimen_caseid` 和 `merimen_extid`。只写一个，脚本不认，会再停一次。
+- 找到了，但时间线说「another website case」：那是另一个网站案子建的，**绝不要把号码写进这个案子**，不然这个案子的报告、文件、照片和零件会盖到那个案子上。那个案子自己也停着的话，号码写进那个案子。再按 playbook 02「Same car already in Merimen」比较两个案子的对方车牌：一样 = 同一个案子传了两次，不要放回任务；不一样 = 新案子，等先前那个案子离开 worklist 以后再放回任务（它还在 worklist 时脚本会再停一次）。
+- 除了「同一个案子传了两次」，最后都要把停下的任务放回去，不要插新的任务。直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
   ```sql
   UPDATE jobs SET state='queued', attempts=1, locked_by=NULL, locked_at=NULL, not_before=now()
     WHERE state='failed' AND id=(SELECT max(id) FROM jobs WHERE case_id='<案件编号>' AND step='phase_a');

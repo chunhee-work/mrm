@@ -8,9 +8,9 @@ import { costOf, tokensOf } from "./pricing";
 import { playbookTag } from "@/lib/playbook/prompt";
 
 // Owner 2026-12-09 (playbook 01 "Second check"): the site has no Claude checking each case, so after the read ONE more call looks at only the
-// pages that matter and says what it reads for the fields below; where it differs from the reader a THIRD call decides on those fields only.
-// Still unsure: said on the case's activity. Fields that cannot be changed after the case is saved (insurer, claim type, at-fault policy) then
-// stop the case as "pending" like a missing document; the others go on with the note (playbook 00: only two waits).
+// pages that matter and says what it reads for the fields below; where it differs from the reader a THIRD call looks at those fields only.
+// The first read's value stays; what is still in doubt is a note in the case's record. A field that cannot be changed after the case is saved
+// (insurer, claim type, at-fault policy, at-fault plate) makes the case wait like a missing document only when the first read also fails codeTest().
 // Colour is not checked here: it comes from the photos through Jev (owner 2026-11-27), not from the documents.
 
 export const PAGE_KINDS = ["keputusan", "police_client", "police_at_fault", "rc", "our_policy", "isearch", "overview_photo"] as const;
@@ -18,7 +18,7 @@ type Loose = Record<string, unknown>;
 
 export type CheckField = {
   key: string; label: string; path: string[]; cmp: "text" | "digits" | "insurer" | "impact";
-  /** cannot be changed in Merimen after the case is saved: unsure = the case waits like a missing document */
+  /** cannot be changed in Merimen after the case is saved: in doubt AND the first read fails codeTest() = the case waits like a missing document */
   locked: boolean; ask: string; doc: string;
 };
 export const CHECK_FIELDS: CheckField[] = [
