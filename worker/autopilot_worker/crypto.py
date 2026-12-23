@@ -14,8 +14,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 def master_key(raw: str) -> bytes:
+    """The 32 bytes of MERIMEN_CRED_KEY, read as the website reads them (Node's base64: blanks and line ends do not count, the = at the end may
+    be missing, - and _ stand for + and /). A stricter reading here switched every login off without a word."""
+    s = "".join((raw or "").split()).rstrip("=").replace("-", "+").replace("_", "/")
     try:
-        key = base64.b64decode(raw or "", validate=True)
+        key = base64.b64decode(s + "=" * (-len(s) % 4), validate=True)
     except Exception as e:
         raise ValueError("MERIMEN_CRED_KEY") from e
     if len(key) != 32:

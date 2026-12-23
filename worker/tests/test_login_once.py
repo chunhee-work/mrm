@@ -734,3 +734,31 @@ def test_the_first_check_of_a_firm_starts_its_chrome_once(tmp_path):
     cfg = Config.from_env({"MERIMEN_LOGIN": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
     loop.verify_once(cfg, repo, lambda u, p, port: OFF, KEY, now=lambda: 400.0, launch=launched.append, inspect=lambda p: None, running=lambda profile: True)
     assert len(launched) == 2  # a Chrome that holds the profile is only slow to answer
+
+
+def test_a_chrome_that_cannot_be_started_puts_the_first_check_back_with_no_try_counted(tmp_path, capsys):
+    """The start raised out of the check: the row stayed at `checking` with the typing mark, and after three such rounds the user read that Merimen had
+    not answered three logins. Nothing had been typed."""
+    from types import SimpleNamespace
+
+    def boom(argv):
+        raise FileNotFoundError(argv[0])
+
+    repo = saved("first")
+    for t in (100.0, 200.0, 300.0):
+        d = check(tmp_path, repo, lambda u, p, port: OFF, None, clock=lambda: t, up=False, launched=SimpleNamespace(append=boom))
+        assert d["release"] is True and d["reason"] == "offline" and d["verify_state"] == "queued"
+    assert len(repo.finished) == 3
+    assert capsys.readouterr().err.count("could not be started (FileNotFoundError): look at CHROME_BIN") == 1
+
+
+def test_a_tab_that_hangs_does_not_hold_up_the_check(tmp_path, tabs):
+    """The first Merimen tab shows a question box of the browser or hangs: the script gets no answer from it, but Chrome is there."""
+    typed = []
+    own = lambda u, p, port: typed.append(u) or {**OPEN, "relogin_target": "T1"}  # noqa: E731
+    d = check(tmp_path, saved("first"), lambda u, p, port: OFF, own)
+    assert typed == ["first"] and d["verify_state"] == "ok" and not d.get("session_live")
+    d = check(tmp_path, saved("first"), lambda u, p, port: OFF, own, up=False, clock=lambda: 100.0)  # Chrome itself is away
+    assert typed == ["first"] and d["release"] and d["reason"] == "offline"
+    d = check(tmp_path, saved("first"), lambda u, p, port: {"offline": True, "submitted": True}, own, clock=lambda: 200.0)
+    assert typed == ["first"] and not d.get("release")  # it may have been typed: never a second time in the same check

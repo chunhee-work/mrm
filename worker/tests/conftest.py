@@ -51,8 +51,11 @@ def _fresh_login_seen():
         from autopilot_worker import alerts as _alerts
         _alerts.NO_CHROME.clear()
         _alerts.CHROME_OK.clear()  # review r18: filled by verify_once, read by alerts.check
+        _alerts._unsaved[0] = None
+        main_mod._mail_said[0] = None
         loop._shared_since.clear()  # review r21
         loop._shared_last.clear()
+        loop._held_for.clear()
 
     _slots_state()
     login_seen.reset()

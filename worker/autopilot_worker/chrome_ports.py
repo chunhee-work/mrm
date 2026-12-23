@@ -890,11 +890,12 @@ def selftest(chrome_bin: str | None = None, *, base: str | None = None, launch=N
     import tempfile
 
     from .chrome import chrome_argv
+    from .config import default_chrome
 
     root = base or tempfile.mkdtemp(prefix="chrome-selftest-")
     prof = profile_for(root, key_for(f"selftest-{os.getpid()}-{time.time()}"))
     os.makedirs(prof, mode=0o700, exist_ok=True)
-    binary = chrome_bin or os.environ.get("CHROME_BIN") or "google-chrome"
+    binary = chrome_bin or os.environ.get("CHROME_BIN") or default_chrome()
     child = (launch or _spawn)(chrome_argv(binary, 0, prof))
     try:
         port = pid = None

@@ -4,17 +4,19 @@
   per job;
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
 - the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works;
-- a case has waited CAR_WAIT_H hours for the same car of another firm, or a firm has no Chrome of its own: one mail each;
+- a case has waited CAR_WAIT_H hours for the same car of another firm, a firm has no Chrome of its own, or its Chrome has not answered
+  for 10 minutes: one mail each;
 - the check of a saved login has waited 10 minutes for something on our side (login_check_waits, called by loop.verify_once): one mail a wait;
 - a case stopped and waits for us, not for its user (owner 2026-12-15: one mail per stop). Stops found in one pass share one mail, so a
   fault that hits a hundred cases does not use up the mail service's day.
 A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
 else to the first member of the first org with Merimen work; the last four go to WORKER_ALERT_EMAIL only. With no address, nothing is
 marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the worker's lock files), so a
-crash-restart loop does not mail again. Fixed texts: no case data but the case id, no keys."""
+crash-restart loop does not mail again, and in memory while that file cannot be written. Fixed texts: no case data but the case id, no keys."""
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -37,7 +39,14 @@ def _state_path() -> str:
     return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-alerts-{os.getuid()}.json")
 
 
+_unsaved: list = [None]  # the state its file could not take (a full disk): without it the same stop was mailed again every minute
+
+
 def _load() -> dict:
+    kept = _unsaved[0]
+    if kept is not None:
+        _save(kept)  # the file may be writable again
+        return copy.deepcopy(kept)
     try:
         with open(_state_path(), encoding="utf-8") as f:  # review r17: the file is closed at once
             d = json.load(f)
@@ -57,8 +66,11 @@ def _save(st: dict) -> None:
                        "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {}),
                        "nochrome": st.get("nochrome", [])[-200:], "stops": st.get("stops", [])[-STOPS_KEPT:]}, f)
         os.replace(p + ".tmp", p)
-    except OSError:
-        pass
+        _unsaved[0] = None
+    except OSError as e:
+        if _unsaved[0] is None:
+            print(f"alerts: what was mailed could not be written down ({type(e).__name__}): kept in memory", file=sys.stderr, flush=True)
+        _unsaved[0] = copy.deepcopy(st)
 
 
 def _owner_to(repo, org=None):
@@ -242,6 +254,16 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
         _save(st)
     for org, why in list(NO_CHROME.items()):
         if org in st["nochrome"] or not fixed:
+            continue
+        if why == "no_answer":
+            if _send(cfg, fixed, "一个账号的工作浏览器没有回应 / An account's worker Chrome does not answer",
+                     f"账号 {org} 的工作浏览器已经 10 分钟没有回应。worker 会一直自动再试，用户不用做任何事；它的案子要等浏览器回应才会继续。"
+                     "请看一下工作电脑：这个 Chrome 是不是卡住了（worker 不会自己关掉它），或者 CHROME_BIN 的路径对不对。"
+                     f" / The worker Chrome of account {org} has not answered for 10 minutes. The worker keeps trying by itself and the user has "
+                     "nothing to do, but the account's cases wait until it answers. Please look at the worker computer: does that Chrome hang (the "
+                     "worker never closes it), or is the path in CHROME_BIN wrong?"):
+                st["nochrome"].append(org)
+                done.append(f"nochrome:{org}")
             continue
         if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
                   f"账号 {org} 的 Merimen 登录检查或案子一直在等（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"

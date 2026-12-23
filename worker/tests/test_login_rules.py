@@ -180,9 +180,10 @@ def test_checks_job_needs_no_login_in_mac_mode(monkeypatch):
     assert go().job_state == "requeue"
 
 
-def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
+def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch, capsys):
     """egm r10: alerts mark a mail sent only when the mailer did not answer False, so the real mailer must answer False on a
     failed send or missing settings, else a stuck mail that never left is never tried again."""
+    import urllib.error
     import urllib.request
     from autopilot_worker import __main__ as m
 
@@ -195,7 +196,18 @@ def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
     def down(req, timeout=10):
         raise OSError("network down")
     monkeypatch.setattr(urllib.request, "urlopen", down)
+    capsys.readouterr()
     assert m._mail("a@example.invalid", "s", "h") is False
+    assert "mail not sent (OSError)" in capsys.readouterr().err
+
+    def refused(req, timeout=10):
+        raise urllib.error.HTTPError(req.full_url, 429, "daily limit", {}, None)
+    monkeypatch.setattr(urllib.request, "urlopen", refused)
+    assert m._mail("a@example.invalid", "s", "h") is False and capsys.readouterr().err == ""  # said once an hour
+    m._mail_said[0] = None
+    assert m._mail("a@example.invalid", "s", "h") is False
+    err = capsys.readouterr().err
+    assert "mail not sent (429)" in err and "example.invalid" not in err
 
     class Ok:
         def read(self):
@@ -296,3 +308,17 @@ def test_a_mailed_org_seen_live_after_a_restart_is_cleared(monkeypatch):
     loop._shared_since.clear()
     loop._shared_live("org-b")
     assert "org-b" not in alerts.NO_CHROME and "org-b" in alerts.CHROME_OK
+
+
+def test_a_chrome_that_does_not_answer_has_a_mail_of_its_own(monkeypatch):
+    from autopilot_worker import alerts
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    alerts.NO_CHROME.update({"org-a": "no_answer", "org-b": "no_account"})
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((subj, html)))
+    assert alerts.check(cfg, _Repo(set()), now=lambda: 1e6) == ["nochrome:org-a", "nochrome:org-b"]
+    assert alerts.check(cfg, _Repo(set()), now=lambda: 1e6 + 60) == []
+    (hangs, a), (none, b) = mails
+    assert "does not answer" in hangs and "org-a" in a and "CHROME_BIN" in a and "WORKER_ORG_ACCOUNTS" not in a
+    assert "no worker Chrome of its own" in none and "org-b" in b and "WORKER_ORG_ACCOUNTS" in b

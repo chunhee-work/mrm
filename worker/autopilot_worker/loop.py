@@ -211,9 +211,10 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
     print(f"session_lost: {word} org={org}", file=sys.stderr, flush=True)
 
 
-_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it as shared_chrome, while it stays held
+_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it for want of a working Chrome, while it stays held
 SHARED_MAIL_AFTER = 600.0
 _shared_last: dict[str, float] = {}  # org -> when it was last held (sessions are synced about once a minute)
+_held_for: dict[str, str] = {}  # org -> what it is held for: the 10 minutes start again when that changes
 SHARED_BREAK = 1900.0  # review r23: above the doorbell's idle full-pass gap (IDLE_FULL 1800 s), so idle passes are not a break
 
 
@@ -224,27 +225,42 @@ def _shared_break() -> float:
     return max(SHARED_BREAK, float(getattr(g, "idle_full", 0) or 0) + 100.0)
 
 
-def _held_shared(org_id: str, now=time.monotonic) -> None:
-    """review r21: an org whose login is already ok is held as shared_chrome by sync_sessions (verify_once never sees it): held
-    for 10 minutes without a break, it is filed for the operator's "no Chrome of its own" mail like a login check is."""
-    note(org_id, "shared_chrome", now)
+def _held_shared(org_id: str, now=time.monotonic, why: str = "shared_chrome") -> bool:
+    """review r21: an org whose login is already ok is held by sync_sessions (verify_once never sees it): held for 10 minutes without a
+    break, it is filed for the operator's mail about its Chrome like a login check is. why: shared_chrome, no_account (no Chrome is set up
+    for it) or no_answer (its Chrome does not answer). True once it is filed."""
+    org = str(org_id)
+    note(org, why, now)
     t = now()
-    if t - _shared_last.get(str(org_id), t) > _shared_break():  # review r22: a break in the hold starts the 10 minutes again
-        _shared_since.pop(str(org_id), None)
-    _shared_last[str(org_id)] = t
-    first = _shared_since.setdefault(str(org_id), t)
-    if t - first >= SHARED_MAIL_AFTER:
-        from . import alerts
+    if t - _shared_last.get(org, t) > _shared_break() or _held_for.get(org, why) != why:
+        _shared_since.pop(org, None)  # review r22: a break in the hold, or another reason, starts the 10 minutes again
+    _shared_last[org], _held_for[org] = t, why
+    if t - _shared_since.setdefault(org, t) < SHARED_MAIL_AFTER:
+        return False
+    from . import alerts
 
-        alerts.NO_CHROME[str(org_id)] = "shared_chrome"
-        alerts.CHROME_OK.discard(str(org_id))
+    alerts.NO_CHROME[org] = why
+    alerts.CHROME_OK.discard(org)
+    return True
+
+
+def _chrome_answers(org_id: str) -> None:
+    """The Chrome of an org answers: a wait for that is over. A hold for another reason goes on."""
+    from . import alerts
+
+    org = str(org_id)
+    if _held_for.get(org) == "no_answer":
+        for d in (_shared_last, _shared_since, _held_for):
+            d.pop(org, None)
+    if alerts.NO_CHROME.get(org) == "no_answer":
+        alerts.NO_CHROME.pop(org, None)
 
 
 def _shared_live(org_id: str) -> None:
     """review r21/r22: an org seen logged in has its Chrome now: its no-Chrome filing is cleared (left in NO_CHROME it was mailed
     again every minute, since CHROME_OK drops it from the mailed list)."""
-    _shared_last.pop(str(org_id), None)
-    _shared_since.pop(str(org_id), None)
+    for d in (_shared_last, _shared_since, _held_for):
+        d.pop(str(org_id), None)
     from . import alerts
 
     # review r23: always, not only after a hold this process saw: the "mailed" mark outlives a restart, and seen live is the proof
@@ -442,11 +458,12 @@ def _close_stale_checks(cfg: Config, repo) -> None:
         print("login check had no result: stopped, the login must be saved again", file=sys.stderr, flush=True)
 
 
-def _ask_merimen(cfg, repo, org: str, port: int, user: str, password: str, *, fetch_page, own_fetch, master: bytes, busy_orgs, put_back: list) -> dict:
+def _ask_merimen(cfg, repo, org: str, port: int, user: str, password: str, *, fetch_page, own_fetch, master: bytes, busy_orgs, put_back: list,
+                 answers=lambda: False) -> dict:
     """The saved login typed at most once, and what the page answered. `put_back` gets the reason when nothing was typed and the check must wait.
     The tab that is open is looked at first, and nothing navigates it. The worker's own fresh tab (own_fetch: cdp.mjs login --relogin) is used when
-    that tab shows no login form, and at once when the saved user name is another one than the worker last logged in with: the open tab may
-    still hold that account's session."""
+    that tab shows no login form, or gives no answer while its Chrome does (answers()), and at once when the saved user name is another one
+    than the worker last logged in with: the open tab may still hold that account's session."""
     from .login_flow import page_result
     from .login_page import RESULT_NOT_LOGIN_PAGE
 
@@ -472,7 +489,8 @@ def _ask_merimen(cfg, repo, org: str, port: int, user: str, password: str, *, fe
         put_back.append("offline")
         return nothing
     page = None if other else fetch_page(user, password, port)
-    if own_fetch and (other or page_result(page) == RESULT_NOT_LOGIN_PAGE):
+    # "offline" = nothing was typed. A page that hangs, or a question box of the browser, blocks only its own tab
+    if own_fetch and (other or page_result(page) == RESULT_NOT_LOGIN_PAGE or (page_result(page) == "offline" and answers())):
         if steps_running():
             return nothing
         page = _relogin_mod.own_tab_login(cfg, org, port, user, password, own_fetch, other=other)
@@ -543,7 +561,8 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             if chrome_ports.same_browser(port):
                 put_back: list[str] = []
                 decision = run_verify(claimed, master, lambda user, password: _ask_merimen(
-                    cfg, repo, org, port, user, password, fetch_page=fetch_page, own_fetch=own_fetch, master=master, busy_orgs=busy_orgs, put_back=put_back))
+                    cfg, repo, org, port, user, password, fetch_page=fetch_page, own_fetch=own_fetch, master=master, busy_orgs=busy_orgs, put_back=put_back,
+                    answers=lambda: inspect is not None and inspect(port) is not None))
                 if put_back:
                     decision = release_verify(put_back[0])
                 if launch and decision.get("reason") == "offline" and not pm.is_auto(org) and inspect(port) is None:
@@ -612,14 +631,24 @@ LAUNCH_WAIT = 30.0
 
 def _start_chrome(cfg, account: str, port: int, *, launch, running, now) -> None:
     """Start a fixed account's Chrome whose port does not answer. Not while a Chrome holds that profile (it is only slow), and at most once in
-    LAUNCH_WAIT. An auto Chrome is started by chrome_ports only."""
-    profile = profile_dir(cfg.state_dir, account)
-    if running(profile):
-        return
+    LAUNCH_WAIT. An auto Chrome is started by chrome_ports only. A start that fails is only said: the login check or the session of that
+    firm waits, and the rest of the pass goes on (raised, it left the check at `checking`, which counts as a typed login)."""
     t = now()
-    if port not in _launched or t - _launched[port] >= LAUNCH_WAIT:
+    if port in _launched and t - _launched[port] < LAUNCH_WAIT:
+        return
+    try:
+        profile = profile_dir(cfg.state_dir, account)
+        if running(profile):
+            return
         _launched[port] = t
         launch(chrome_argv(cfg.chrome_bin, port, profile))
+    except (OSError, ValueError) as e:  # CHROME_BIN is wrong, no process or file handle is left, or the account name is no folder name
+        _launched[port] = t
+        said = _noted.get((account, "chrome_start"))
+        if said is None or t - said >= 3600.0:
+            _noted[(account, "chrome_start")] = t
+            print(f"the Chrome of account {account} could not be started ({type(e).__name__}): look at CHROME_BIN", file=sys.stderr, flush=True)
+
 
 # port -> the org whose Merimen session that Chrome holds (WORKER_SLOTS > 1, egm r17). Written when an org is found logged in there
 # with no holder yet, and only when no other org's login can have been typed into that Chrome (no other org with a session row or
@@ -901,11 +930,12 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             st, why = ("idle", "gate") if gate != "ready" else tick.waiting.get(org, ("idle", "no_work"))
             repo.set_session(org, status=st, wanted="start", account=account, port=None, detail=why)
             continue
-        if gate != "ready" or not account:
-            repo.set_session(
-                org, status="idle", wanted="start", account=account, port=None,
-                detail="gate" if gate != "ready" else "no_account",
-            )
+        if gate != "ready":
+            repo.set_session(org, status="idle", wanted="start", account=account, port=None, detail="gate")
+            continue
+        if not account:  # no Chrome is set up for this org (WORKER_ORG_ACCOUNTS): its cases wait until somebody does that
+            filed = _held_shared(org, now, "no_account")
+            repo.set_session(org, status="waiting_chrome" if filed else "idle", wanted="start", account=account, port=None, detail="no_account")
             continue
         port = pm.accounts[account]
         auto_org = bool(tick) and pm.is_auto(org)
@@ -938,10 +968,17 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
                     _held_shared(org, now)
                     continue
-        if info is None and not auto_org:
+        filed = False
+        if info is not None:
+            _chrome_answers(org)
+        elif not auto_org:
             _start_chrome(cfg, account, port, launch=launch, running=running, now=now)
+            filed = _held_shared(org, now, "no_answer")
         if not info:
-            repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="not_logged_in")
+            # after 10 minutes without an answer the row says so: the website tells it on the org's cases (chrome-wait.ts), a mail the operator.
+            # The worker never closes a Chrome that hangs
+            repo.set_session(org, status="waiting_chrome" if filed else "waiting_login", wanted="start", account=account, port=port,
+                             detail="chrome_start_failed" if filed else "not_logged_in")
             if not relogin:  # with re-login active nobody is asked to log in by hand (owner 2026-11-28)
                 login_notice(cfg.state_dir)
             else:

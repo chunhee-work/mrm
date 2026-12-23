@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
+import time
 
 from .crypto import open_secret
 from .login_page import RESULT_NOT_LOGIN_PAGE, RESULT_OK, RESULT_SESSION_LIVE, RESULT_UNKNOWN, VERIFY_TRIES, classify_login, finish_verify, release_verify
@@ -205,19 +207,27 @@ def close_kept_tab(port: int, target: str, *, opener=None) -> bool:
     return False
 
 
-def close_other_sessions(port: int, keep: str, *, opener=None) -> int:
+def close_other_sessions(port: int, keep: str, *, opener=None, wait=time.sleep) -> int:
     """After a login for another Merimen account: close every other tab of this Chrome that still shows a logged-in Merimen page. The batch
     scripts take their session from the open tabs (tools/batch/mrm.py newest_session), so the old account's tab could win. Nothing is closed
-    while the tab `keep` (the new login's) is not there. Returns how many were closed; no address is logged."""
+    while the tab `keep` (the new login's) is not there. The list is asked for up to 3 times: the new user is remembered, so this is not done
+    again later. Returns how many were closed; no address is logged."""
     from urllib.request import urlopen
 
     from .chrome import is_logged_in_url
 
     opener = opener or urlopen
-    try:
-        with opener(f"http://127.0.0.1:{int(port)}/json/list", timeout=5) as r:
-            pages = [t for t in json.loads(r.read() or b"[]") if isinstance(t, dict) and t.get("type") == "page"]
-    except Exception:  # noqa: BLE001
+    pages = None
+    for i in range(3):
+        try:
+            with opener(f"http://127.0.0.1:{int(port)}/json/list", timeout=5) as r:
+                pages = [t for t in json.loads(r.read() or b"[]") if isinstance(t, dict) and t.get("type") == "page"]
+            break
+        except Exception:  # noqa: BLE001
+            if i < 2:
+                wait(1.0)
+    if pages is None:
+        print("login: Chrome did not list its tabs, so an earlier account's tab may still be open", file=sys.stderr, flush=True)
         return 0
     if not any(str(t.get("id")) == str(keep) for t in pages):
         return 0

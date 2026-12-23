@@ -13,8 +13,8 @@
 - 装一台新机器：
   1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
   2. `WORKER_ACCOUNTS`（worker 在哪个 Chrome 登录）和 `MRM_PORT_ACCOUNTS`（脚本在哪个 Chrome 干活）写同一个端口，用 9322 或更大；9222 到 9225 是 owner 自己的窗口。
-  3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `~/apc-worker/home`。Mac 不能睡眠或登出。`HOME` 没设、或者还是登录用户自己的文件夹时，worker 拒绝启动（脚本会用到 owner 自己的 `~/mrm-bot`）。
-  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一个刚保存的 Merimen 登录等了 10 分钟还核对不了。
+  3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `/Users/登录用户名/apc-worker/home`（要写完整路径，launchd 不认识 `~`）。Mac 不能睡眠或登出。`HOME` 没设、或者不是这个文件夹时，worker 拒绝启动（脚本会用错 `~/mrm-bot`）。
+  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一家公司的 Chrome 10 分钟没有回应（worker 不会自己关掉卡住的 Chrome）、一个刚保存的 Merimen 登录等了 10 分钟还核对不了。邮件服务不收信时，日志里有一行 `mail not sent`。
   5. 看 worker 启动时的头几行：每个开关它读成什么都会打印，写错的会有一行 WARNING。
   6. 先演练一个案件（`MERIMEN_DRYRUN=on`），再跑备用案件，最后才跑真的案件。
 

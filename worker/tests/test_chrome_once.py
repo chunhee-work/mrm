@@ -1,9 +1,13 @@
 """Item 8 (2026-11-27): the worker started Chrome on every pass, and each start on a profile that is already open adds one claims tab."""
 import os
+import re
 import tempfile
+from pathlib import Path
 
-from autopilot_worker import loop
-from autopilot_worker.chrome import chrome_running
+import pytest
+
+from autopilot_worker import alerts, config, loop
+from autopilot_worker.chrome import chrome_argv, chrome_running
 from autopilot_worker.config import Config
 from autopilot_worker.loop import sync_sessions
 
@@ -60,11 +64,116 @@ def test_a_port_that_never_answers_is_retried_only_every_30_seconds():
     assert len(launches) == 4
 
 
-def test_chrome_running_reads_the_profile_lock(tmp_path):
-    p = str(tmp_path)
-    assert not chrome_running(p)
-    os.symlink(f"box-{os.getpid()}", os.path.join(p, "SingletonLock"))
-    assert chrome_running(p)
-    os.remove(os.path.join(p, "SingletonLock"))
-    os.symlink("box-999999999", os.path.join(p, "SingletonLock"))  # a crashed Chrome's lock does not count
-    assert not chrome_running(p)
+def test_chrome_running_reads_the_profile_lock_and_asks_whose_process_it_names(tmp_path):
+    p = str(tmp_path / "chrome" / "main")
+    os.makedirs(p)
+    lock = os.path.join(p, "SingletonLock")
+    ours = " ".join(chrome_argv("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 9322, p))
+    assert not chrome_running(p, cmdline=lambda pid: ours)  # no lock
+    os.symlink(f"box-{os.getpid()}", lock)
+    asked = []
+    assert chrome_running(p, cmdline=lambda pid: asked.append(pid) or ours + "\n")
+    assert asked == [os.getpid()]
+    assert chrome_running(p, cmdline=lambda pid: "")  # not readable: assume Chrome is there
+    # after a power cut the lock is still there and its number belongs to another program: Chrome was never started again
+    assert not chrome_running(p, cmdline=lambda pid: "/usr/libexec/logd")
+    assert not chrome_running(p, cmdline=lambda pid: ours.replace(p, p + "2"))  # the Chrome of another account
+    link = str(tmp_path / "link")
+    os.symlink(str(tmp_path / "chrome"), link)
+    assert chrome_running(os.path.join(link, "main"), cmdline=lambda pid: ours)  # the same folder under another name
+    assert not chrome_running(p)  # read for real: this process is no Chrome
+    os.remove(lock)
+    os.symlink("box-999999999", lock)  # a crashed Chrome's lock does not count
+    assert not chrome_running(p, cmdline=lambda pid: ours)
+
+
+# ---- a fixed Chrome that cannot be started, hangs, or is not set up (review round 3) ----
+
+class Firms(Repo):
+    """Firms whose saved login was accepted before: only sync_sessions looks at them."""
+
+    def __init__(self, *orgs):
+        super().__init__()
+        self.orgs = orgs
+
+    def wanted(self):
+        return [{"org_id": o, "account_key": o, "status": "connected", "wanted": "start", "port": None} for o in self.orgs]
+
+    def set_session(self, org, **k):
+        self.sessions.append((org, k["status"], k["detail"]))
+
+
+def _cfg(tmp_path, **env):
+    return Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/no/such/chrome", **env})
+
+
+TWO = {"WORKER_ACCOUNTS": "a:9322,b:9323", "WORKER_ORG_ACCOUNTS": "o1:a,o2:b"}
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("chrome"), BlockingIOError("no process left"), ValueError("profile")])
+def test_a_chrome_that_cannot_be_started_costs_only_its_own_firm(tmp_path, capsys, error):
+    repo, t = Firms("o1", "o2"), [0.0]
+
+    def boom(argv):
+        raise error
+
+    for _ in range(5):
+        sync_sessions(_cfg(tmp_path, **TWO), repo, launch=boom, inspect=lambda port: LOGGED if port == 9323 else None, now=lambda: t[0], running=lambda p: False)
+        t[0] += 40
+    assert repo.sessions == [("o1", "waiting_login", "not_logged_in"), ("o2", "connected", None)] * 5
+    said = [ln for ln in capsys.readouterr().err.splitlines() if "CHROME_BIN" in ln]
+    assert said == [f"the Chrome of account a could not be started ({type(error).__name__}): look at CHROME_BIN"]  # not once a minute
+
+
+def test_a_chrome_that_does_not_answer_for_ten_minutes_is_told_and_taken_back_when_it_answers(tmp_path):
+    repo, t, up = Firms("o1"), [0.0], [None]
+    go = lambda: sync_sessions(_cfg(tmp_path), repo, launch=lambda a: None, inspect=lambda port: up[0], now=lambda: t[0], running=lambda p: True)  # noqa: E731
+    while t[0] < 600:
+        go()
+        t[0] += 60
+    assert set(repo.sessions) == {("o1", "waiting_login", "not_logged_in")} and alerts.NO_CHROME == {}
+    go()
+    assert repo.sessions[-1] == ("o1", "waiting_chrome", "chrome_start_failed") and alerts.NO_CHROME == {"o1": "no_answer"}
+    up[0] = {"urls": []}  # it answers, nobody is logged in yet
+    go()
+    assert repo.sessions[-1][1:] == ("expired", "not_logged_in") and alerts.NO_CHROME == {}
+    up[0] = None  # silent again later: a new ten minutes
+    t[0] += 60
+    go()
+    assert repo.sessions[-1] == ("o1", "waiting_login", "not_logged_in") and alerts.NO_CHROME == {}
+
+
+def test_a_firm_that_no_chrome_is_set_up_for_is_told_after_ten_minutes(tmp_path):
+    repo, t = Firms("o1", "o3"), [0.0]
+    go = lambda: sync_sessions(_cfg(tmp_path, **TWO), repo, launch=lambda a: None, inspect=lambda port: LOGGED, now=lambda: t[0])  # noqa: E731
+    go()
+    assert repo.sessions[-1] == ("o3", "idle", "no_account") and alerts.NO_CHROME == {}
+    t[0] = 601
+    go()
+    assert repo.sessions[-2:] == [("o1", "connected", None), ("o3", "waiting_chrome", "no_account")] and alerts.NO_CHROME == {"o3": "no_account"}
+
+
+def test_the_ten_minutes_start_again_when_the_reason_changes(tmp_path):
+    for t, why in ((0, "no_account"), (500, "no_account"), (550, "no_answer"), (1100, "no_answer")):
+        assert loop._held_shared("o1", now=lambda t=t: float(t), why=why) is False
+    assert loop._held_shared("o1", now=lambda: 1150.0, why="no_answer") is True
+    loop._chrome_answers("o1")
+    assert alerts.NO_CHROME == {}
+    loop._held_shared("o1", now=lambda: 0.0)
+    assert loop._held_shared("o1", now=lambda: 700.0) is True
+    loop._chrome_answers("o1")  # that Chrome answers, but it holds another firm's login: still filed
+    assert alerts.NO_CHROME == {"o1": "shared_chrome"}
+
+
+def test_the_website_knows_both_words_for_a_chrome_that_is_missing():
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ext" / "chrome-wait.ts").read_text(encoding="utf-8")
+    broken = re.search(r'if \((.*?)\) return "broken";', ts).group(1)
+    assert all(f's.detail === "{w}"' in broken for w in ("chrome_start_failed", "no_account"))
+
+
+def test_a_mac_finds_its_chrome_without_a_setting(monkeypatch):
+    assert Config.from_env({"CHROME_BIN": "/x/chrome"}).chrome_bin == "/x/chrome"
+    monkeypatch.setattr(config.sys, "platform", "linux")
+    assert Config.from_env({}).chrome_bin == "google-chrome"
+    monkeypatch.setattr(config.sys, "platform", "darwin")
+    assert Config.from_env({}).chrome_bin == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

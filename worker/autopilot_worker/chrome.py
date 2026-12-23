@@ -106,10 +106,11 @@ def chrome_env(environ) -> dict[str, str]:
     return env
 
 
-def chrome_running(profile: str) -> bool:
+def chrome_running(profile: str, *, cmdline=None) -> bool:
     """True while a Chrome process holds this profile. Chrome keeps a `SingletonLock` link in the profile folder pointing at
-    "<host>-<pid>"; a lock whose process is gone (a crash) does not count. Starting Chrome again on a profile that is in use only
-    opens one more tab in the running Chrome (item 8, 2026-11-27: 21 claims tabs and climbing)."""
+    "<host>-<pid>". A lock whose process is gone (a crash) does not count, and neither does one whose number another program has now:
+    after a power cut the lock is still there and the numbers start again. Chrome takes such a lock over. Starting Chrome again on a
+    profile that is in use only opens one more tab in the running Chrome (item 8, 2026-11-27: 21 claims tabs and climbing)."""
     lock = os.path.join(profile, "SingletonLock")
     try:
         target = os.readlink(lock)
@@ -123,8 +124,12 @@ def chrome_running(profile: str) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        pass  # another user's process: its command line says which program it is
+    from .chrome_ports import _cmdline
+
+    said = (cmdline or _cmdline)(int(pid)).strip()
+    # not readable: assume Chrome is there
+    return not said or any(re.search(re.escape(p) + r"(?![\w.-])", said) for p in (profile, os.path.realpath(profile)))
 
 
 def profile_dir(state_dir: str, account: str) -> str:

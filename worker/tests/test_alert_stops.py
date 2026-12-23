@@ -163,3 +163,20 @@ def test_stop_lines_on_a_real_schema():
         ("c4", "phase_a", "Phase A stopped. STOP: workshop not matched -> 12 rows"),
         ("c8", "phase_a", "Phase A stopped on our side after 9 tries over about 12 hours. A8: createpar2_sinar.mjs crashed: boom"),
     ]
+
+
+def test_a_state_file_that_cannot_be_written_does_not_mail_the_same_stop_again(mails, tmp_path, monkeypatch, capsys):
+    """A full disk: the stop was mailed again every minute until the mail service's day was used up."""
+    folder = tmp_path / "locks"
+    folder.write_text("in the way")
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(folder))
+    r = _Repo([(7, "case-1", "phase_a", OURS[0])])
+    assert alerts.check(mails.cfg, r) == ["stop:7"]
+    assert alerts.check(mails.cfg, r) == [] and alerts.check(mails.cfg, r) == [] and len(mails.got) == 1
+    r.rows.append((8, "case-2", "phase_b", OURS[0]))
+    assert alerts.check(mails.cfg, r) == ["stop:8"] and "case-1" not in mails.got[1][2]
+    assert capsys.readouterr().err.count("could not be written down (NotADirectoryError)") == 1
+    folder.unlink()
+    folder.mkdir()  # there is room again: the next pass writes all of it down
+    assert alerts.check(mails.cfg, r) == [] and alerts._unsaved == [None]
+    assert json.loads((folder / Path(alerts._state_path()).name).read_text())["stops"] == [7, 8]

@@ -486,6 +486,9 @@ def _inspect(port: int):
     return {"urls": urls, "has_password": False}
 
 
+_mail_said: list = [None]  # when a refused mail was last said (at most once an hour)
+
+
 def _mail(to: str, subject: str, html: str) -> bool:
     """True only when Resend accepted the mail (a 2xx answer). False when the mail settings are missing or the send failed, so
     alerts._send does not mark it sent and the next pass tries again (egm r10)."""
@@ -501,7 +504,12 @@ def _mail(to: str, subject: str, html: str) -> bool:
     )
     try:
         urllib.request.urlopen(req, timeout=10).read()  # a non-2xx answer raises HTTPError
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        t = time.monotonic()
+        if _mail_said[0] is None or t - _mail_said[0] >= 3600.0:
+            _mail_said[0] = t
+            print(f"mail not sent ({getattr(e, 'code', None) or type(e).__name__}): look at RESEND_API_KEY, EMAIL_FROM and the mail service's daily limit",
+                  file=sys.stderr, flush=True)
         return False
     return True
 
@@ -634,6 +642,14 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
         lines.append("WARNING: MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on: no re-login will run.")
     if e.get("MERIMEN_LOGIN", "") == "on" and not str(e.get("MERIMEN_CRED_KEY") or "").strip():
         lines.append("WARNING: MERIMEN_LOGIN is on and MERIMEN_CRED_KEY is not set: no saved login can be opened, so no login or re-login will run.")
+    elif e.get("MERIMEN_LOGIN", "") == "on":
+        from .crypto import master_key
+
+        try:
+            master_key(str(e.get("MERIMEN_CRED_KEY") or ""))
+        except ValueError:
+            lines.append("WARNING: MERIMEN_LOGIN is on and MERIMEN_CRED_KEY is not a 32 byte key: no saved login can be opened, so no login or re-login will "
+                         "run. It must be the same value as on the website.")
     r2 = [n for n in ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY") if not str(e.get(n) or "").strip()]
     if len(r2) == 4:
         lines.append("WARNING: no R2_* name is set: case files would be read from Vercel Blob, which production no longer uses.")
@@ -1061,9 +1077,10 @@ def refuse_unsafe_start(cfg: Config) -> None:
 
 def refuse_owner_home(env=None, *, platform: str | None = None, login_home: str | None = None) -> None:
     """The batch scripts keep their files, marks and session links in HOME (~/mrm-bot). On a Mac that has the worker's own HOME
-    (~/apc-worker/home) the login user's HOME is the owner's hand-run set-up: a worker started there would write into the owner's files and
-    leave its own marks (a case that was already made) unread. Refused at start (owner 2026-12-15, plan N1.1b), as mac_host/setup.sh does.
-    HOME not set is the same: every "~" is then the login user's folder."""
+    (~/apc-worker/home) no other HOME starts (owner 2026-12-15, plan N1.1b), as mac_host/setup.sh does. The login user's own is the owner's
+    hand-run set-up: a worker started there would write into the owner's files and leave its own marks (a case that was already made)
+    unread. HOME not set is the same: every "~" is then the login user's folder. In any other folder the scripts are missing, so every
+    case would fail for 12 hours before anybody hears of it (launchd takes a "~" in the plist as a letter)."""
     from . import mac_phase
 
     e = os.environ if env is None else env
@@ -1073,9 +1090,15 @@ def refuse_owner_home(env=None, *, platform: str | None = None, login_home: str 
         import pwd
 
         login_home = pwd.getpwuid(os.getuid()).pw_dir
-    own = os.path.join(login_home, "apc-worker", "home")
-    if os.path.isdir(own) and os.path.realpath(e.get("HOME") or login_home) == os.path.realpath(login_home):
-        raise SystemExit(f"HOME is the login user's own folder ({login_home}): the scripts would use the owner's ~/mrm-bot. Set HOME={own} for the worker and start again")
+    own, home = os.path.join(login_home, "apc-worker", "home"), e.get("HOME") or login_home
+    if not os.path.isdir(own):
+        return
+    try:
+        same = os.path.samefile(home, own)
+    except OSError:  # there is no such folder
+        same = False
+    if not same:
+        raise SystemExit(f"HOME is {home}, not the worker's own folder: the scripts would use another ~/mrm-bot. Set HOME={own} (the whole path) for the worker and start again")
 
 
 def main() -> None:

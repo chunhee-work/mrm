@@ -20,7 +20,20 @@ def test_the_login_users_home_is_refused_and_the_sentence_names_the_right_one(tm
 
 def test_the_workers_own_home_starts(tmp_path):
     home = _home(tmp_path)
-    refuse_owner_home({"WORKER_MAC_SCRIPTS": "on", "HOME": f"{home}/apc-worker/home"}, platform="darwin", login_home=home)
+    (tmp_path / "short").symlink_to(tmp_path / "apc-worker" / "home")
+    for own in (f"{home}/apc-worker/home", f"{home}/apc-worker/home/", f"{home}/short"):
+        refuse_owner_home({"WORKER_MAC_SCRIPTS": "on", "HOME": own}, platform="darwin", login_home=home)
+
+
+def test_any_other_home_is_refused_too(tmp_path, monkeypatch):
+    """launchd does not expand "~": the folder it names is empty, every script is missing, and nobody hears of it for 12 hours."""
+    home = _home(tmp_path)
+    (tmp_path / "else").mkdir()
+    monkeypatch.chdir(tmp_path)
+    for wrong in ("~/apc-worker/home", f"{home}/else", f"{home}/apc-worker/hme", f"{home}/apc-worker"):
+        with pytest.raises(SystemExit) as e:
+            refuse_owner_home({"WORKER_MAC_SCRIPTS": "on", "HOME": wrong}, platform="darwin", login_home=home)
+        assert f"HOME is {wrong}," in str(e.value) and f"HOME={home}/apc-worker/home " in str(e.value)
 
 
 def test_it_looks_only_at_a_mac_that_has_the_workers_home_and_runs_the_scripts(tmp_path):

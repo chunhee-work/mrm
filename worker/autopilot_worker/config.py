@@ -11,6 +11,11 @@ def _on(env: dict[str, str], name: str) -> bool:
     return env.get(name, "") == "on"
 
 
+def default_chrome() -> str:
+    """The program that is started as Chrome when CHROME_BIN is not set."""
+    return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome"
+
+
 def _transport(raw: str | None) -> str:
     v = (raw or "http").strip().lower()
     if v not in ("http", "tcp"):
@@ -164,7 +169,7 @@ class Config:
             state_dir=state,
             accounts=parse_accounts(e.get("WORKER_ACCOUNTS", "")),
             org_accounts=parse_org_accounts(e.get("WORKER_ORG_ACCOUNTS", "")),
-            chrome_bin=e.get("CHROME_BIN") or "google-chrome",
+            chrome_bin=e.get("CHROME_BIN") or default_chrome(),
             pred_bs=max(1, int(e.get("PRED_BS") or "4")),
             poll_seconds=float(e.get("POLL_SECONDS") or "2"),
             model_dir=e.get("PHOTO_MODEL_DIR") or os.path.join(state, "photo-model"),

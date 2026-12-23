@@ -487,7 +487,7 @@ def test_close_target_never_closes_the_last_page_tab():
     assert calls == ["list", "close"]
 
 
-def test_after_another_accounts_login_only_its_own_tab_stays_logged_in(monkeypatch):
+def test_after_another_accounts_login_only_its_own_tab_stays_logged_in(monkeypatch, capsys):
     import autopilot_worker.login_flow as lf
 
     pages = [{"id": "NEW", "type": "page", "url": LOGGED_IN}, {"id": "OLD", "type": "page", "url": LOGGED_IN + "&x=2"},
@@ -499,10 +499,19 @@ def test_after_another_accounts_login_only_its_own_tab_stays_logged_in(monkeypat
     assert closed == ["OLD"]
     assert lf.close_other_sessions(9222, "GONE", opener=lambda *a, **k: _Resp(json.dumps(pages).encode())) == 0  # the new tab is not there: nothing is closed
 
-    def down(*a, **k):
-        raise OSError("no Chrome")
+    waits, fails = [], [2]
 
-    assert lf.close_other_sessions(9222, "NEW", opener=down) == 0 and closed == ["OLD"]
+    def slow(*a, **k):  # busy for a moment: it is asked again, because the new user is remembered and this is not done later
+        if fails[0]:
+            fails[0] -= 1
+            raise OSError("no Chrome")
+        return _Resp(json.dumps(pages).encode())
+
+    assert lf.close_other_sessions(9222, "NEW", opener=slow, wait=waits.append) == 1 and closed == ["OLD", "OLD"] and waits == [1.0, 1.0]
+    assert capsys.readouterr().err == ""
+    fails[0] = 99
+    assert lf.close_other_sessions(9222, "NEW", opener=slow, wait=waits.append) == 0 and closed == ["OLD", "OLD"] and len(waits) == 4
+    assert "earlier account's tab may still be open" in capsys.readouterr().err
 
 
 def test_a_relogin_that_typed_remembers_its_user_and_a_live_session_does_not(tmp_path):

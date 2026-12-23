@@ -2,6 +2,8 @@ import json
 import os
 import subprocess
 
+import pytest
+
 from autopilot_worker.crypto import master_key, open_secret, seal
 from autopilot_worker.jobs import CLAIM_SQL
 from autopilot_worker.login_flow import run_verify
@@ -195,6 +197,27 @@ def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
     env.update(MERIMEN_CREATE_ONLY_CASE="123", MERIMEN_RELOGIN="on", MERIMEN_LOGIN="")  # review r30
     t2 = "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
     assert "MERIMEN_CREATE_ONLY_CASE is set" in t2 and "MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on" in t2
+
+
+def test_a_key_the_website_can_read_is_read_here_too_and_any_other_is_said_at_start():
+    from autopilot_worker import __main__ as m
+
+    class Cfg:
+        live_writes, accounts = True, {}
+
+    raw = bytes(range(224, 256))  # its base64 holds + and /
+    plain = base64.b64encode(raw).decode()
+    assert "+" in plain and "/" in plain and plain.endswith("=")
+    said = lambda key: "\n".join(m._say_merimen_path(Cfg(), env={"MERIMEN_LOGIN": "on", "MERIMEN_CRED_KEY": key}, out=lambda ln: None))  # noqa: E731
+    for same in (plain, f" {plain}\n", plain.rstrip("="), plain.replace("+", "-").replace("/", "_"), plain[:20] + "\n" + plain[20:]):
+        assert master_key(same) == raw
+        assert "MERIMEN_CRED_KEY" not in said(same)
+    for bad in ("", " ", "not a key", plain[:20], base64.b64encode(b"k" * 31).decode(), plain + "A" * 8):
+        with pytest.raises(ValueError):
+            master_key(bad)
+        text = said(bad)
+        assert ("is not a 32 byte key" in text) == bool(bad.strip()) and "MERIMEN_CRED_KEY" in text
+        assert not bad.strip() or bad not in text  # the value is never shown
 
 
 def test_a_check_that_never_reached_merimen_is_put_back_not_stopped():
