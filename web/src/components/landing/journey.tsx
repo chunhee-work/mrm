@@ -92,7 +92,11 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let target = 0;
     let last = 0;
     let slow = 0;
+    const light = section.nextElementSibling;
+    let at = 0; // the place in the scroll: 0 to 1 over the four moves, more once they are over
+    let into = 0; // and how far into the light part below, as a share of its height
     const wide = window.matchMedia(WIDE);
+    const built = wide.matches; // the setting this room is made in
 
     const paint = (tt: number) => {
       for (let i = 0; i < 5; i++) {
@@ -149,11 +153,14 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     };
     repaint.current = () => paint(t);
 
+    // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
+    const travel = () => section.offsetHeight - 2.25 * stage.offsetHeight;
     const measure = () => {
-      const r = section.getBoundingClientRect();
-      // at the end the picture stands still: a quarter of a screen to look at it, then one screen in which the light part slides over it
-      const travel = r.height - 2.25 * stage.offsetHeight;
-      target = tOfScroll(travel > 0 ? -r.top / travel : 0);
+      // a phone was just turned round: this room is on its way out, and `at` still tells where it was
+      if (wide.matches !== built) return;
+      at = travel() > 0 ? -section.getBoundingClientRect().top / travel() : 0;
+      into = light ? -light.getBoundingClientRect().top / light.clientHeight : 0;
+      target = tOfScroll(at);
     };
 
     // the loop runs only while the stage is on screen, the tab is showing and someone has touched the page lately
@@ -187,10 +194,14 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     const onScroll = () => { measure(); wake(); };
     const onResize = () => { bay?.resize(); measure(); paint(t); wake(); };
     const onShown = () => { if (!document.hidden) wake(); };
+    // turned round, the same scroll position is another place (the section is as tall as the window makes it): from Scan a phone landed at
+    // the ending. So go to the stop it was nearest to, or, once the light part has begun to come up, as far into that as before.
     const onTurn = () => {
-      const away = STOPS.map((stop) => Math.abs(stop - t));
+      const stop = bay ? Math.round(clamp01(at) * 4) : 0;
+      if (bay && at < 1.05) { window.scrollBy(0, section.getBoundingClientRect().top + (stop / 4) * travel()); paint(STOPS[stop]); }
+      else if (bay && light) window.scrollBy(0, light.getBoundingClientRect().top + into * light.clientHeight);
       setMode("boot");
-      setTurned((was) => ({ times: was.times + 1, stop: away.indexOf(Math.min(...away)) }));
+      setTurned((was) => ({ times: was.times + 1, stop }));
     };
     // the ending's button can get the keyboard while the light part lies over it: scroll back until it is clear
     const onFocus = () => { const over = 2 * stage.offsetHeight - section.getBoundingClientRect().bottom; if (over > 0) window.scrollBy(0, -over); };
