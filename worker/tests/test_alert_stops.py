@@ -60,7 +60,8 @@ def test_each_stop_is_mailed_once_also_after_a_restart(mails):
     assert alerts.check(mails.cfg, r) == ["stop:7"]
     assert alerts.check(mails.cfg, r) == [] and len(mails.got) == 1  # the state file is read again at each pass, as after a restart
     to, subject, body = mails.got[0]
-    assert to == "ops@x" and subject.startswith("1 个案子停了") and "case-1 (phase_a)" in body and "/admin/flow?internal=1" in body
+    assert to == "ops@x" and subject.startswith("1 个案子停了") and "case-1 (phase_a)" in body
+    assert "/admin/flow?internal=1" in body and "/admin/cases?internal=1" in body  # plate and reason; the first 8 characters of the id
     assert "phase_a.py" not in body  # the reason may quote a page of Merimen: it stays on the admin page
     r.rows = [(9, "case-1", "phase_a", OURS[0])]  # started again and stopped again: a new line
     assert alerts.check(mails.cfg, r) == ["stop:9"] and len(mails.got) == 2

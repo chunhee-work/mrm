@@ -1,6 +1,5 @@
 import { orgWorkshops, slotState } from "@/lib/ext/workshops";
-import { stopsOf, tryingAgain } from "@/lib/case-stop-server";
-import { toCheck } from "@/lib/case-notes-server";
+import { stopsOf } from "@/lib/case-stop-server";
 import type { Stop } from "@/lib/case-stop";
 import { workshopState } from "@/lib/ext/workshop-rules";
 import { db, schema } from "@/db";
@@ -14,7 +13,6 @@ import Home, { type HomeCounts } from "@/components/app/home";
 import { bucketOf, VIEWS, type View } from "@/components/app/status";
 import { systemBusy } from "@/lib/case-steps";
 import { createPendingIds, deletableIds, notDeleted } from "@/lib/case-delete";
-import { readWaits } from "@/lib/scan-case";
 import { healWaiting } from "./stuck-reads";
 import { merimenLine } from "./merimen-line";
 
@@ -28,13 +26,12 @@ export const dynamic = "force-dynamic";
 const LINE = {
   id: schema.cases.id, orgId: schema.cases.orgId, plate: schema.cases.plate, status: schema.cases.status, merimenCaseId: schema.cases.merimenCaseId,
   insurer: schema.cases.insurer, carModel: schema.cases.carModel, totalRm: schema.cases.totalRm, pendingDoc: schema.cases.pendingDoc, error: schema.cases.error,
-  createdAt: schema.cases.createdAt, doneAt: schema.cases.doneAt, photosDoneAt: schema.cases.photosDoneAt,
+  createdAt: schema.cases.createdAt, photosDoneAt: schema.cases.photosDoneAt,
   caseData: sql<unknown>`CASE WHEN ${schema.cases.caseData} IS NULL THEN NULL ELSE jsonb_build_object(
     'at_fault', jsonb_build_object('plate', ${schema.cases.caseData} #> '{at_fault,plate}', 'policy', jsonb_build_object('insurer', ${schema.cases.caseData} #> '{at_fault,policy,insurer}')),
     'police', jsonb_build_object('blamed_plate', ${schema.cases.caseData} #> '{police,blamed_plate}')) END`,
 };
-type LineCase = { id: string; orgId: string; plate: string; status: string; merimenCaseId: string | null; insurer: string | null; carModel: string | null; totalRm: string | null; pendingDoc: string | null; error: string | null; createdAt: Date; doneAt: Date | null; photosDoneAt: Date | null; caseData: unknown };
-const CHECK_MS = 7 * 86_400_000; // a finished case says "Check first" in the list for a week: we do not know when its person submits it
+type LineCase = { id: string; orgId: string; plate: string; status: string; merimenCaseId: string | null; insurer: string | null; carModel: string | null; totalRm: string | null; pendingDoc: string | null; error: string | null; createdAt: Date; photosDoneAt: Date | null; caseData: unknown };
 export const maxDuration = 300; // a few waiting cases are read after the page is sent
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; open?: string }> }) {
@@ -110,10 +107,8 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
   // plan #159: the delete icon only on an open case that hit a problem on our side (one EXISTS rule per case, shared with deleteCase)
   const deletable = await deletableIds(rows.map((c) => c.id)).catch((e) => { console.error("delete flags failed", e); return new Set<string>(); }); // a failure hides the icons, not the list
   const pendingCreate = await createPendingIds(rows.filter((c) => deletable.has(c.id) && !c.merimenCaseId).map((c) => c.id)).catch((e) => { console.error("merimen pending flags failed", e); return new Set<string>(); }); // only rows that show the icon
-  // owner 2026-11-30: a case the worker stopped on says so on its line, with one button that leads to the fix (when it is the user's to fix)
-  const stops = await stopsOf(open).catch((e) => { console.error("stop flags failed", e); return new Map<string, Stop>(); });
-  const again = await tryingAgain(open).catch((e) => { console.error("try again flags failed", e); return new Set<string>(); });
-  const check = await toCheck(rows.filter((c) => c.status === "done" && c.doneAt && Date.now() - c.doneAt.getTime() < CHECK_MS).map((c) => c.id)).catch((e) => { console.error("check flags failed", e); return new Set<string>(); });
+  // owner 2026-11-30: a case the worker stopped on says so on its line, with one button that leads to the fix
+  const stops = await stopsOf(rows.filter((c) => c.status !== "done" && c.status !== "failed").map((c) => c.id)).catch((e) => { console.error("stop flags failed", e); return new Map<string, Stop>(); });
   const confirm = new Map(todo.map((x) => [x.caseId, Number(x.n)]));
   // every row is of the signed-in user's organisation (the page reads one org), so one workshop list serves them all
   const list = rows.length ? await orgWorkshops(rows[0].orgId).catch(() => []) : [];
@@ -143,8 +138,6 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
     totalRm: c.totalRm,
     wsAsk: wsAsk(c),
     stop: stops.has(c.id) ? { ...stops.get(c.id)!, note: undefined } : undefined, // the worker's own words are for us (admin Workflow page), not for the page's data
-    check: check.has(c.id),
-    again: again.has(c.id) || (c.status === "reading" && readWaits(c.error)),
     ...merimenLine(c.caseData),
     wsSlot: wsOf.get(c.id)?.slot ?? 1,
     wsName: wsOf.get(c.id)?.lockedName ?? null,

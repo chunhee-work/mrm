@@ -145,30 +145,6 @@ test("a Details save runs a name stop again even when no name changed, and finds
   assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 0, held: 0 });
 });
 
-test("trying again by itself: a step that failed on our side a few times and waits for its next try", opts, async () => {
-  const { m, db, schema, eq } = await kit();
-  const at = async (o: Parameters<typeof mk>[0], attempts: number, inMs: number) => {
-    const c = await mk({ state: "queued", message: "Phase A interrupted (x). It runs again by itself from where it stopped.", ...o });
-    await db.update(schema.jobs).set({ attempts, notBefore: new Date(Date.now() + inMs) } as never).where(eq(schema.jobs.caseId, c.id));
-    return c.id;
-  };
-  const HOUR = 3_600_000;
-  const a = await at({}, 3, HOUR), b = await at({ status: "phase_b", step: "phase_b", done: true }, 8, HOUR);
-  const no = {
-    "the first waits are short": await at({}, 2, HOUR),
-    "its wait is over: the worker takes it now": await at({}, 5, -60_000),
-    "it runs": await at({ state: "running" }, 5, HOUR),
-    "it was given up": await at({ state: "failed" }, 9, HOUR),
-    "a Phase B before Done waits for its user": await at({ status: "phase_b", step: "phase_b" }, 5, HOUR),
-    "another step": await at({ step: "photo_model" }, 5, HOUR),
-  };
-  const deleted = await at({}, 5, HOUR);
-  await db.update(schema.cases).set({ deletedAt: new Date() }).where(eq(schema.cases.id, deleted));
-  assert.deepEqual([...await m.tryingAgain([a, b, deleted, ...Object.values(no)])].sort(), [a, b].sort(), JSON.stringify(no));
-  assert.equal((await m.stopsOf([a, b])).size, 0); // not a stop: nothing to press
-  assert.equal((await m.tryingAgain([])).size, 0);
-});
-
 test("a reason too long for one line is read from the next line; a Details save says how many cases wait for the hourly limit", opts, async () => {
   const { m, db, schema, eq } = await kit();
   // the worker cuts an event over 400 letters at a full stop: "Phase A stopped." and the reason on the line after it

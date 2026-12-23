@@ -205,16 +205,17 @@ test("worker lines: what the batch-script worker writes now (2026-12-22), with a
   const T = "9 tries over about 12 hours";
   const cases: [string, string, string, string, string][] = [ // line, key, title, facts, mark
     ["Phase A done by the batch scripts. 照片命名台 ready.", "ev.w.saved", "Saved in Merimen", "", "ok"],
-    ["Phase A done by the batch scripts. 照片命名台 ready. 1 to check in Merimen before submitting, one line each.", "ev.w.saved", "Saved in Merimen", "1 to check before you submit", "ok"],
-    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts).", "ev.w.ready", "Ready. Submit it in Merimen", "", "ok"],
-    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). 12 to check in Merimen before submitting, one line each.", "ev.w.ready", "Ready. Submit it in Merimen", "12 to check before you submit", "ok"],
-    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). The worker tried these once and went on, check them in Merimen before submitting (2): XX1: a; XX1: b", "ev.w.ready", "Ready. Submit it in Merimen", "2 to check before you submit", "ok"],
+    ["Phase A done by the batch scripts. 照片命名台 ready. 1 to check in Merimen before submitting, one line each.", "ev.w.saved", "Saved in Merimen", "", "ok"],
+    // owner 2026-12-23: "when done then it's done": how many findings the case's record holds is for us, the user reads "Done" only
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts).", "dash.done", "Done", "", "ok"],
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). 12 to check in Merimen before submitting, one line each.", "dash.done", "Done", "", "ok"],
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). The worker tried these once and went on, check them in Merimen before submitting (2): XX1: a; XX1: b", "dash.done", "Done", "", "ok"],
     ["Phase A test run (TEST=1): Merimen was not changed.", "ev.w.dryA", "Practice run done, nothing saved", "", "ok"],
     ["Phase B test run (TEST=1): the plan was made, Merimen was not changed.", "ev.w.dryB", "Practice run done, nothing saved", "", "ok"],
     ["Phase A paused. Merimen logged out during the batch scripts", "ev.w.relogin", "Merimen logged out, logging in again", "", "note"],
     ["Waiting for Merimen to be logged in again on the worker", "ev.w.relogin", "Merimen logged out, logging in again", "", "note"],
     ["Phase B waits for this account's Chrome on the worker computer", "list.s.chromeFull", "Queued", "", "note"],
-    ["Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "ev.w.samePlate", "Waiting for another case of this car. It starts by itself when that one is finished", "", "note"],
+    ["Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "list.s.chromeCar", "Queued", "", "note"],
     ["Files ready for Phase A", "ev.w.filesReady", "Files ready", "", "ok"],
     ["Case finished", "dash.done", "Done", "", "ok"],
     ["Phase A interrupted (XX1: createpar2 crashed: boom). It runs again by itself from where it stopped.", "ev.w.cutOff", "Interrupted. It runs again by itself", "", "note"],
@@ -254,7 +255,12 @@ test("every sentence mac_phase.py and loop.py can put on a case has a title: a n
 test("every sentence the website's own read puts on a case has a title: never raw English on a Chinese page", () => {
   const src = (f: string) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
   const SC = "second-check.ts", RD = "read-docs.ts", CF = "case-fixes.ts", SN = "scan-case.ts";
-  const rows: [string, string, string, string][] = [ // the file, its words there, the line on the case, what the user reads (what the read doubts: case-notes.test.ts)
+  const ASK = "Please check ${f.label}: first read ${JSON.stringify(a)}, check read ${JSON.stringify(b)} (${where})";
+  const rows: [string, string, string, string][] = [ // the file, its words there, the line on the case, what the user reads
+    [SC, ASK, `Please check at-fault plate: first read "DCD4004", check read "DCD4O04" (police result)`, `At-fault plate: we used "DCD4004", a second look reads "DCD4O04" (police result)`],
+    [SC, ASK, String.raw`Please check claim type (collType): first read "KFK", check read "\"OD\", KFK" (our policy)`, `Claim type: we used "KFK", a second look reads ""OD", KFK" (our policy)`],
+    [SC, ASK, `Please check claimant phone: first read "", check read "0123456789" (police report)`, `Claimant phone: not found at first, a second look reads "0123456789" (police report)`],
+    [SC, ", the check read was unsure of it: please look", "JPJ log book no. was empty in the first read; filled from the check read (RC), the check read was unsure of it: please look", "JPJ log book no.: hard to read (RC), check it"],
     [SC, "was empty in the first read; filled from the check read (${f.doc})", "claimant phone was empty in the first read; filled from the check read (police report)", "Claimant phone: taken from police report"],
     [SC, "the first read left the owner empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: the first read left the owner empty; the check read of the I-SEARCH says "900101115555", used (the same number as the driver's)`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
     [SC, " is the driver's number or empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: first read "900101115555" is the driver's number or empty; the check read of the I-SEARCH says "1234567-X", used`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
@@ -276,17 +282,19 @@ test("every sentence the website's own read puts on a case has a title: never ra
     assert.deepEqual([got.head, got.sub, eventKind(line)], [want, "", "note"], line);
     for (const l of ["en", "zh", "ms"] as const) assert.ok(show(line, l).head && !/[{}]/.test(show(line, l).head), `${l} ${line}`);
   }
-  // a new sentence in the read needs a line above, or in case-notes.test.ts when it is something to check
+  // a new sentence in the read needs a line above
   assert.deepEqual([SC, RD, CF].map((f) => src(f).match(/\b(?:notes|changes)\.push\(/g)?.length), [8, 4, 1]);
 });
 
-test("the batch scripts' own lines stay out of the case's log; what has a title, a note and every other step stay in it", () => {
+test("the batch scripts' own lines and notes stay out of the case's log (English, for us); what has a title and every other step stay in it", () => {
   const own = ["== 5 Adjuster Report", "Rules: 5d314a4", "Prepared: files 2 s (3 fetched, 0 already here), case folder 1 s", "Step 2 plan: head-start plan used (no names changed after Phase A)",
-    "Odometer photo read a second time (agent cost US$0.01)", "BNN6055: OK  TOTAL RM9,120.50", `BNN6055 kept the N/R already ticked: ["R Door"]`, "BNN6055: closest match (name) Vios 2019; also close: Vios 2014"];
+    "Odometer photo read a second time (agent cost US$0.01)", "BNN6055: OK  TOTAL RM9,120.50", `BNN6055 kept the N/R already ticked: ["R Door"]`, "BNN6055: closest match (name) Vios 2019; also close: Vios 2014",
+    // what the worker could not settle is kept in the case's record for us and never shown to the user (owner 2026-12-23: "never this, when done then it's done")
+    "NOTE BNN6055: final check: NO PRICE Bonnet", "NOTE BNN6055: a sentence nobody mapped yet", "Guessed: colour White (from the photo, Jev 83% sure)", "Step 2 plan to check: price Grille Clips 3 rows",
+    `BNN6055 LABOUR NOT TICKED (Merimen took it off, check): ["N Bonnet"]`];
   for (const m of own) for (const step of ["phase_a", "phase_b", "checks"]) assert.ok(scriptLine(step, m), `${step} ${m}`);
   for (const m of ["Trying again", "Trying again: the details were corrected", "Worker error", "Phase A done by the batch scripts. 照片命名台 ready.", "Phase B stopped on our side after 9 tries over about 12 hours. x",
-    "Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "NOTE BNN6055: final check: NO PRICE Bonnet", "NOTE BNN6055: a sentence nobody mapped yet",
-    "Guessed: colour White (from the photo, Jev 83% sure)", "Step 2 plan to check: price Grille Clips 3 rows", `BNN6055 LABOUR NOT TICKED (Merimen took it off, check): ["N Bonnet"]`]) assert.ok(!scriptLine("phase_b", m), m);
+    "Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."]) assert.ok(!scriptLine("phase_b", m), m);
   for (const step of ["second_check", "read_docs", "photo_model", "upload", "intake"]) assert.ok(!scriptLine(step, "something new"), step);
 });
 

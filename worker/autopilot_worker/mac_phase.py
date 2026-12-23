@@ -901,9 +901,9 @@ def _no_colour(batch: str, plate: str) -> bool:
 
 
 def _note_rows(notes: list[str], plate: str) -> list[str]:
-    """What the worker tried and could not do, one timeline row `NOTE <note>` each, in the same write as the event that says how many.
-    The website shows the rows beside the ready event to the person who submits (web/src/lib/case-notes.ts), so none is cut in half; the
-    first ones matter most, and the last row says how many had no room."""
+    """What the worker tried and could not do, one row `NOTE <note>` each, in the same write as the event that says how many. They are our
+    record of the case: the website shows a finished case as done and nothing else (owner 2026-12-23). None is cut in half; the first ones
+    matter most, and the last row says how many had no room."""
     rows = [n if n.startswith("NOTE ") else f"NOTE {n}" for n in notes]
     if len(rows) > NOTE_LINES:
         rows[NOTE_LINES - 1:] = [f"NOTE {plate}: {len(rows) - NOTE_LINES + 1} more to check: look over the whole estimate in Merimen before submitting"]

@@ -8,7 +8,7 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
-import { systemBusy, WAIT_SAY, type ChromeWait } from "@/lib/case-steps";
+import { systemBusy } from "@/lib/case-steps";
 import { stopSay, type Stop } from "@/lib/case-stop";
 
 /** One case as the first page and the table need it. */
@@ -35,9 +35,7 @@ export type CaseRow = {
   wsSlot?: number; // the workshop (1..3) the case goes to
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
-  again?: boolean; // a step of ours failed and its next try comes by itself (a document read, or a Merimen step from the third try on): "Trying again by itself"
-  check?: boolean; // a finished case with notes of the worker: the closed list says to look at them before submitting (case-notes-server.ts)
-  chromeWait?: ChromeWait; // its Merimen step waits: for a Chrome (plan #254) or for another case of the same car (WAIT_SAY)
+  chromeWait?: "full" | "broken" | "car"; // plan #254: its Merimen step waits (worker busy with other accounts / cannot open the Chrome now / an earlier case of the same car in another account)
 };
 
 const REFRESH_MS = 20_000;
@@ -94,14 +92,13 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
   const label = (r: CaseRow) => r.plate || r.firstFile || "";
   const status = (r: CaseRow) => {
     const b = bucketOf(r);
+    if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
-    const calm = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{say}</span></>;
-    if (b === "closed") return r.check ? wait(t("list.s.check")) : <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     // review r9-r11: the SAME order as the first page's line (home.tsx useAct; keep the two in step): a failed read, the missing
     // documents, a stop the user can mend, the workshop Confirm, the photos, then any other stop or our-side failure, then the worker's state
     if (b === "hold") return wait(t("dash.d.failed"));
     if (b === "docs") {
-      if (r.status !== "pending_doc") return r.again ? calm(t("list.s.again")) : <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
+      if (r.status !== "pending_doc") return <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
       const docs = (r.pendingDoc ?? "").split("; ").filter((d) => d.trim()).length;
       return wait(docs ? t("dash.d.missingN", { n: String(docs) }) : t("dash.d.missingAny"));
     }
@@ -111,13 +108,12 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
       if (!r.deskTotal) return wait(t(alone ? "list.s.photosAddAlone" : "list.s.photosAdd"));
       return wait(r.deskConfirm ? t(alone ? "list.s.photosN" : "dash.d.photosN", { n: String(r.deskConfirm), total: String(r.deskTotal) }) : t(alone ? "list.s.photosPress" : "dash.d.photosPress", { total: String(r.deskTotal) }));
     }
-    if (r.stop) return calm(t(stopSay(r.stop))); // ours: it asks the user for nothing
-    if (r.canDelete) return calm(t("ev.w.error"));
+    if (r.stop) return wait(t(stopSay(r.stop)));
+    if (r.canDelete) return wait(t("ev.w.error"));
     // review r12: a Chrome wait comes before "checking", as on the first page (home.tsx useAct)
-    if (r.again && !r.chromeWait) return calm(t("list.s.again"));
-    if (r.status === "checking" && !r.chromeWait) return calm(t(alone ? "list.s.checkingAlone" : "list.s.checking"));
+    if (r.status === "checking" && !r.chromeWait) return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
     if (!r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
-    return calm(t(r.chromeWait ? WAIT_SAY[r.chromeWait] : alone ? "list.s.merimenAlone" : "list.s.merimen"));
+    return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
   };
 
   return (

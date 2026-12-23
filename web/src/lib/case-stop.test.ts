@@ -108,12 +108,11 @@ test("a workshop stop leads to the case's own workshop box", () => {
   assert.equal(stopHref(s), "/details?fix=workshop");
 });
 
-test("each stop has its short sentence and its full one in every language, and ours ask for nothing", () => {
+test("each stop has its short sentence and its full one in every language", () => {
   const all = [...new Set([...NOW, ...BEFORE].map(([l]) => stopSay(classifyStop(l, "phase_a"))))].sort();
   assert.deepEqual(all, ["stop.adjuster", "stop.check", "stop.manager", "stop.ours", "stop.workshop"]);
   for (const l of ["en", "zh", "ms"] as const) {
     const d = DICTS[l] as Record<string, string>;
     for (const k of all) assert.ok(d[k] && d[`${k}.why`], `${l} ${k}`);
   }
-  for (const k of ["stop.ours.why", "stop.check.why"]) assert.match((DICTS.en as Record<string, string>)[k], /nothing for you to do/, k);
 });

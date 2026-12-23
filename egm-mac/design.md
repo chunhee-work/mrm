@@ -1,7 +1,7 @@
 # The website worker runs the Mac batch scripts (rev 27, 2026-12-23)
 
 - **Status:** built. The first real case went through the website on 2026-11-30 (`plan.md` §A2); the worker runs on the Mac mini since
-  2026-12-02. What is decided and not built yet is in `plan.md` §A4.
+  2026-12-02. What is decided and not built yet is in `plan.md` §A4 (N1).
 - **Binding:** `egm-mac/owner_rules_context.md` (owner decisions) and `playbook/` (how each Merimen step is done).
 - **Related:** `egm-260/design.md` (Step 2 in detail), `web/DECISIONS.md` (technical decisions by date), `worker/README.md` (setting up
   and running the host, main switches). Reviews: `egm-mac/goldfish_review_report.md`, `egm-mac/resolve-2026-12-15/`,
@@ -31,7 +31,7 @@
 | Put back | The job goes back to the queue and starts again later by itself |
 | Try | A start of a job that counts towards the job's limit (9; photo model 3) |
 | Timeline | The event lines of a case on its page (table `case_events`) |
-| Note | One line on the finished case: something a person looks at before submitting |
+| Note | One line in the case's record (`case_events`): something the worker could not do or was not sure of. The website does not show it |
 | Stop | The job has ended and goes no further without a person |
 
 ## Problem statement
@@ -49,19 +49,22 @@ There were two problems:
 
 ## Goals and non-goals
 
-**Goals**
+### Goals
+
 1. A case goes from upload to "Ready to submit in Merimen by hand" without asking the user for a decision about the Merimen work. The user
    uploads, checks the photo names and presses 「完成」.
 2. A case waits for its user only for what nobody else can supply (first table of "What stops a case").
 3. There is one set of Merimen steps and one set of rules: the scripts and the playbook of this repository.
-4. Nothing is skipped silently. What the worker could not do, or guessed, is listed on the finished case's page.
+4. Nothing is dropped without a trace. What the worker could not do, or guessed, stays in the case's record. For the user a finished case is
+   done and nothing else (owner, 2026-12-23: "when done then it's done").
 5. One claim never gets a second Merimen case, because Merimen cases cannot be deleted. The worker never submits to the insurer.
 
 The long-term targets are 3.5 minutes per case from upload to ready (the user's naming time left out) and 100 cases at once (owner,
-2026-12-02 and 2026-12-05). Today 20 cases run at once, and the time per case has not been measured since the two lanes of Phase A; see
-"Risks and mitigations".
+2026-12-02 and 2026-12-05). Today 20 cases run at once, and the time per case has not been measured since Phase A was split into two lanes
+that run side by side; see "Risks and mitigations".
 
-**Non-goals**
+### Non-goals
+
 - Submitting a case to the insurer. A person does that in Merimen.
 - Merimen steps written in the worker itself.
 - Rules that hold only on the worker. A changed rule goes into the playbook and the scripts, so the owner's own runs follow it too.
@@ -74,15 +77,17 @@ The long-term targets are 3.5 minutes per case from upload to ready (the user's 
   plan US$0.80 to 0.89, the odometer US$0.02 to 0.07. The target is at most US$2.5 (`plan.md` §A1). A head start that is not used, or a plan
   made again, adds about the cost of one plan. A retry uses the finished plan again and adds nothing. The highest cost is nine plans, about
   US$8, for a case whose plan is refused at every try.
-- **Acceptance test:** ten real cases in a row, each checked by the owner in Merimen (`plan.md` N2, with the numbers to watch). Not done yet.
+- **Acceptance test:** ten real cases in a row, each checked by the owner in Merimen (`plan.md` N2, with the numbers to watch). Not done
+  yet.
 
 ## Architecture
 
 ### Components and data flow
 
 ```
- user ─1─▶ website ─2─▶ database ◀─3─▶ worker ─5─▶ batch scripts ─6─▶ Chrome of the account ──▶ Merimen
-              └────2─▶ file store ─4─▶ worker ─5─▶ planner
+ user ─1─▶ website ─2─▶ database ◀─3─▶ worker ◀─5─▶ batch scripts ─6─▶ Chrome of the account ──▶ Merimen
+              └────2─▶ file store ─4─▶ worker ◀─5─▶ planner
+                                       worker ─────────7───────────▶ Chrome of the account
 ```
 
 1. Files, corrected photo names, 「完成」.
@@ -92,13 +97,16 @@ The long-term targets are 3.5 minutes per case from upload to ready (the user's 
 4. The case's files, copied into the batch folder.
 5. Settings go in as environment variables; printed lines and an exit code come back. The planner gives back a plan file.
 6. The scripts fill Merimen's pages.
+7. The worker logs the account in.
 
 | Component | What it does | Code |
 |---|---|---|
-| Website, on Vercel | Upload, document reading, photo-name page, case timeline, the list of notes | `web/`; stops, timeline and notes in the user's language: `web/src/lib/case-stop.ts`, `case-text.ts`, `case-notes.ts` |
-| Database (Neon), file store (Cloudflare R2) | `cases`, `jobs`, `case_events`; the uploaded files | |
+| Website, on Vercel | Upload, document reading, photo-name page, case timeline | `web/`; stops and timeline in the user's language: `web/src/lib/case-stop.ts`, `case-text.ts` |
+| Database (Neon), file store (Cloudflare R2) | `cases`, `jobs`, `case_events`; the uploaded files | `web/src/db/schema.ts`, `web/drizzle/` (tables); `web/src/lib/store/` (files) |
 | Worker | Claims jobs, writes the batch folder, runs the scripts, turns their printed lines into timeline lines, notes, put-backs and stops, logs in | `worker/autopilot_worker/`: `mac_phase.py` (the two phases), `mac_run.py` (running a script, reading its lines), `mac_batch.py` (the batch folder), `jobs.py` (tries and waits), `relogin.py`, `login_flow.py` (login), `alerts.py` (mails) |
 | Batch scripts | All work in Merimen except the login. A second run makes no second case and sends no document or photo that is already there; report, rates and report texts are saved again | `tools/batch/`, `tools/step2/`, `tools/naming-desk/` (photo names), `tools/mrm-bot/` (one browser script per Merimen page) |
+| Photo model | Suggests a name for each photo. It runs on the Mac mini, inside the worker | `typesafe/photo_train/`, `worker/autopilot_worker/photos.py` |
+| Outside AI services | Anthropic: reads the documents (they are sent from the website) and runs the planner. Jev (the owner's name for TypeSafe System One): answers multiple-choice questions; it gets the insurers' names from the website and single photos from the worker | `web/src/lib/read-docs.ts`, `jev-checks.ts`; `agent.py`, `jev.py`, `jev_colour.py` in the worker |
 | Planner | Decides parts, labour and prices from the catalogue, the photo names and the playbook. It never touches Merimen | `mac_plan.py`, `mac_headstart.py`; prompt: `tools/step2/slim_brief.py` |
 | Rules checkout | A clone of this repository on the Mac mini (`RULES_DIR`). Scripts, playbook and planner run from it; the worker pulls `main` before a job when no script runs | `rules.py` |
 
@@ -113,11 +121,11 @@ against fake Merimen pages; the workflow `merimen-forms.yml` runs them and the w
 | 1 | User, website | Uploads the files. A firm with several workshops confirms the case's workshop | Case and files saved |
 | 2 | Website, `intake` | Reads the documents (`web/src/lib/scan-case.ts`, `read-docs.ts`) | `cases.case_data` |
 | 3 | Worker, `photo_model` | The on-site photo model suggests a name for each photo | Names on the photo-name page |
-| 4 | Worker, `phase_a` | Creates the Merimen case and fills everything that does not depend on the final photo names | A Merimen case with report, rates, texts, documents, photos |
+| 4 | Worker, `phase_a`, once every photo has a name or job 3 has given up | Creates the Merimen case and fills everything that does not depend on the final photo names | A Merimen case with report, rates, texts, documents, photos |
 | 5 | User | Checks the photo names (also while 4 runs) and presses 「完成」 | Final names |
 | 6 | Worker, `phase_b` | Final photo names, parts, labour, prices, comments, last checks | "Ready to submit in Merimen by hand" |
 | 7 | Worker, `checks` | Deletes the case's files from the Mac mini | Case done; its page lists the notes |
-| 8 | A person | Looks at the notes and submits in Merimen | |
+| 8 | A person | Looks at the notes and submits in Merimen | The insurer has the case |
 
 ### Phase A
 
@@ -126,7 +134,7 @@ report side (5, 6, 7, 12 and the head start) and the files side (8 to 11).
 
 | Step | Work | If it does not go through |
 |---|---|---|
-| 1 | Car model | Goes on with the closest option of Merimen's list and says so in a note, as it does when a second check reads an insurer or the Liberty branch another way. A make Merimen does not list stops the case, a model list that did not load puts the job back (see "What stops a case") |
+| 1 | Car model | Goes on with the closest option of Merimen's list and says so in a note, as it does when a second check reads the insurer another way, or the region of Liberty (an insurer Merimen lists once per region). A make Merimen does not list stops the case, a model list that did not load puts the job back (see "What stops a case") |
 | 2 | Photo model | Nothing to do: job 3 did it |
 | 3 | Create the case. The scripts write the mark `create_submitted_*` before the submit and `create_next_*` right before Next is pressed | See "What stops a case" |
 | 4 | Read the case's two Merimen numbers from the worklist, or take the ones the create printed | See "What stops a case" |
@@ -134,17 +142,17 @@ report side (5, 6, 7, 12 and the head start) and the files side (8 to 11).
 | 6 | Discount and labour rates; reads the betterment (the percentage Merimen takes off new parts for the car's age) | Set once more inside the step, then a note |
 | 7 | Report texts, read back after saving | Done once more, then a note |
 | 8 | Document upload (what is there already is skipped) | What is missing is sent once more inside the step, then a note names it. A file whose type and name could not be set, or that stands there twice, is a note too |
-| 9 | Final names and photo plan from the model's names | Put back |
+| 9 | Final names and photo plan (which photo gets which name and which place in Merimen's list) from the model's names | Put back |
 | 10 | Photo upload with the model's names | Done once more, then left to Phase B, which sends what is missing |
 | 11 | Car-model report file | Goes on without a note: the website does not use this file |
-| 12 | Catalogue, and a draft plan for the planner | No catalogue: put back. No draft plan: goes on, Phase B makes a new one |
+| 12 | Catalogue, and a draft plan: a first list of parts by rule, which the planner corrects | No catalogue: put back. No draft plan: goes on, Phase B makes a new one |
 
 "Done once more" for steps 5, 7 and 10 is a second run of `phase_a.py` in the same job: steps 1 to 4 find the case again, then only the
 steps that failed and the steps that need them run.
 
-Colour and odometer come from the documents, then from Jev (a small outside model that answers multiple-choice questions about a photo),
-then from a second reader (the planner's program with only its Read tool). An unknown odometer is entered as 0; an unknown colour is left
-as Merimen has it. What the worker worked out by itself is listed on the case as `Guessed: …`.
+Colour and odometer come from the documents, then from Jev, then from a second reader (the planner's program with only its Read tool). An
+unknown odometer is entered as 0; an unknown colour is left as Merimen has it. What the worker worked out by itself is listed on the case
+as `Guessed: …`.
 
 ### Phase B
 
@@ -162,11 +170,11 @@ as Merimen has it. What the worker worked out by itself is listed on the case as
 
 A second run for the same photo names applies nothing twice: marks say which names the plan was made for, applied for and finished for.
 
-When the user changes photo names after the parts were ticked, the plan is made again, and the worker takes off what its own earlier run
-put there and the new plan does not have (`tools/step2/replan.py`). A row that stood for both sides goes back to one side when the other
-side gets its own row. This take-off leaves what a person ticked, added or changed, and what Thatcham added for a part that stays. A price
-a person typed goes with a row that is added again. The rules of `finish.py` still apply to every row, a person's too: the deletes above,
-the fixed quantities, and the catalogue price on catalogue rows.
+When the user changes photo names after the parts were ticked, the plan is made again, and the worker takes off what its own earlier run put
+there and the new plan does not have (`tools/step2/replan.py`). A row that stood for both sides goes back to one side when the other side
+gets its own row. This take-off leaves what a person ticked, added or changed, and what Thatcham (a repair method Merimen applies to the
+ticked parts) added for a part that stays. A price a person typed goes with a row that is added again. The rules of `finish.py` still apply
+to every row, a person's too: the deletes above, the fixed quantities, and the catalogue price on catalogue rows.
 
 ### How the worker drives a script
 
@@ -200,9 +208,9 @@ Two rules decide (owner: "It all should be automatic, should never stop and ask 
 | A file cannot be used: empty, broken, too large, too many pages, or a zip the website refuses | Sends another file | The upload |
 | The case's workshop, when the firm has several | Confirms it on the upload page | The confirmation |
 | 「完成」 | Checks the photo names, presses the button | The press |
-| No Merimen login saved yet, or the Details page or the signed authorisation is not complete | Completes them | Saving: cases that wait start by themselves |
-| A Manager, Adjuster or workshop name that Merimen's list, once loaded, does not have, or none saved | Corrects it on the Details page | Saving: every case of the firm that stopped for it runs again |
-| The Merimen login: password rejected, account locked, a code asked for, or a newly saved login that got no clear answer in 3 checks over about 21 minutes | Saves the login again on the Connection page | The login works |
+| No Merimen login saved yet, or something is missing on the website's Details page (company, Manager, Adjuster, workshops) or on the signed authorisation that lets us log in for the firm | Completes them | Saving: cases that wait start by themselves |
+| A Manager, Adjuster or workshop name that Merimen's list, once loaded, does not have, or none saved | Corrects it on the website's Details page | Saving: every case of the firm that stopped for it runs again |
+| The Merimen login: password rejected, account locked, a code asked for, or a newly saved login that got no clear answer in 3 checks over about 21 minutes | Saves the login again on the website's Connection page | The login works |
 | No credit left when a case is started or its documents are read again | Buys credits | The user starts the case, or presses Read again |
 
 ### Somebody on our side looks at the case
@@ -212,8 +220,13 @@ no button.
 
 | What | When |
 |---|---|
-| Another case of the website already made an open Merimen case of this plate; or new open cases of the plate appeared since this case pressed Create | At once |
+| The Merimen worklist has an open case of this plate that an earlier case of the website made (that case is done or deleted here); or new open cases of the plate appeared since this case pressed Create | At once |
 | Create was pressed and nothing shows whether a case came out of it | After 4 tries (30 s, 2 min and 10 min apart), counted from the first of these answers |
+
+What the operator does: look for the plate in Merimen among all cases of the firm, because the personal worklist hides a case without an
+Adjuster. No case there: remove the marks that hold the case back. A case there: write its two Merimen numbers into our case. Then put the
+stopped job back in the queue. `worker/README.md` has the exact steps (first section, "放行一个停在「等我们看一看」的案子"). Until then the case goes
+on holding its plate.
 
 ### The worker tries again by itself
 
@@ -224,12 +237,12 @@ no button.
 | The photo reader gave no answer about the car's colour | 3 | A note; the colour stays as Merimen has it |
 | The photo model fails | 3 (30 s, 2 min) | The user names the photos by hand; Phase A goes on |
 | Reading the documents fails on our side (website) | 6 over about 1 h 45 min; 3 when a read timed out | The case fails, the credit comes back, the user can press Read again |
-| Logged out of Merimen; another case of the same plate is running or open; the firm's Chrome is starting, or the firm has none; the worker was restarted | Not counted | It waits as long as the reason lasts |
+| Logged out of Merimen; another case of the same plate is not done yet here; the firm's Chrome is starting, or the firm has none; the worker was restarted | Not counted | It waits as long as the reason lasts |
 
 ### The case goes on with a note
 
 - **Reading the documents:** a value that a second look reads another way.
-- **Phase A:** a car model that is only the closest, an insurer or Liberty branch a second check doubts, report fields that stayed empty,
+- **Phase A:** a car model that is only the closest, an insurer or Liberty region a second check doubts, report fields that stayed empty,
   rates, report texts, documents. Colour, odometer, town, labour type and other values the worker worked out stand in the list of guesses.
 - **Phase B photos:** a photo that is short, out of order, not renamed after the second run, or that cannot be told by its name.
 - **Phase B estimate:** a Select Parts save Merimen did not confirm; a part code the catalogue does not have (planned again once, then
@@ -239,19 +252,17 @@ no button.
 
 ### What the pages show
 
-A stop is one event line; `web/src/lib/case-stop.ts` sorts it into four kinds. `names` and `workshop` show a button to the field to
-correct. `check` (somebody on our side looks) and `ours` show a sentence and ask for nothing; `ours` also offers Try again and Delete. A
-case that is being retried shows "Trying again by itself" from the third failed try on, and a case that waits for another case of its plate
-says that. The timeline shows what has a title in the user's language; the scripts' own lines stay in the database.
+A stop is one event line; `web/src/lib/case-stop.ts` sorts it into four kinds. `names` and `workshop` show a button to the field to correct.
+`check` (somebody on our side looks) and `ours` show a sentence and ask for nothing; `ours` also offers Try again and Delete once the case is
+opened. A case that is being retried looks like any case that is worked on. A case that waits for another case of its plate says "Queued". The
+timeline shows what has a title in the user's language; the scripts' own lines and the notes stay in the database. A finished case says "Done".
 
-### The notes on the finished case
+### The notes
 
 - The worker writes one line `NOTE <text>` per finding beside "Ready to submit in Merimen by hand"; a long list ends with how many more
-  there are. The planner's doubts follow as lines of their own.
-- The done case's page shows them under "Check these in Merimen before you submit", then what a second look at the documents reads another
-  way, then the guesses. It is in the user's language; the text of the planner's doubts and of guesses stays English. The case list shows
-  "Check first" for 7 days on a case with notes or doubts about the documents; the planner's doubts and guesses alone do not count.
-- A put-back or a stop writes no notes. The list holds what the run that finished the case found, the kept notes of Phase A and, when only
+  there are. The planner's doubts, the guesses and what a second look at the documents reads another way are lines of their own.
+- They are our record of the case and the measure for `plan.md` N2 (notes per case). The website does not show them (owner, 2026-12-23).
+- A put-back or a stop writes no notes. The record holds what the run that finished the case found, the kept notes of Phase A and, when only
   the last checks ran again, the kept notes of the earlier apply run.
 
 ## Host, Chrome and login
@@ -278,7 +289,7 @@ says that. The timeline shows what has a title in the user's language; the scrip
   minutes (Merimen locks an account for 15). Only the third unclear answer asks the user to save the login again. The worker opens the
   firm's Chrome when it is not running, and a tab of its own when the open one shows no login form. A session of the firm's earlier
   Merimen user is never taken for the new one: the new user is typed in a tab of its own, and the tabs of the earlier one are closed. When
-  nothing could be typed for 10 minutes, the operator gets a mail.
+  nothing could be typed for 10 minutes, the operator gets a mail (once the mail settings are on the host, see "Risks and mitigations").
 - **Worker restart.** On a stop signal the worker takes no new job and ends the running scripts at once. Their jobs go back to the queue
   without using a try and later go on from what Merimen shows. The time limits are in `worker/README.md`.
 
@@ -288,9 +299,10 @@ says that. The timeline shows what has a title in the user's language; the scrip
   and edit files, search the web, and start one shell command, the price lookup script. It has no browser script and no git.
 - It writes only in its own folder for this run. The worker checks the plan and copies it to its place. The batch files it may read are
   compared before and after; when one changed, the worker restores it and plans once more.
-- The text it reads comes from customers' documents and can hold instructions. That is why the price lookup is the only script it can
-  start, and why the folders of other cases are denied to it. What stays open: that list is made when the run starts, files of other plates
-  in `~/mrm-bot/s2` can be read, and a web search can carry text out (`plan.md` N1.1).
+- The text it reads comes from customers' documents and can hold instructions. That is why the price lookup is the only script it can start,
+  and why the folders of other cases are denied to it. What stays open (`plan.md` N1.1): that list is made when the run starts, files of
+  other plates in `~/mrm-bot/s2` can be read, the second reader of colour and odometer has no such list, and a web search can carry text
+  out. The owner keeps the web search (2026-12-15).
 - It keeps no transcript of a run (`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`, since 2026-12-22).
 - At most 6 head starts run on the host at once (`WORKER_HEADSTART_MAX`); a case above that plans in Phase B.
 - The case page never names the vendor of the model (owner, 2026-12-01).
@@ -302,15 +314,15 @@ says that. The timeline shows what has a title in the user's language; the scrip
 - **Same plate:** many files of the scripts are named by plate, so two cases of one plate never run together on the host, whichever firm
   they belong to (owner, 2026-12-05). The second waits until the first is done or deleted, perhaps for days: a first case that stopped still
   holds the plate, for the same firm once it has a Merimen case, for another firm from its first Phase A run on, even after it has failed.
-  The operator gets a mail when a case has waited more than 4 hours for another firm's (1).
+  The operator gets a mail when a case has waited more than 4 hours for another firm's (once the mail settings are on the host).
 - **Same claim twice:** the marks `create_submitted_*` and `ids.txt` stay in the batch folder for ever. With them a claim uploaded a second
   time is found before Create is pressed, as long as its first Merimen case is still in the account's worklist.
 
 ## Files kept and deleted
 
 When a case is done, `mac_phase.purge` empties its batch folder at once: documents, photos, case data, logs. It keeps the files named in
-`KEEP_AFTER_DONE`: plates, Merimen numbers, the Merimen account name, the plan, what the worker ticked and the notes; no customer names, IC
-numbers or addresses. Folders of deleted cases are emptied within about 2 hours.
+`KEEP_AFTER_DONE`: plates, Merimen numbers, the Merimen account name, the plan, what the worker ticked and the notes; no customer names,
+identity card numbers or addresses. Folders of deleted cases are emptied within about 2 hours.
 
 Two things stay outside the batch folder:
 - **Files named by plate** in `~/mrm-bot` (catalogue, plan, photo plan, the rows read from Merimen): parts, prices and Merimen numbers, no
@@ -335,10 +347,11 @@ The steps to set up a new host are in `worker/README.md`, first section.
 |---|---|
 | Keep Merimen steps in the worker | Each rule exists twice, so every correction has to be made and tested twice, and the copies become different. Decided against by the owner on 2026-11-29 ([PR 180](https://github.com/chunhee-work/mrm/pull/180)) |
 | Send the cases to the owner's own Mac runs | Needs a person at that Mac for every batch; the website takes cases at any hour |
-| Another host | A cloud machine (used until 2026-12-02) was paused by its provider for up to 14.5 minutes at a time ([PR 239](https://github.com/chunhee-work/mrm/pull/239)); a cloud browser service is paid by the minute, and the owner decided against it. A second host beside the Mac mini needs a fixed split of the firms first, because the plate lock, the 0.5 s gap and the marks against a second Merimen case are files on one host. The load test decides (`plan.md` N1.8) |
+| Another host | A cloud machine (used until 2026-12-02) was paused by its provider for up to 14.5 minutes at a time ([PR 239](https://github.com/chunhee-work/mrm/pull/239)); a cloud browser service is paid by the minute, and a case keeps its browser open for minutes. A second host beside the Mac mini needs a fixed split of the firms first, because the plate lock, the 0.5 s gap and the marks against a second Merimen case are files on one host. The load test decides (`plan.md` N1.8) |
 | One script run for many cases | The scripts share one output and one exit code, so a failure in one case ends or hides the others. One case per run keeps failures apart |
 | Files of the scripts named by case instead of plate | Would end the wait between two cases of one plate. It changes every script and the owner's own runs; how often that wait happens is not measured |
-| Stop when the worker is not sure (until 2026-12-22) | The user cannot judge a part code or a door side from a sentence, the case waits, and the estimate stays half filled. A note at the end reaches the person who looks at the estimate before submitting anyway |
+| Stop when the worker is not sure (until 2026-12-22) | The user cannot judge a part code or a door side from a sentence, the case waits, and the estimate stays half filled. The person who submits has the whole estimate in front of them in Merimen anyway |
+| A list of the notes on the finished case, and a flag on its line (built on 2026-12-22, taken out before the merge) | Owner, 2026-12-23: "never this, when done then it's done" |
 | Retry without an end | A case that can never pass (a bug, a changed Merimen page) would hold a slot and hide the bug. 12 hours covers a night without anybody |
 | A result file with codes instead of printed lines | Every script and more than 20 patterns would change at once. Kept as a candidate (`plan.md` §A4) |
 | Planner without web search | Part numbers are checked against the maker's part names; without the search those parts become rows without a catalogue price |
@@ -347,10 +360,10 @@ The steps to set up a new host are in `worker/README.md`, first section.
 
 | Risk | Today | Mitigation |
 |---|---|---|
-| **A note is overlooked** and a wrong line goes to the insurer | Possible: the worker no longer stops for a price or a side | The finished case's page lists notes, doubts, labour lines Merimen did not keep, and guesses; the case list marks a case with notes for 7 days. A person submits. Planned: the owner checks ten real cases in a row in Merimen (`plan.md` N2) |
+| **A line the worker was not sure of goes to the insurer** | Possible: the worker does not stop for a price or a side, and the website does not name them (accepted by the owner, 2026-12-23) | A person submits and has the estimate in front of them in Merimen, where a price nobody found is 0.00. The notes are in the case's record. Planned: the owner checks ten real cases in a row in Merimen, with the notes beside them (`plan.md` N2) |
 | **A second Merimen case for one claim** | The guard knows this host's batch folders and the account's worklist. It misses a first case that has left the worklist, a case made by hand in Merimen, and every case once the disk is lost | "What stops a case", second table. Planned: a wider check before Create (`plan.md` N1.2) and the batch folders in the restore recipe (N1.5) |
 | **Nobody notices a stop on our side** | It shows on the case and, with its reason, on the admin page `/admin/flow`. The case goes on holding its plate | One mail to the operator per stop (1) |
-| **One fault hits every case** (a bad commit, a changed Merimen page, a planner that does not start) | Each case is tried 9 times over about 12 hours, so the first stop mail comes only then | "Pause and rollback". A mail while several cases are being retried is a candidate (`plan.md` §A4) |
+| **One fault hits every case** (a bad commit, a changed Merimen page, a planner that does not start) | Each case is tried 9 times over about 12 hours, so the first stop mail comes only then. Two faults are mailed as soon as the worker sees them: no credit left at the AI vendor, and a rules checkout that failed to pull several times in a row (1) | "Pause and rollback". A mail while several cases are being retried is a candidate (`plan.md` §A4) |
 | **A printed line changes** and the worker reads it wrongly | The worker reads more than 20 patterns; a script change on `main` is live at the next pull. A failure line that no pattern knows is not seen when the script ends with code 0 | Every pattern is compared with the scripts' source (`test_script_texts.py`). Report, rates, report texts, documents, photo list, ticks and last checks count as done only with their own success line. A script that ends with another code is put back; only the second run of `phase_a.py` and the price script inside `finish.py` end in a note. Planned: a pinned rules tag (`plan.md` N1.3) |
 | **The planner is misled** by text in a document | See "The planner" for what it can reach | A plan is checked against the catalogue, the photos and the price table before and after it is applied |
 | **The long-term targets are missed** | Speed: Phase A took about 4 minutes before the two lanes, no measurement since; a plan in Phase B adds 1 to 5 minutes. Load: 20 slots, 16 GB of memory, 6 head starts, planners in Phase B not limited, one host; never measured | Minutes per case on the timeline (`plan.md` N2), then a load test that decides about a limit for all planners and a second host (N1.8) |

@@ -4,7 +4,6 @@ import { useT } from "@/components/lang-provider";
 import BackLink from "@/components/app/back-link";
 import { BinClock, Tick } from "@/components/app/marks";
 import { type Extra, type Photo } from "@/lib/photos/desk-rules";
-import type { Tr } from "@/lib/case-text";
 import { photoT } from "@/lib/photos/strings";
 import { PhotoCard, type CardActions } from "./photo-card";
 
@@ -19,10 +18,9 @@ const NO_ACTIONS: CardActions = {
  * A closed case (owner 2026-11-30): only the photo names, exactly as the user left them in the Name photos window, and nothing
  * to change. No steps, workshop picker, activity, files, progress screenshots or New case; Back goes to the Closed cases list.
  * The workshop the case went to is named once next to the car (only that one, no picker).
- * `checks`: what the worker tried and could not do, or worked out by itself (case-notes.ts): the person who submits looks at it first.
  */
-export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos, extras, checks }: {
-  caseId: string; plate: string; carModel: string | null; workshop: string | null; photos: Photo[]; extras: Extra[]; checks: Tr[]
+export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos, extras }: {
+  caseId: string; plate: string; carModel: string | null; workshop: string | null; photos: Photo[]; extras: Extra[]
 }) {
   const { t: tApp, lang } = useT();
   const t = useMemo(() => photoT(lang), [lang]);
@@ -76,14 +74,6 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
           <span className="inline-flex items-center gap-2 text-[14px] font-medium text-fg"><Tick className="h-[18px] w-[18px] text-go" />{tApp("status.done")}</span>
         </div>
         <p className="mb-3 flex items-start gap-2 px-1 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{tApp("closed.note")}</p>
-        {checks.length > 0 && (
-          <section className="mb-4 rounded-[22px] bg-panel px-5 pb-3 pt-4 ring-1 ring-hairsoft" aria-labelledby="closed-check" data-testid="closed-check">
-            <h2 id="closed-check" className="flex items-center gap-2 text-[14.5px] font-semibold text-fg"><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" />{tApp("closed.check")}</h2>
-            <ul tabIndex={0} aria-labelledby="closed-check" className="app-scroll mt-1.5 max-h-[168px] overflow-y-auto overscroll-contain text-[14px] leading-snug text-fg [overflow-wrap:anywhere]">
-              {checks.map((c, i) => <li key={i} className="border-t border-hairsoft py-1.5 first:border-t-0">{tApp(c.key, c.vars)}</li>)}
-            </ul>
-          </section>
-        )}
         {/* the window: a fixed height, the photos scroll inside it (the page itself is never cut) */}
         <section ref={box} style={h ? { height: h } : undefined} aria-label={tApp("desk.window", { plate: plate || tApp("dash.noPlate") })} className="flex h-[min(78dvh,980px)] flex-col overflow-hidden rounded-[28px] bg-panel2 ring-1 ring-hairsoft" data-testid="closed-photos">
           {bar}

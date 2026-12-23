@@ -247,7 +247,7 @@ async function readOnce(id: string, mode: ScanMode, seen: string | null, retry: 
     }).catch((e) => console.error("usage row not written", id, e));
     if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" }).catch((e) => console.error("read event not written", id, e));
     // what the code fixed and what the automatic second check filled in or was unsure of (playbook 01), each on the case's activity. A doubt holds
-    // both readings as they are (a phone, an address too): the firm's own data, shown only to the firm. The finished case's page lists the doubts.
+    // both readings as they are (a phone, an address too): the firm's own data, shown only to the firm.
     if (done.length) for (const message of (notes ?? []).slice(0, 20)) await db.insert(schema.caseEvents).values({ caseId: id, step: "second_check", message }).catch(() => {});
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in
     // the worker's own intake used to queue the photo model; the web read closes that job, so the web queues it (owner 2026-12-01).

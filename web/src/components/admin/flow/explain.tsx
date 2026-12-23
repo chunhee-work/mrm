@@ -120,8 +120,6 @@ export function CaseRow({ c, jobs }: { c: FlowCase; jobs?: boolean }) {
         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT[c.state]} ${c.state === "stop" ? "animate-pulse" : ""}`} aria-hidden="true" />
         <span className="num text-[15px] font-semibold text-fg">{c.plate}</span>
         {c.carModel ? <span className="text-[14px] text-mute">{c.carModel}</span> : null}
-        {/* the id of the worker's stop mail, as the other admin pages show it (_ui.tsx CaseId) */}
-        <span className="font-mono text-[13px] text-mute">{c.id.slice(0, 8)}</span>
         <span className="ml-auto flex items-center gap-2.5"><Journey c={c} />{c.state === "done" ? null : <span className="num whitespace-nowrap text-right text-[13px] text-mute">{c.state === "run" ? "last move " : "still for "}{fmtIdle(c.idleMin)}{c.state === "run" ? " ago" : ""}</span>}</span>
       </div>
       <p className={`mt-1 pl-[22px] text-[14px] font-medium ${TEXT[c.state]}`}>{word} at step {i + 1}, {STATION_LABEL[c.station].name}{c.why ? `: ${c.why}` : ""}</p>

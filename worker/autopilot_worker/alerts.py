@@ -253,11 +253,13 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
     stops = _new_stops(repo, st["stops"]) if fixed else []
     if stops and _send(cfg, fixed, f"{len(stops)} 个案子停了，要我们处理 / {len(stops)} case(s) stopped and need us",
                        f"停下的案子：{', '.join(f'{c} ({s})' for _, c, s in stops)}。它们不会再自己重试，用户不用做任何事，要我们来看。"
-                       "网站后台的 Workflow 页（/admin/flow?internal=1）有车牌和停下的原因，用案子编号的前 8 位找。脚本的完整输出在工作电脑上："
+                       "网站后台的 Workflow 页（/admin/flow?internal=1）用红色标出停下的案子，有车牌和停下的原因。要对案子编号，看 Cases 页"
+                       "（/admin/cases?internal=1），那里有编号的前 8 位。脚本的完整输出在工作电脑上："
                        "worker 的 HOME 里的 mrm-bot/worker_batches/案子编号/logs。"
                        f" / Stopped: {', '.join(f'{c} ({s})' for _, c, s in stops)}. Not tried again by themselves, and the user has nothing to do: "
-                       "we have to look. The admin Workflow page (/admin/flow?internal=1) has the plate and the reason; find the case by the first "
-                       "8 characters of its id. The scripts' whole output is on the worker computer, in the worker's HOME: "
+                       "we have to look. The admin Workflow page (/admin/flow?internal=1) shows the stopped cases in red, with the plate and the "
+                       "reason; the Cases page (/admin/cases?internal=1) has the first 8 characters of each id. The scripts' whole output is on the "
+                       "worker computer, in the worker's HOME: "
                        "mrm-bot/worker_batches/CASE ID/logs."):
         st["stops"] += [i for i, _, _ in stops]
         done += [f"stop:{i}" for i, _, _ in stops]

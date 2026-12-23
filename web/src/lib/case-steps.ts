@@ -11,13 +11,6 @@ export const DESK_WAITS = ["uploaded", "reading", "failed"];
 export const systemBusy = (c: { status: string; photosDone?: boolean | null }) =>
   ["uploaded", "reading", "phase_b", "checking"].includes(c.status) || (c.status === "phase_a" && !!c.photosDone);
 
-/**
- * Why a queued Merimen step does not start yet, and what the case's line says then: every Chrome of the worker computer is in use, that computer
- * cannot open the account's Chrome now, the same car is under way in another account, or another case of the plate goes first in this one.
- */
-export const WAIT_SAY = { full: "list.s.chromeFull", broken: "list.s.chromeBroken", car: "list.s.chromeCar", plate: "list.s.samePlate" } as const;
-export type ChromeWait = keyof typeof WAIT_SAY;
-
 /** THE rule: which step a case is on. The step bar, the home groups and the case table all start from this one function. */
 export function currentStepOf(c: { status: string; photosDone?: boolean }): StepId {
   if (DOCS_OPEN.includes(c.status)) return "docs";

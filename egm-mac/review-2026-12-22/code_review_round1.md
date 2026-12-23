@@ -41,7 +41,7 @@
 | D-N4 | Nit | `finish.py` 164, 215, 225 | Three warnings name no plate, so they never reach the case page | Fixed (962b8f2) |
 | D-N5 | Nit (`APPLYALL=1` only) | `applyall.mjs` 264, 284 | A manual price still wrong after the repair pass is not printed | Fixed (2dd9870) |
 | D-N6 | Nit (`APPLYALL=1` only) | `apply_plan.py` 235-236 | `no row for:` can be cut off in the long joined line (same as B-N4) | Fixed (2dd9870) |
-| D-N7 | Nit | `naming-desk.tsx` 758-765 | Closing or reloading the tab with the name box open loses the typed text without a word | Fixed (d428589) |
+| D-N7 | Nit | `naming-desk.tsx` 758-765 | Closing or reloading the tab with the name box open loses the typed text without a word | Fixed (d428589), taken out again on 2026-12-23: a new browser question is a UI change, and the owner wants none that is not a bug |
 | D-N8 | Nit | `web/e2e/desk.e2e.mjs` | The new save rule has no test; line 151 still says "autosave" | Fixed (d428589) |
 | D-N9 | Nit | playbook 07 lines 14, 29, 222; playbook 08 line 5; `egm-260/design.md` 565 | Docs name scripts, files and lines that are not in the code | Fixed (74e3082) |
 

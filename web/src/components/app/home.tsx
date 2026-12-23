@@ -16,7 +16,7 @@ import { bucketOf, OPEN_BUCKETS, type Bucket } from "./status";
 import { stopHref, stopSay, type Stop } from "@/lib/case-stop";
 import { StepHeads, StepTrack } from "./case-steps";
 import type { CaseRow } from "./case-table";
-import { DESK_WAITS, systemBusy, WAIT_SAY } from "@/lib/case-steps";
+import { DESK_WAITS, systemBusy } from "@/lib/case-steps";
 import ProfileCard, { useServerCred, type Cred } from "./profile-card";
 import NewCasePick from "./new-case-pick";
 import NewCaseForm from "@/app/cases/new/form";
@@ -95,11 +95,10 @@ function StopGo({ r, stop, wide, relist }: { r: CaseRow; stop: Stop; wide?: bool
  */
 function StopCard({ r, stop, relist, onNames, onDelete }: { r: CaseRow; stop: Stop; relist: () => void; onNames?: () => void; onDelete?: () => void }) {
   const { t, lang } = useT();
-  const red = !!stop.field; // the user's to mend; a stop on our side asks for nothing
   return (
     <div data-testid="home-stop-card">
-      <div className={`rounded-[14px] border px-4 py-3 ${red ? "border-[#dc2626]/30 bg-[#fef2f2]" : "border-hair bg-panel2"}`}>
-        <p className="text-[14.5px] text-fg/80 [text-wrap:pretty]"><span className={`font-semibold ${red ? "text-[#991b1b]" : "text-fg"}`}>{t(stopSay(stop))}{lang === "zh" ? "。" : ". "}</span>{t(`${stopSay(stop)}.why`)}</p>
+      <div className="rounded-[14px] border border-[#dc2626]/30 bg-[#fef2f2] px-4 py-3">
+        <p className="text-[14.5px] text-fg/80 [text-wrap:pretty]"><span className="font-semibold text-[#991b1b]">{t(stopSay(stop))}{lang === "zh" ? "。" : ". "}</span>{t(`${stopSay(stop)}.why`)}</p>
       </div>
       {/* owner picked B (2026-12-01): every button on one row under the sentence, Delete apart on the left (last line on a phone) */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -127,7 +126,7 @@ function useAct() {
       ? { kind: "here", say: t("case.replace"), tone: "red", icon: "upload" } // the files were wrong: new files, not a second read
       : { kind: "here", say: t("case.retry"), tone: "red", icon: "retry" };
     if (b === "docs") {
-      if (r.status !== "pending_doc") return r.again ? { kind: null, say: t("list.s.again"), busy: false } : { kind: null, say: t("list.s.reading"), busy: true };
+      if (r.status !== "pending_doc") return { kind: null, say: t("list.s.reading"), busy: true };
       const n = (r.pendingDoc ?? "").split("; ").filter((d) => d.trim()).length;
       return { kind: "here", say: n ? t("tray.act.docsN", { n: String(n) }) : t("tray.act.docsAny"), tone: "amber", icon: "upload" };
     }
@@ -144,14 +143,12 @@ function useAct() {
     if (r.stop) return { kind: null, say: t(stopSay(r.stop)), busy: false };
     if (r.canDelete) return { kind: null, say: t("ev.w.error"), busy: false };
     // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
-    // plan #254: every Chrome of the worker computer is busy with other accounts, or another case of the car goes first; this case waits its turn (nothing for the user)
-    if (r.chromeWait) return { kind: null, say: t(WAIT_SAY[r.chromeWait]), busy: false };
-    if (r.again) return { kind: null, say: t("list.s.again"), busy: false }; // it failed on our side a few times: the next try comes by itself
+    // plan #254: every Chrome of the worker computer is busy with other accounts; this case waits its turn (nothing for the user)
+    if (r.chromeWait) return { kind: null, say: t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "car" ? "list.s.chromeCar" : "list.s.chromeBroken"), busy: false };
     return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
 }
-/** the case is being worked on by the system right now (not waiting for the user, for a Chrome or for its next try): its step breathes */
-const working = (r: CaseRow) => systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop && !r.chromeWait && !r.again;
+// the case is being worked on by the system right now (not waiting for the user): its step breathes
 
 /** What every line shows of the account, the same for each case: who handles it in Merimen and the workshops. */
 export type Team = { adjuster: string | null; manager: string | null; workshops: { slot: number; name: string }[] };
@@ -206,11 +203,10 @@ function ActIcon({ icon, white = false }: { icon: "retry" | "upload" | "photo" |
  * Every button opens the line, where the job is done.
  */
 function ActButton({ r, onHere, relist }: { r: CaseRow; onHere: () => void; relist: () => void }) {
-  const { t } = useT();
   const a = useAct()(r);
   if (a.kind === "stop") return <StopGo r={r} stop={a.stop} wide relist={relist} />;
   // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
-  const live = working(r);
+  const live = systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop && !r.chromeWait;
   if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute" data-live={live || undefined}>{a.busy ? <Working className="shrink-0 text-scan" /> : live ? (
     <span aria-hidden="true" className="relative flex h-[9px] w-[9px] shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-amber opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-[9px] w-[9px] rounded-full bg-amber" /></span>
   ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
@@ -219,15 +215,7 @@ function ActButton({ r, onHere, relist }: { r: CaseRow; onHere: () => void; reli
     ? "bg-[#b91c1c] text-white hover:bg-[#991b1b]"
     : "bg-[#b45309] text-white hover:bg-[#92400e]";
   const cls = `pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-full px-5 text-[16px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px ${look}`;
-  const button = <button type="button" onClick={onHere} className={cls} data-testid="home-act" data-act="here"><ActIcon icon={a.icon} white /><span className="truncate">{a.say}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></button>;
-  // a step of ours stopped while the user still has a job here (photos to name): the job stays, and the stop is said above it
-  if (!r.stop) return button;
-  return (
-    <span className="relative z-10 block w-full min-w-0">
-      <span className="mb-2 block text-center text-[14px] leading-snug text-mute [overflow-wrap:anywhere]" data-testid="home-stop-why">{t(stopSay(r.stop))}</span>
-      {button}
-    </span>
-  );
+  return <button type="button" onClick={onHere} className={cls} data-testid="home-act" data-act="here"><ActIcon icon={a.icon} white /><span className="truncate">{a.say}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></button>;
 }
 
 function Empty({ needle, blocked = false }: { needle: string; blocked?: boolean }) {
@@ -411,8 +399,8 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
       {/* documents being read: say so here, nothing to press (owner 2026-11-27: everything stays on the first page) */}
       {reading && (
         <div role="status" className="flex items-start gap-3 rounded-[18px] bg-panel px-5 py-4" data-testid="home-reading">
-          {r.again ? <span aria-hidden="true" className="mx-[3.5px] mt-[7px] h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /> : <Working className="mt-[3px] shrink-0 text-scan" />}
-          <div className="min-w-0"><p className="text-[15px] font-medium text-fg">{t(r.again ? "list.s.again" : "case.h.reading")}</p><p className="mt-0.5 text-[14px] text-mute">{t(r.again ? "case.stale" : "case.reading")}</p></div>
+          <Working className="mt-[3px] shrink-0 text-scan" />
+          <div className="min-w-0"><p className="text-[15px] font-medium text-fg">{t("case.h.reading")}</p><p className="mt-0.5 text-[14px] text-mute">{t("case.reading")}</p></div>
         </div>
       )}
       {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} onNames={folded && namesCard ? () => setDeskOpen(true) : undefined} onDelete={folded && r.canDelete ? () => setAsk(true) : undefined} />}
@@ -548,7 +536,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                   <div className="pointer-events-none relative md:contents">
                     <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
                   </div>
-                  <StepTrack c={r} busy={working(r)} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop && !r.chromeWait} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
                   {/* a job for the user: a button beside the steps from 1280 px, under them (across the step and action tracks) below that */}
                   <div className={`pointer-events-none relative flex ${act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3 xl:col-span-1 xl:col-start-3 xl:mt-0" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}><ActButton r={r} onHere={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))} relist={ctl.relist} /></div>
                   {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-2 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}

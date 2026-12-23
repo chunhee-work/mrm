@@ -1,8 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { ChromeWait } from "@/lib/case-steps";
 
-export type { ChromeWait };
+/**
+ * Plan #254 (one Chrome per Merimen account on the worker computer). What a case line says while its account waits for its own
+ * Chrome: "full" = every Chrome slot of the worker computer is in use by other accounts; "broken" = the worker computer cannot
+ * open this account's Chrome now (it tries again by itself and the people who run it are told). Only the worker's own words in the
+ * session row count, and only while the worker is alive (the row is written every pass): an old row of a stopped worker says nothing.
+ * "car" = another case of the same car goes first, in another account or in this one.
+ */
+export type ChromeWait = "full" | "broken" | "car";
 
 /** Plan #254 invariant 8: the worker's own rule (worker/autopilot_worker/jobs.py SAME_CAR, a test keeps the two the same), with
  * `c` the case: another org has the same car under way or first in line, so this case's Merimen steps wait. */
@@ -15,12 +21,6 @@ function rowsOf(res: unknown): Record<string, unknown>[] {
   return Array.isArray(r) ? r : (r.rows ?? []);
 }
 
-/**
- * Plan #254 (one Chrome per Merimen account on the worker computer). What a case line says while its account waits for its own
- * Chrome: "full" = every Chrome slot of the worker computer is in use by other accounts; "broken" = the worker computer cannot
- * open this account's Chrome now (it tries again by itself and the people who run it are told). Only the worker's own words in the
- * session row count, and only while the worker is alive (the row is written every pass): an old row of a stopped worker says nothing.
- */
 export function chromeWaitOf(s: { status: string | null; detail: string | null; lastSeenAt: Date | null } | null | undefined, now = Date.now()): ChromeWait | null {
   if (!s || s.status !== "waiting_chrome" || !s.lastSeenAt || now - s.lastSeenAt.getTime() > FRESH_MS) return null;
   if (s.detail === "chrome_full") return "full";
@@ -42,7 +42,7 @@ export async function chromeWaitIds(orgId: string, caseIds: string[]): Promise<M
     const queued = sql`c.id IN (${ids}) AND c.org_id = ${orgId} AND c.deleted_at IS NULL AND j.state = 'queued' AND (j.step = 'phase_a' OR (j.step = 'phase_b' AND c.photos_done_at IS NOT NULL))`;
     // another case of the same plate goes first: said also while the worker sleeps (nothing wakes it before that case is finished)
     for (const r of rowsOf(await db.execute(sql`SELECT DISTINCT c.id FROM cases c JOIN jobs j ON j.case_id = c.id
-        WHERE ${queued} AND (SELECT e.message FROM case_events e WHERE e.case_id = c.id ORDER BY e.id DESC LIMIT 1) LIKE ${PLATE_WAITS}`))) out.set(String(r.id), "plate");
+        WHERE ${queued} AND (SELECT e.message FROM case_events e WHERE e.case_id = c.id ORDER BY e.id DESC LIMIT 1) LIKE ${PLATE_WAITS}`))) out.set(String(r.id), "car");
     const [s] = await db.select({ status: schema.workerSessions.status, detail: schema.workerSessions.detail, lastSeenAt: schema.workerSessions.lastSeenAt })
       .from(schema.workerSessions).where(eq(schema.workerSessions.orgId, orgId)).limit(1);
     // only while the worker is alive (its row is written every pass): an old row of a stopped worker says nothing

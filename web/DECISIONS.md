@@ -270,7 +270,7 @@ Owner this day: "It all should be automatic, should never stop and ask user". Th
 again and what becomes a note is in `egm-mac/design.md`, "What stops a case". The choices behind it:
 - **One try count for every failure on our side** (`worker/autopilot_worker/jobs.py`): 9 tries over about 12 hours (30 s, 2 min, 10 min, 30 min,
   1 h, 2 h, 4 h, 4 h), whatever broke (put back, script failed, worker crash, lease ran out); the photo model keeps 3, because the user waits
-  for it at the naming desk. Only the last try shows a stop, and it asks for nothing. The line says "Trying again by itself" from the third try.
+  for it at the naming desk. Only the last try shows a stop, and it asks for nothing.
 - **A report, rates or narrative step that did not go through** is done once more at once in the same job (`phase_a.py` `REDO=…`; the rates by
   `disclabourpar.mjs` itself), then a note. The exception is a report that is still not saved: Select Parts has no parts without it, so the job is put back.
 - **Documents Merimen's list does not show after the upload** are sent once more (all of them only when two reads show none), then a note
@@ -292,15 +292,17 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **A case made without an Adjuster** (not in our worklist) goes on with the two numbers the create printed.
 - **A document read that fails on our side:** up to 6 reads over about 1 h 45 min, 3 when it timed out; the credit goes back once, at the end.
   There is no cron: with no page open, only the reads inside the upload's own request run, the rest start when somebody opens a page.
-- **Notes are data:** one `NOTE` line per finding beside the finished event. The closed case page lists them ("Check before you submit") with
-  the planner's doubts, the labour lines Merimen did not keep and, last, one line of what we worked out ourselves. Only the notes put
-  "Check first" on the closed list, for 7 days. A failure inside our own scripts is not a note.
-- **Doubts of the read are notes too:** what a second look at the documents reads another way (`Please check …` of the last read, `Jev check: …`) and a
-  car model that is only the closest are listed on the closed case page and put "Check first" on its line, like the worker's own notes. Before, they
-  stood only on the timeline of the open case, which the person who submits never sees. One line per insurer, the newest answer.
+- **Notes are data:** one `NOTE` line per finding beside the finished event, kept in `case_events` for us. A failure inside our own scripts is not
+  a note. **The website does not show them:** a finished case says Done and nothing else (owner 2026-12-23: "never this, when done then it's
+  done"). A list on the closed case page and a "Check first" flag on its line were built on this branch and taken out before the merge.
+- **No UI changes in this review** (owner 2026-12-23: "i dont want u to change any UI, unless it's bug"). What differs from before are bugs: words cut
+  off in the three red buttons, step dots that did not stand under their headings, raw English lines in the timeline, sentences that were not
+  true (a login check called "one try only", the name of the button after a failed read, "nothing has been sent to Merimen yet" for a case that is
+  there, a login shown as wrong while it is being checked), documents the worker found missing later that the page did not name, and a stop
+  that is ours shown as a red button (rule of 2026-12-22).
 - **The batch scripts' own lines stay out of the user's log** (`scriptLine`): rows of the steps phase_a, phase_b and checks without a title in our
   words (`== 5 …`, `Prepared: …`) say nothing to a user and were raw English on a Chinese page. They stay in the database and in the worker's log.
-- **A case that waits for another case of its plate** says so on its line, also while the worker sleeps.
+- **A case that waits for another case of its plate** says "Queued" on its line, also while the worker sleeps.
 - **Stop kinds are four** (`case-stop.ts`): names, workshop, check, ours. A stop the user can mend is the button of the line. Any other stop is
   a calm sentence after the user's own jobs, with "Try again" only in the opened line. A `check` stop (a possible second case) has no button:
   the "close case" button of 2026-12-18 has its own plan.
@@ -314,7 +316,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   a stop gets its Chrome, and while the check runs the website does not ask the user to save the login again.
 - **One mail for the stops that wait for us** (owner 2026-12-15: one per stop). The worker's alerts pass reads the newest stop of each case and mails
   `WORKER_ALERT_EMAIL`; a name the firm's user corrects is left out. Stops found in the same pass share one mail, because the free mail plan has a
-  daily limit and the login codes use the same account. The mail holds the case ids only; the plate and the reason are on the admin Workflow page.
+  daily limit and the login codes use the same account. The mail holds the case ids only; the plate and the reason are on the admin Workflow
+  page, the first 8 characters of an id on the admin Cases page.
   It is sent by the worker and not by the website, whose cron runs once a day.
 - **The worker does not start with the login user's HOME** on a Mac that has `~/apc-worker/home`: its scripts would write into the owner's own
   `~/mrm-bot` and not see the marks of the cases it already made. `mac_host/setup.sh` refuses the same thing.
@@ -325,6 +328,5 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   nor press OK twice in that time. The tests that show it stay (`tools/mrm-test`).
 - **A planner that changed one of the case's files:** the worker puts the file back and plans once more; the second time it is our failure.
 - **Several missing documents** are joined with "; " in the worker's line, so the page can name and count each one.
-- **Naming desk:** closing the page while a typed name is not saved asks first.
 - **CI:** the batch and Step 2 script tests run in the worker job; the slow form tests (`tools/mrm-test`) have their own workflow and run when the
   form scripts change. Their speed checks judge by the waits a script chose (`slept.mjs`), not by the clock: a busy machine made six of them fail.

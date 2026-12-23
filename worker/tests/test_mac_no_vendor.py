@@ -34,7 +34,7 @@ def test_the_timeline_keeps_step_headers_the_planner_line_and_the_newest_lines()
     from autopilot_worker import mac_phase, mac_run, store
 
     run = mac_run.MacRun("B", 0, "ABC1")
-    labour = ['ABC1 LABOUR NOT TICKED (Merimen took it off, check): ["N Bonnet"]', 'ABC1 planned but not on the page: ["R Bonnet"]']   # the closed case page shows them
+    labour = ['ABC1 LABOUR NOT TICKED (Merimen took it off, check): ["N Bonnet"]', 'ABC1 planned but not on the page: ["R Bonnet"]']   # kept in the case's record
     run.lines = [f"== {n} step" for n in range(1, 13)] + ["ABC1: Step 2 plan: ok (agent cost US$0.40)"] + labour + [f"line {i}" for i in range(60)]
     out = mac_phase._lines(run)
     assert all(l in out for l in labour)

@@ -213,13 +213,13 @@ def no_vendor(text: str) -> str:
     return re.sub(r"\s{2,}", " ", _VENDOR.sub("planner", t)).replace("planner planner", "planner")
 
 
-DOUBT_LINES = 10   # one plan's doubts on the case page
+DOUBT_LINES = 10   # one plan's doubts in the case's record
 DOUBT_LEN = 120    # one short line each (slim_brief.py asks for at most 12 words)
 
 
 def _plan_doubts(plan_file: str) -> list[str]:
-    """What the planner was not sure of (`flags` in its plan file), one line each for the case page: its reply is only a line of
-    counts, so without these the person who submits never sees them (review 2026-12-22)."""
+    """What the planner was not sure of (`flags` in its plan file), one line each for the case's record: its reply is only a line of
+    counts, and the plan file leaves the host with the case (review 2026-12-22)."""
     try:
         with open(plan_file, encoding="utf-8") as f:
             flags = json.load(f).get("flags")
@@ -605,7 +605,7 @@ def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
 
 
 def _photos_off(run: MacRun, out: str) -> str | None:
-    """What is still wrong with the case's photos in Merimen after phase_b.py, in words for the case page ("" = nothing). None = the run
+    """What is still wrong with the case's photos in Merimen after phase_b.py, in words ("" = nothing). None = the run
     did not end over its photos (a logout, a kill, a script that broke before the photo work, another stop beside them): it is judged like
     any other run. The last "PLATE photos N plan N mismatch N" line (chkorder.mjs) decides."""
     if run.cut or run.code == 124 or (run.code and PHOTO_START not in out):
@@ -641,8 +641,7 @@ def _plain(note: str) -> str:
 
 def _checks_b_finish(plate: str, out: str) -> list[str]:
     """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean. Everything else they find, and a check that
-    printed nothing (it broke), is said to the person who submits: one line per finding, which the website puts in plain words by its
-    first words (web/src/lib/case-notes.ts)."""
+    printed nothing (it broke), is a note of the case: one line per finding."""
     p = re.escape(plate)
     L = out.splitlines(); said = []; ran = len(re.findall(rf"^\s*{p}: OK\b", out, re.M))
     for i, l in enumerate(L):

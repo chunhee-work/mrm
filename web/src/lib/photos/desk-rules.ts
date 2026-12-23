@@ -221,10 +221,3 @@ export function escapeRestores(x: {
   if (x.flying.includes(x.session)) return true;
   return x.saved?.session === x.session && x.stored === x.saved.name;
 }
-
-/**
- * The open name box holds something that is not saved: only Enter, a pick from the list or leaving the box saves a name (user
- * 2026-12-20). A pasted text nobody confirmed (`guard`) does not count: leaving the box drops it as well.
- */
-export const unsavedName = (e: { text: string; guard?: string } | null, p: Photo | undefined) =>
-  !!e && e.text !== e.guard && e.text.trim() !== ((p && shownName(p)) ?? "");

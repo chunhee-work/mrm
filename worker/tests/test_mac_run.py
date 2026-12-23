@@ -689,8 +689,8 @@ def test_what_is_left_of_the_earlier_photo_names_is_a_note_that_stays_until_the_
 
 def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):
     """review 2026-12-22: the planner writes its doubts only into the plan file (`flags`) and replies one line of counts; each doubt is
-    a short line on the case page. A run that uses the plan again says them again: the page of a finished case shows the lines of the
-    run that finished it. "misc: ... combined" is what the plan did, not a doubt."""
+    a short line of the case's record. A run that uses the plan again says them again: the record of a finished case is what the run that
+    finished it said. "misc: ... combined" is what the plan did, not a doubt."""
     home = tmp_path / "home"
     (home / "mrm-bot" / "s2").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
@@ -792,7 +792,7 @@ def test_what_only_the_user_can_answer_shows_at_once_and_before_anything_else(tm
 
 
 def test_a_later_try_that_fails_too_adds_only_its_last_lines_to_the_timeline(tmp_path):
-    """The case page shows the newest 100 rows: nine tries of forty lines each would push everything else out."""
+    """The case page reads the newest rows of a case: nine tries of forty lines each would push everything else out."""
     d = FakeDriver()
     lines = [f"== {i} step" for i in range(30)]
     for d.attempts, n in ((1, 30), (2, mac_phase.AGAIN_LINES)):
@@ -1238,7 +1238,7 @@ def test_lease_keeper_says_why_a_renewal_failed(capsys):
 
 def test_every_finding_of_the_final_checks_is_a_note_of_its_own():
     """checkall.py joins its findings with " | " and adds the total; sync_check.py says "N to check" and lists them under it. One row
-    each: no finding is cut off at 400 characters, and the website knows each by its first words (web/src/lib/case-notes.ts)."""
+    each: no finding is cut off at 400 characters."""
     end = "PHOTO ITEMS NOT ON THE ESTIMATE\n  none\nFULL CHECK XX1: ran\n"
     many = [f"  ADD?    'Part {i}' has a photo but no estimate row" for i in range(12)]
     out = ("XX1:   NO PRICE Bonnet, Fender LH | DUP ROW Grille x2 at 90.00 (node dedup_rows.mjs) | TOTAL RM9,000.00\n"
@@ -1669,7 +1669,7 @@ def test_phase_b_puts_a_not_confirmed_run_back_once_and_says_each_note_beside_th
     nd = "BNN6055 NOT DELETED after the automatic second delete: [\"Door Rear RH\"]"
     noted = mac_run.MacRun(phase="B", code=0, plate="BNN6055", lines=["== 9 finish", nd, "BNN6055: OK"], notes=["BNN6055: only 2 of 3 photos are in Merimen", nd])
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=lambda *a, **k: noted)
-    ready = "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."   # web/src/lib/case-notes.ts reads both
+    ready = "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."
     assert o.job_state == "done" and o.event == ready + " 2 to check in Merimen before submitting, one line each."
     # one row per note, in their order, after the run's own lines; the script's copy of a note is not told twice
     assert o.script_lines[-4:] == ["== 9 finish", "BNN6055: OK", "NOTE BNN6055: only 2 of 3 photos are in Merimen", "NOTE " + nd]
@@ -1889,9 +1889,8 @@ def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
 
 
 def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
-    """The website shows every timeline row `NOTE …` of a finished case to the person who submits (web/src/lib/case-notes.ts): a script
-    prints the tag only for them (labour_table.py, and step 1 of phase_a.py: an uncertain car model, its second check), and then it is counted
-    and carried over like the other notes."""
+    """Every row `NOTE …` of a finished case is something to look at: a script prints the tag only for that (labour_table.py, and step 1
+    of phase_a.py: an uncertain car model, its second check), and then it is counted and carried over like the other notes."""
     line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
     run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
     assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)

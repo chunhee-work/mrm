@@ -4,7 +4,7 @@ import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
 import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, unsavedName, visible, UndoStack,
+  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -761,7 +761,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       setEditing({ ...e, text, hint: null, guard: undefined });
       if (idle.current) clearTimeout(idle.current);
       if (picked && inList(text.trim())) { commitEdit(true); return; } // chosen from the list: saved at once
-      // user 2026-12-20: typing never saves by itself (the 1 s auto-save is gone); Enter, a pick from the list or leaving the box saves
+      // user 2026-12-20: typing never saves by itself (the 1 s auto-save is gone); Enter or a pick from the list saves
     },
     commitEdit: (close, confirmed) => {
       const e = editingRef.current;
@@ -773,7 +773,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       const e = editingRef.current;
       if (idle.current) clearTimeout(idle.current);
       setEditing(null);
-      // Escape = the name from before the edit. What was typed may already be saved (完成 saves the open box): the old name is
+      // Escape = the name from before the edit. What was typed may already be saved (a second after the last key): the old name is
       // saved back, but only over a name this edit stored itself, never over one another tab stored meanwhile (escapeRestores).
       const p = e ? photoOf(e.id) : undefined;
       if (!e || !p) return;
@@ -823,15 +823,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   }), [commitEdit, rename, say, setEditing, moveTo, embedded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   focusName.current = (id) => actions.startEdit(id);
-
-  // closing or reloading the page never fires the box's onBlur: the browser asks first while a typed name is not saved
-  const unsaved = unsavedName(editing, st?.photos.find((p) => p.id === editing?.id));
-  useEffect(() => {
-    if (!unsaved) return;
-    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [unsaved]);
 
   // ───────────── parts with no photo ─────────────
   const addExtra = useCallback((name: string) => {

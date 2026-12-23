@@ -1,7 +1,6 @@
 // B09 / U13 / U6: what the case page shows for the text that used to be stored and shown as English sentences.
 // Old and new rows both go through here, so a Chinese or Malay page never shows an English event or a long AI sentence.
 import { classifyStop, stopSay } from "./case-stop";
-import { fieldName, notesTr } from "./case-notes";
 
 export type Tr = { key: string; vars?: Record<string, string> };
 /** An activity line as the page shows it: a short title (`key`), and under it at most a few short grey facts (`sub`). */
@@ -11,8 +10,15 @@ export type EventTr = Tr & { raw?: string; sub?: Tr[] };
 export const READ_AGAIN = "Reading did not finish. It starts again by itself";
 
 type Say = [RegExp, string, ((m: RegExpMatchArray) => Record<string, string>)?];
-/** What the website's read did beside "Documents read" (second-check.ts, case-fixes.ts, read-docs.ts, scan-case.ts). What it doubts is a note (case-notes.ts). */
+const STR = String.raw`"(?:[^"\\]|\\.)*"`; // a value as JSON.stringify writes it
+const unquote = (s: string) => { try { return JSON.parse(s) as string; } catch { return s.slice(1, -1); } };
+/** A field's label as the second reading writes it (second-check.ts CHECK_FIELDS), without its name in the scripts. */
+const fieldName = (s: string) => s.replace(" (collType)", "").replace(/^./, (x) => x.toUpperCase());
+/** What the website's read did beside "Documents read" and what it doubts (second-check.ts, case-fixes.ts, read-docs.ts, scan-case.ts). */
 const READ_SAYS: Say[] = [
+  [new RegExp(`^Please check (.+?): first read "", check read (${STR}) \\((.+)\\)$`), "ev.readDoubtEmpty", (m) => ({ what: fieldName(m[1]), b: unquote(m[2]), doc: m[3] })],
+  [new RegExp(`^Please check (.+?): first read (${STR}), check read (${STR}) \\((.+)\\)$`), "ev.readDoubt", (m) => ({ what: fieldName(m[1]), a: unquote(m[2]), b: unquote(m[3]), doc: m[4] })],
+  [/^(.+?) was empty in the first read; filled from the check read \((.+?)\), the check read was unsure of it: please look$/, "ev.readUnsure", (m) => ({ what: fieldName(m[1]), doc: m[2] })],
   [/^(.+?) was empty in the first read; filled from the check read \(([^()]+)\)$/, "ev.readFilled", (m) => ({ what: fieldName(m[1]), doc: m[2] })],
   [/^(.+?): (?:the first read left the owner empty|first read .* is the driver's number or empty); the check read of the (.+?) says /, "ev.readFilled", (m) => ({ what: fieldName(m[1]), doc: m[2] })],
   [/^(claimant|at-fault) insurer written as Merimen names it$/, "ev.readInsurer", (m) => ({ who: fieldName(m[1]) })],
@@ -30,11 +36,10 @@ export function eventTr(message: string): EventTr {
   let m: RegExpMatchArray | null;
   if ((m = message.match(/^Received (\d+) more file\(s\)$/))) return { key: "ev.receivedMore", vars: { n: m[1] } };
   if ((m = message.match(/^Received (\d+) file\(s\)$/))) return { key: "ev.received", vars: { n: m[1] } };
-  if (message === "Queued again") return { key: "ev.queued" };
+  if (message === "Queued again" || message === READ_AGAIN) return { key: "ev.queued" };
   if (message === "Reading documents") return { key: "ev.reading" };
   if (message === "Documents read") return { key: "ev.read" };
   if (message === "Scan failed") return { key: "ev.failed" };
-  if (message === READ_AGAIN) return { key: "ev.readAgain" };
   // the on-site photo model (owner 2026-12-01): which model revision named the photos, or that it could not
   if ((m = message.match(/^Photos named by the on-site model(?: \(rev ([0-9a-f]{4,40}|unknown)\))?$/))) return m[1] ? { key: "ev.photosModelRev", vars: { rev: m[1].slice(0, 7) } } : { key: "ev.photosModel" };
   if (message === "Photo model not available" || message === "Photo model failed") return { key: "ev.photoModelDown" };
@@ -51,8 +56,13 @@ export function eventTr(message: string): EventTr {
   }
   if ((m = message.match(/^Workshop confirmed (\d+): (.*)$/))) return { key: "ev.workshopOk", vars: { n: m[1], name: m[2] } }; // the user pressed Confirm
   if ((m = message.match(/^Workshop (\d+): (.*)$/))) return { key: "ev.workshop", vars: { n: m[1], name: m[2] } }; // the user moved the case to another workshop
+  if ((m = message.match(/^Jev check: (at-fault|client) insurer "(.*)": Jev says (.*), our rules say (.*)$/))) return { key: m[1] === "client" ? "ev.jevCli" : "ev.jevAt", vars: { text: m[2], jev: m[3], mine: m[4] } };
+  if ((m = message.match(/^Jev check: Liberty branch for "(.*)": Jev says (.*), our rules say (.*)$/))) return { key: "ev.jevBranch", vars: { place: m[1], jev: m[2], mine: m[3] } };
+  const noDoc: Record<string, string> = { "RC": "ev.jevNoRc", "our insurance": "ev.jevNoIns", "I-SEARCH": "ev.jevNoIsearch", "our police report": "ev.jevNoReport", "Keputusan": "ev.jevNoKep" };
+  if ((m = message.match(/^Jev check: no (RC|our insurance|I-SEARCH|our police report|Keputusan) page found in the files$/))) return { key: noDoc[m[1]] };
+  if ((m = message.match(/^Jev check: RC (model|cc|registration date) "(.*)" not seen on the RC card by Jev$/))) return { key: m[1] === "model" ? "ev.jevRcModel" : m[1] === "cc" ? "ev.jevRcCc" : "ev.jevRcDate", vars: { v: m[2] } };
   for (const [re, key, vars] of READ_SAYS) if ((m = message.match(re))) return { key, vars: vars?.(m) };
-  const w = workerTr(message) ?? notesTr([message])[0]; // the worker's sentences; what is left to check, and what a second look at the documents reads another way
+  const w = workerTr(message);
   if (w) return w;
   // anything else that is long (a new worker sentence nobody mapped yet): its first sentence only, the rest stays in the database
   if (message.length > LONG) return { key: "", raw: firstSentence(message) };
@@ -60,8 +70,8 @@ export function eventTr(message: string): EventTr {
 }
 
 /**
- * A line of the batch scripts themselves (step headings, timings, what the plan counted): kept for us, never shown on the case's page. Whatever
- * the user should know has a title above or is a note (a test holds every sentence of the worker to that).
+ * A line of the batch scripts themselves (step headings, timings, what the plan counted, the notes about a finished step): English, kept in the
+ * case's record for us and never shown on the page. Whatever the user should know has a title above (a test holds every sentence of the worker to that).
  */
 export const scriptLine = (step: string, message: string) => /^(?:phase_[ab]|checks)$/.test(step) && !eventTr(message).key;
 
@@ -185,10 +195,10 @@ export function firstSentence(s: string): string {
 
 /** Title key of each worker line -> its status mark. Lines that wait for a person get the question mark. */
 const WORKER_KIND: Record<string, EventKind> = {
-  "ev.w.dryA": "ok", "ev.w.dryB": "ok", "ev.w.created": "ok", "ev.w.exists": "ok", "ev.w.saved": "ok", "ev.w.checking": "ok", "ev.w.ready": "ok",
+  "ev.w.dryA": "ok", "ev.w.dryB": "ok", "ev.w.created": "ok", "ev.w.exists": "ok", "ev.w.saved": "ok", "ev.w.checking": "ok",
   "ev.w.checked": "ok", "ev.w.namesChanged": "wait", "ev.w.notSaved": "wait", "ev.w.dryFailed": "wait", "ev.w.filesReady": "ok", "dash.done": "ok",
   "ev.w.blocked": "fail", "ev.w.logoutStop": "wait", "ev.w.relogin": "note", "ev.w.error": "note", "ev.w.toFix": "wait",
-  "ev.w.checkedPhotos": "ok", "ev.w.again": "note", "ev.w.cutOff": "note", "ev.w.samePlate": "note", "ev.w.undone": "note",
+  "ev.w.checkedPhotos": "ok", "ev.w.again": "note", "ev.w.cutOff": "note", "ev.w.undone": "note",
 };
 /** Of the stops, only the ones the user can mend ask for something; any other stop is ours (case-stop.ts): a note. */
 const workerKind = (key: string): EventKind | undefined => (/^stop\.(manager|adjuster|workshop)$/.test(key) ? "wait" : WORKER_KIND[key]);
@@ -201,9 +211,8 @@ const TITLES: [RegExp, string][] = [
   [/^Phase B saved, but the names changed/, "ev.w.namesChanged"],
   [/^Phase [AB]: .*\b(Not submitted, \d+ to fix|Check before submit \(\d+\))/, "ev.w.toFix"],
   [/^(Phase A saved|Phase A done by the batch scripts|Phase [AB]: )/, "ev.w.saved"],
-  [/^Ready to submit in Merimen\b/, "ev.w.ready"],
+  [/^(Ready to submit in Merimen\b|Case finished$)/, "dash.done"],
   [/^Files ready for Phase A$/, "ev.w.filesReady"],
-  [/^Case finished$/, "dash.done"],
   [/^Checking\b/, "ev.w.checking"],
   [/^Phase [AB] not saved\b/, "ev.w.notSaved"],
   [/^Phase [AB] dry-run failed\b/, "ev.w.dryFailed"],
@@ -212,7 +221,7 @@ const TITLES: [RegExp, string][] = [
   [/^Phase [AB] checked\b/, "ev.w.checked"],
   [/^(Merimen logged out during|Phase [AB] paused\. Merimen logged out|Waiting for Merimen to be logged in)\b/, "ev.w.relogin"],
   [/^Phase [AB] waits for this account's Chrome\b/, "list.s.chromeFull"],
-  [/^Waiting(:| for) another case\b/, "ev.w.samePlate"],
+  [/^Waiting(:| for) another case\b/, "list.s.chromeCar"],
   [/^Merimen logged out \d+ times\b/, "ev.w.logoutStop"],
   [/^Worker error$/, "ev.w.error"],
   [/^Trying again\b/, "ev.w.again"],
@@ -252,8 +261,6 @@ function facts(m: string): Tr[] {
   else if ((x = m.match(/Not submitted, (\d+) to fix|Check before submit \((\d+)\)/))) out.push({ key: "ev.f.toFix", vars: { n: x[1] ?? x[2] } });
   else if (!dry && /Estimate details (set|saved)/.test(m)) out.push({ key: "ev.f.estSet" });
   if ((x = m.match(/^(?:Stopped|Phase [AB] stopped on our side) after (\d+) tries/))) out.push({ key: "ev.f.tries", vars: { n: x[1] } });
-  // the case is ready: how many things its notes ask to look at (now, and in the lines written before 2026-12-22)
-  if ((x = m.match(/^(?:Ready to submit|Phase A done)\b.*?(?:(\d+) to check in Merimen|before submitting \((\d+)\))/))) out.push({ key: "ev.f.toCheck", vars: { n: x[1] ?? x[2] } });
   if (/names changed meanwhile/.test(m)) out.push({ key: "ev.f.pressDone" });
   // what is missing for a blocked phase
   if (/^Phase [AB] blocked\b/.test(m)) out.push({ key: "ev.f.missingData" });

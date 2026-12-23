@@ -5,7 +5,7 @@ import {
   canonName, doneBlock, isPermutation, normalizePick, pathInCase, photoModel, photoPath, sliceCostUsd, sliceMatches,
   statusAfterDone, statusAfterRegister, costCapUsd, NONE, PART_NAMES,
 } from "../src/lib/photos/rules";
-import { aiProgress, altsOf, classifyPaste, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, unsavedName, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
+import { aiProgress, altsOf, classifyPaste, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
 import { logLine, safeError } from "../src/lib/photos/log";
 import { assertTextOnly, buildJevRequest, TypeSafeImageError } from "../src/lib/typesafe";
 import { pickContext, SYSTEM } from "../src/lib/photos/name-photos";
@@ -294,19 +294,6 @@ test("desk: Escape puts the old name back only over a name this edit stored itse
   assert.equal(escapeRestores({ ...base, flying: ["other"], saved: null }), false);
   assert.equal(escapeRestores({ ...base, orig: null, shown: null, stored: null, saved: { session: "s", name: null } }), false, "already the old name");
   assert.equal(escapeRestores({ ...base, orig: null }), true, "the old name was the suggestion: back to it");
-});
-
-test("a name typed and not saved yet is known, so closing the page can ask first (typing never saves by itself, user 2026-12-20)", () => {
-  const ph = (over: Partial<Photo>): Photo => ({ id: 1, origN: 1, position: 0, srcName: "a.jpg", state: "named", how: "model", modelName: "Bonnet", confidence: 0.97, alts: [], finalName: null, error: null, version: 0, ...over });
-  const p = ph({});
-  assert.equal(unsavedName(null, p), false, "no box open");
-  assert.equal(unsavedName({ text: "Bonnet" }, p), false, "the box is open, nothing typed");
-  assert.equal(unsavedName({ text: " Bonnet " }, p), false, "only spaces");
-  assert.equal(unsavedName({ text: "Bonnet Lock" }, p), true);
-  assert.equal(unsavedName({ text: "" }, p), true, "the name was cleared");
-  assert.equal(unsavedName({ text: "Grille" }, ph({ modelName: "Bonnet", finalName: "Grille" })), false, "saved already");
-  assert.equal(unsavedName({ text: "" }, ph({ modelName: null, finalName: null })), false, "a photo with no name, nothing typed");
-  assert.equal(unsavedName({ text: "copied text", guard: "copied text" }, p), false, "pasted and not confirmed: leaving the box drops it as well");
 });
 test("desk: move within the list", () => {
   assert.deepEqual(moved([1, 2, 3, 4, 5], 4, 1), [1, 5, 2, 3, 4]);

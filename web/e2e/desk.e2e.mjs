@@ -224,20 +224,14 @@ try {
   await page.goto(`${BASE}/cases/${B}/photos`);
   await page.locator("article[data-pid]").first().waitFor();
 
-  await step("typing alone saves nothing and closing the page asks first; leaving the box saves (user 2026-12-20)", async () => {
+  await step("typing alone saves nothing; leaving the box saves (user 2026-12-20)", async () => {
     await card(2).getByRole("button", { name: /Change the name of photo|更改第|Ubah nama/i }).first().click();
     await page.locator("article input[list]").first().fill("Bonnet Lock");
     await page.waitForTimeout(2500);
     assert.equal((await shown(B))[1], "Bonnet", "typing does not save by itself");
-    const asked = page.waitForEvent("dialog", { timeout: 5000 });
-    await page.close({ runBeforeUnload: true }); // the browser's own "Leave site?" question; "stay" keeps the page
-    const d = await asked;
-    assert.equal(d.type(), "beforeunload");
-    await d.dismiss();
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.waitForTimeout(1500);
     assert.equal((await shown(B))[1], "Bonnet Lock", "leaving the box saves");
-    assert.equal(await page.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }), false, "saved: nothing to ask");
     await rename(2, "Bonnet");
     await page.waitForTimeout(1000);
   });
