@@ -164,6 +164,59 @@ def test_a_page_script_that_broke_for_this_case_is_read(tmp_path):
     assert run.stops == [f"{PLATE}: ERR page not loaded"]
 
 
+# The lines that say a step went through: (the script, the pieces of its source that make the line, the line). A line that is changed on one
+# side only would make every case do the step again and carry a note that is not true
+SAID_WELL_A = [
+    ("reportpar.mjs", ("PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')",), f"{PLATE}: dsp_selection ✅"),
+    ("reportpar.mjs", ("PLATE+': names mgr='+WHO.mgr+' adj='+WHO.adj",), f"{PLATE}: names mgr=1 adj=1"),
+    ("pinkchk.mjs", ("return {pink,station:", "p+' '+JSON.stringify(r)"), f'{PLATE} {{"pink":[],"station":"X"}}'),
+    ("disclabourpar.mjs", ("'PD='+g('PARTDISCPC')+' SP='+g('SPCDISCPC')+' L='+g('LRPRATE')+'/'", "PLATE+': '+v+' | Betterment='"),
+     f"{PLATE}: PD=10 SP=0 L=30/30/30/30 | Betterment=0%"),
+    ("narrpar.mjs", ("r.s+':'+(r.on?'✓':'✗')+(saved(r)?'T':'0')", "PLATE+' VERIFY: '+chk"), f"{PLATE} VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T"),
+    ("../batch/phase_a.py", ("{p}: PDF rows in Merimen = {'?' if n < 0 else n} of {want}",), f"   {PLATE}: PDF rows in Merimen = 3 of 3"),
+]
+SAID_WELL_FINISH = [
+    ("../batch/checkall.py", ("{p}: {'OK' if not bad else ''}  ",), f"{PLATE}: OK  TOTAL RM9,000.00"),
+    ("../naming-desk/sync_check.py", ("{p}: {'OK' if not out else",), f"{PLATE}: OK"),
+    ("../step2/finish.py", ('"PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):',), "PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n  none"),
+    ("../step2/finish.py", ('f"FULL CHECK {p}: " + ("ran" if',), f"FULL CHECK {PLATE}: ran"),
+]
+SAID_WELL_APPLY = [
+    ("tickall.mjs", ("{r:p+'|'+n+'|'+r+'|'+m", "console.log('ticked',r)"), f"{PLATE} tick ['ticked 2|0|0|0']"),
+    ("../step2/apply_plan.py", ("print(p,'tick',[l for l in",), None),
+    ("estfill.mjs", ("'PDC filled='+filled+' empty='+empty",), f"  est ['{PLATE} VERIFY PDC filled=2 empty=0 | PWEDIT=1']"),
+    ("../step2/apply_plan.py", ("print('  est',est)",), None),
+    ("fillempty.mjs", ("console.log('empty left',",), "  fillempty ['empty left 0']"),
+    ("../step2/apply_plan.py", ("print('  fillempty',[l.strip()",), None),
+]
+
+
+@pytest.mark.parametrize("lines, clean", [
+    (SAID_WELL_A, lambda out: mac_run._checks_a(PLATE, out) == ([], {})),
+    (SAID_WELL_FINISH, lambda out: mac_run._checks_b_finish(PLATE, out) == []),
+    (SAID_WELL_APPLY, lambda out: mac_run._apply_clean(PLATE, out, {"CP": ["1", "2"]})),
+], ids=["phase_a", "final_checks", "apply_plan"])
+def test_the_lines_that_say_a_step_went_through_are_the_ones_the_scripts_print(lines, clean):
+    """Review 2026-12-23: only the texts of the stops and notes were compared with the scripts."""
+    for script, pieces, _ in lines:
+        source = _read(os.path.normpath(os.path.join("tools", "mrm-bot", script)))
+        assert [x for x in pieces if x not in source] == [], script
+    said = [x for *_, x in lines if x]
+    assert clean("\n".join(said))
+    for x in said:  # each of them counts: without it the step has not gone through
+        assert not clean("\n".join(y for y in said if y is not x)), x
+
+
+def test_the_photo_count_of_phase_b_is_the_line_the_script_prints(tmp_path):
+    source = _read("tools/mrm-bot/chkorder.mjs")
+    assert "console.log(PLATE,'photos',L.length,'plan',P.length,'mismatch',bad.length" in source
+    assert f'print("{mac_run.PHOTO_START}"' in _read("tools/batch/phase_b.py")
+    for text, off in ((f"{PLATE} photos 12 plan 12 mismatch 0 ", ""), (f"{PLATE} photos 11 plan 12 mismatch 0 ", "only 11 of 12 photos are in Merimen, check the photos before submitting"),
+                      ("", "the photo list in Merimen could not be checked, check the photos before submitting")):
+        run = mac_run.parse("B", PLATE, 0, text + "\n", str(tmp_path))
+        assert mac_run._photos_off(run, text) == off
+
+
 def test_the_step_headings_of_phase_a_are_the_ones_the_worker_reads():
     """The second run of Phase A names the steps by number (REDO=5,6,12,7): the numbers are the headings phase_a.py prints."""
     heads = set(re.findall(r"""step\(\s*f?["'](\d+) """, _read("tools/batch/phase_a.py"))) | set(re.findall(r"""["']== ?(\d+) """, _read("tools/batch/phase_a.py")))

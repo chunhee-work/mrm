@@ -44,8 +44,8 @@ _CASE_FILE = re.compile(r"^(cases|report|uploads)_(.+)\.json$")
 def _others_deny(batch: str) -> list[str]:
     """Review 2026-12-18: the planner reads text that comes from a user's own documents and its last line is shown on that user's
     case page, so it must not be able to open another firm's case: every OTHER case's batch folder and ~/mrm-bot case file that
-    exists when it starts is denied by name (a deny rule wins over the bare Read), and so are the hidden files of the login
-    user's real home (the worker's HOME is its own folder, so agent.DENY's ~/ rules do not reach it)."""
+    exists when it starts is denied by name (a deny rule wins over the bare Read), and so is the login user's real home, except
+    the rules checkout, the worker's ~/mrm-bot and the batches (agent.home_deny)."""
     own = os.path.basename(os.path.abspath(batch))
     root = os.path.dirname(os.path.abspath(batch))
     out: list[str] = []
@@ -69,15 +69,7 @@ def _others_deny(batch: str) -> list[str]:
         pass
     # review r8: the failed-save screenshots (rep_/creg_<PLATE>.png, full forms with names and NRIC) of any case, its own included
     out += [f"Read({agent._abs(MRM_BOT)}/{x}_*.png)" for x in ("rep", "creg")]
-    try:
-        import pwd
-
-        real = pwd.getpwuid(os.getuid()).pw_dir
-        if real and os.path.abspath(real) != os.path.abspath(os.path.expanduser("~")):
-            out += [f"Read({agent._abs(real)}/.*)", f"Read({agent._abs(real)}/.*/**)"]
-    except (ImportError, KeyError, OSError):
-        pass
-    return out
+    return out + agent.home_deny(rules.root(), MRM_BOT, root)
 
 
 # egm-mac r9: the planner runs in the rules checkout with its project settings (owner brief 2026-11-30), so an allow rule there

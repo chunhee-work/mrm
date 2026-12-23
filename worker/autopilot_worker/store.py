@@ -21,7 +21,20 @@ VERIFY_WAIT_SQL = "CASE login_attempts " + " ".join(f"WHEN {i} THEN interval '{i
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); its own count of these is only for the log
 LOST_WINDOW = "6 hours"
 
-PLATE_AHEAD_SQL = """
+# Create was pressed for the case in Merimen and no case id came back, word for word MAY_EXIST of web/src/lib/case-delete.ts (a test pins
+# it): phase_a.py's two STOP lines and mac_phase.PRESSED_LINE. A later create_cleared row (the operator found nothing in Merimen) ends it
+MAY_EXIST = "not created again: an earlier submit|no case in the worklist after the submit|Create was pressed in Merimen and no case id came back"
+
+
+def _plate_turn(x: str) -> str:
+    """Whose turn it is among the open cases of one plate: 0 = it has its Merimen case, 1 = Create was pressed for it and nobody knows yet
+    whether a case was made, 2 = neither."""
+    return (f"(CASE WHEN {x}.merimen_caseid IS NOT NULL THEN 0 WHEN EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = {x}.id"
+            f" AND (e.step = 'create_submitted' OR e.message ~* '{MAY_EXIST}')"
+            " AND NOT EXISTS (SELECT 1 FROM case_events n WHERE n.case_id = e.case_id AND n.step = 'create_cleared' AND n.id > e.id)) THEN 1 ELSE 2 END)")
+
+
+PLATE_AHEAD_SQL = f"""
 SELECT me.plate, o.org_id = me.org_id FROM cases me
 JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id  -- this job (kept so a job of another case never answers)
 JOIN cases o ON o.id <> me.id AND upper(replace(o.plate, ' ', '')) = upper(replace(me.plate, ' ', ''))
@@ -29,9 +42,11 @@ WHERE me.id = %s
   AND o.deleted_at IS NULL AND o.status NOT IN ('done', 'failed')
   AND btrim(coalesce(me.plate, '')) <> ''
   -- (two Phase jobs of the plate running at once are kept apart by the host's plate lock, loop._plate_lock, not here)
-  -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then the one uploaded first
-  AND o.merimen_caseid IS NOT NULL
-  AND (o.merimen_caseid IS NULL, o.created_at, o.id) < (me.merimen_caseid IS NULL, me.created_at, me.id)
+  -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then one whose Create was pressed (it may have
+  -- made a case, so this one could be a second case of the same claim: review 2026-12-23), then the one uploaded first. The pressed one
+  -- counts inside one firm only: another firm works in its own Merimen account, and jobs.SAME_CAR keeps the two apart from the first run on
+  AND (o.merimen_caseid IS NOT NULL OR (o.org_id = me.org_id AND {_plate_turn("o")} = 1))
+  AND ({_plate_turn("o")}, o.created_at, o.id) < ({_plate_turn("me")}, me.created_at, me.id)
 LIMIT 1
 """
 PLATE_BUSY = "plate_busy"
@@ -205,9 +220,10 @@ class PgRepo:
     def plate_ahead(self, job_id: int, case_id: str) -> tuple[str, bool] | None:
         """Owner 2026-12-05: two cases of one plate never run together (the Mac scripts keep plate-keyed files in ~/mrm-bot, so one
         case's estimate could land in the other Merimen case). Between its steps, another open case of the plate that already has
-        a Merimen case holds this one back (the one uploaded first between two that both have one). Running jobs are kept apart by
-        the host plate lock (loop._plate_lock). Returns (plate, the other case is in this case's org) when this job must wait;
-        open = not done, failed or deleted. The files are shared by every account on the host, so another org's case counts."""
+        a Merimen case holds this one back (the one uploaded first between two that both have one), and so does one of the same firm
+        whose Create was pressed with no known result. Running jobs are kept apart by the host plate lock (loop._plate_lock). Returns
+        (plate, the other case is in this case's org) when this job must wait; open = not done, failed or deleted. The files are shared
+        by every account on the host, so another org's case counts."""
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 

@@ -18,6 +18,18 @@
   5. 看 worker 启动时的头几行：每个开关它读成什么都会打印，写错的会有一行 WARNING。
   6. 先演练一个案件（`MERIMEN_DRYRUN=on`），再跑备用案件，最后才跑真的案件。
 
+### 放行一个停在「等我们看一看」的案子
+
+这种案子可能已经在 Merimen 里了：按过 Next 却没有结果，或同一辆车有别的案子。任务已经失败，不会自己再看，网站上也没有按钮。先在 Merimen 按车牌搜；没设 Adjuster 的案子不在个人工作清单（worklist）里，要在全公司的案件里找。
+- 真的没有：① 在 Mac mini 上删掉挡住它的 `create_submitted_<车牌>` 和 `create_next_<车牌>`（在该案子的批次文件夹里；时间线说是「another website case」时，在那一个案子的文件夹里）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。
+- 找到了：把它的两个号码写进该案子的 `merimen_caseid` 和 `merimen_extid`。只写一个，脚本不认，会再停一次。
+- 两种情况最后都要把停下的任务放回去，不要插新的任务。直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
+  ```sql
+  UPDATE jobs SET state='queued', attempts=1, locked_by=NULL, locked_at=NULL, not_before=now()
+    WHERE state='failed' AND id=(SELECT max(id) FROM jobs WHERE case_id='<案件编号>' AND step='phase_a');
+  UPDATE cases SET status='phase_a' WHERE id='<案件编号>' AND status='waiting_user';
+  ```
+
 （以下是较早的说明。）
 
 网站仍然负责登录、上传和读文件。这台机器负责：从 Neon 领取 `jobs`、从私有 Blob 取文件、用店里的 DINOv2 模型给照片起名、在本机 Chrome 里登录 Merimen 并做 Phase A / Phase B。Browserbase 的代码还在，`WORKER_UI` 不打开时网站仍走原来的窗口。
@@ -186,16 +198,6 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 演练先跑，确认没问题再开第二组。**`MERIMEN_DRYRUN=on` 优先于另外两个开关**：只要它开着，不管 `MERIMEN_WRITES` 和 `WORKER_SUBMIT` 是什么，都只填表检查、什么都不保存。真保存必须把它关掉（或不设）。
 
 停下来的情况（案子进入 `waiting_user`，时间线写明原因，不自动重试）：缺资料（写明缺哪项）、用户信息不全、工坊缺失或查到的不是恰好一行、保险公司不在表里（Lonpac 和 Tune 已在表里，2026-12-09）、Liberty 看不出地区、车型没把握（前两名太接近）、某个下拉选项找不到、Merimen 出现“已有进行中的案子”提示（**不会自动确认**，因为崩溃后重试也会碰到同一个提示，会建出第二个案子）、Merimen 拒绝表单（显示它自己的话）、保存后落地页不明（重试前先看 worklist）。没有已登录标签页或表单打不开：稍后重试（见「队列」）。
-
-**放行一个停在「等我们看一看」的案子**（Merimen 里可能已经有它：按过 Next 却没有结果，或同一辆车有别的案子）。任务已经失败，不会自己再看，网站上也没有按钮。先在 Merimen 按车牌搜；没设 Adjuster 的案子不在个人工作清单（worklist）里，要在全公司的案件里找。
-- 真的没有：① 在 Mac mini 上删掉挡住它的 `create_submitted_<车牌>` 和 `create_next_<车牌>`（在该案子的批次文件夹里；时间线说是「another website case」时，在那一个案子的文件夹里）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。
-- 找到了：把它的两个号码写进该案子的 `merimen_caseid` 和 `merimen_extid`。只写一个，脚本不认，会再停一次。
-- 两种情况最后都要把停下的任务放回去，不要插新的任务。直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
-  ```sql
-  UPDATE jobs SET state='queued', attempts=1, locked_by=NULL, locked_at=NULL, not_before=now()
-    WHERE state='failed' AND id=(SELECT max(id) FROM jobs WHERE case_id='<案件编号>' AND step='phase_a');
-  UPDATE cases SET status='phase_a' WHERE id='<案件编号>' AND status='waiting_user';
-  ```
 
 只自动化了建案这一步。建好之后案子进入 `waiting_user`，时间线写明 Adjuster Report、文件和照片还没有自动化，截图里程碑只记“案件已打开”。已有 Merimen 编号的案子不会再建第二个。manager 或 adjuster 在 Merimen 里匹配不上：案子照样记下编号，时间线请人手动补。
 

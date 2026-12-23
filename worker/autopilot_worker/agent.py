@@ -81,6 +81,39 @@ def deny(root: str | None = None) -> list[str]:
                    f"Edit({bot}/*.py)", f"Write({bot}/*.py)"]
 
 
+def home_deny(*keep: str) -> list[str]:
+    """No reading in the login user's real home, nor in the other homes beside it, except in the folders `keep`. The worker's HOME is a
+    folder of its own inside that home, so the ~/ rules of DENY do not reach the rest: the owner's documents, their own ~/mrm-bot, the
+    service file with the worker's settings (review 2026-12-18: hidden files only; 2026-12-23: all of it). The runs read text of
+    customers' documents, and what they answer is shown on that customer's case page. The list is made when the run starts."""
+    try:
+        import pwd
+
+        real = os.path.abspath(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):
+        return []
+    if real == os.path.abspath(os.path.expanduser("~")):
+        return []
+    kept = {f(k) for k in keep for f in (os.path.abspath, os.path.realpath)}
+    out = [f"Read({_abs(real)}/.*)", f"Read({_abs(real)}/.*/**)"]
+    look = [real if os.path.dirname(real) == "/" else os.path.dirname(real)]
+    while look:
+        top = look.pop()
+        try:
+            names = sorted(os.listdir(top))
+        except OSError:
+            continue  # what the worker cannot list, a run of it cannot read
+        for path in (os.path.join(top, n) for n in names):
+            if path in kept:
+                continue
+            if any(k.startswith(path + "/") for k in kept):
+                look.append(path)
+                continue
+            rule = "/" + re.sub(r"[][\\*?!#(){}]", "?", path)  # the rules are patterns: a name's own special signs match any one character
+            out += [f"Read({rule})", f"Read({rule}/**)"]
+    return out
+
+
 # Environment names the agent never gets (the worker's own keys: Merimen login key, database, mail, blob, GitHub ...). The CLI's own
 # login (ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_AUTH_TOKEN) stays, or it could not start.
 _SECRET = re.compile(r"KEY|SECRET|TOKEN|PASS|CRED|COOKIE|DATABASE|^PG|DSN|SESSION|AUTH", re.I)

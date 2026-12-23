@@ -1,12 +1,13 @@
 """Owner 2026-12-05: a second case of one plate waits until the first is finished, and a finished case's customer files leave
 the Mac mini at once."""
-import types
 import os
+import re
+import types
 
 from autopilot_worker import loop, mac_phase, mac_plan, pipeline
 from autopilot_worker.db import to_numbered
 from autopilot_worker.pipeline import Outcome
-from autopilot_worker.store import PLATE_AHEAD_SQL, PLATE_BUSY, PgRepo
+from autopilot_worker.store import MAY_EXIST, PLATE_AHEAD_SQL, PLATE_BUSY, PgRepo
 from test_claim import needs_pg, run
 
 ORG = "INSERT INTO organizations (id, name) VALUES ('o1', 'One'), ('o2', 'Two')"
@@ -51,6 +52,44 @@ def test_a_deleted_or_failed_first_case_holds_nothing():
             "('c','o1','P2','failed','M2', now() - interval '1 day', NULL), ('d','o1','P2','phase_a', NULL, now(), NULL)"]
     seed.append("INSERT INTO jobs (id, case_id, step, state, locked_at) VALUES (2,'b','phase_a','running', now()), (4,'d','phase_a','running', now())")
     assert run([_ahead("b", 2), _ahead("d", 4)], seed=seed) == [[], []]
+
+
+@needs_pg
+def test_a_case_whose_create_has_no_known_result_goes_before_the_firms_other_case():
+    """Review 2026-12-23: such a case has no Merimen number yet, so it held nobody. The firm's other case of the plate ran up to the create
+    guard of phase_a.py, stopped there too, and three days later the guard let it make what may be the second case of one claim."""
+    pressed = mac_phase.PRESSED_LINE
+    seed = [ORG,
+            "INSERT INTO cases (id, org_id, plate, status, merimen_caseid, created_at) VALUES "
+            # a (Create pressed, stopped) and b, the same claim uploaded again; c is another firm's
+            "('a','o1','P1','phase_a', NULL, now() - interval '9 days'), ('b','o1','p 1','phase_a', NULL, now()), ('c','o2','P1','phase_a', NULL, now()),"
+            # d: uploaded first and never sent; e: uploaded later, but its Create was pressed: e goes first
+            "('d','o1','P2','phase_a', NULL, now() - interval '1 day'), ('e','o1','P2','phase_a', NULL, now()),"
+            # f: pressed, then the operator found nothing in Merimen (create_cleared): g is free
+            "('f','o1','P3','phase_a', NULL, now() - interval '1 day'), ('g','o1','P3','phase_a', NULL, now()),"
+            # h: pressed; i has its Merimen case already and goes on
+            "('h','o1','P4','phase_a', NULL, now() - interval '1 day'), ('i','o1','P4','waiting_user','M1', now()),"
+            # j and k: pressed, both; the first one uploaded goes first
+            "('j','o1','P5','phase_a', NULL, now() - interval '1 day'), ('k','o1','P5','phase_a', NULL, now())",
+            "INSERT INTO case_events (case_id, step, message) VALUES "
+            f"('a','phase_a','{pressed}'), ('e','create_submitted','Create pressed in Merimen'),"
+            f"('f','phase_a','{pressed}'), ('f','create_cleared','checked in Merimen: no case'), ('h','phase_a','{pressed}'),"
+            "('j','phase_a','Phase A stopped. P5 not created again: an earlier submit of this batch did not report its result'),"
+            f"('k','phase_a','{pressed}')",
+            "INSERT INTO jobs (id, case_id, step, state, locked_at) SELECT row_number() OVER (ORDER BY id), id, 'phase_a', 'running', now() FROM cases"]
+    ids = "abcdefghijk"
+    got = run([_ahead(x, ids.index(x) + 1) for x in ids], seed=seed)
+    assert got == [[], [["p 1", True]], [], [["P2", True]], [], [], [], [["P4", True]], [], [], [["P5", True]]]
+
+
+def test_the_pressed_create_text_is_the_websites_and_is_still_printed():
+    """One text, two readers: the website never refunds such a case without a warning (case-delete.ts), the worker keeps its plate."""
+    root = os.path.join(os.path.dirname(__file__), "..", "..")
+    with open(os.path.join(root, "web", "src", "lib", "case-delete.ts"), encoding="utf-8") as f:
+        assert re.search(r'export const MAY_EXIST = "([^"]+)"', f.read()).group(1) == MAY_EXIST
+    with open(os.path.join(root, "tools", "batch", "phase_a.py"), encoding="utf-8") as f:
+        printed = f.read() + mac_phase.PRESSED_LINE
+    assert [x for x in MAY_EXIST.split("|") if x not in printed] == []
 
 
 class _Rec:

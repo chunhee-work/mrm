@@ -322,7 +322,7 @@ def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, r
                     f.write(mac_batch._jpeg(raw))
         if not paths:
             return ""
-        r = agent.run(ask(paths), tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
+        r = agent.run(ask(paths), tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner, extra_deny=agent.home_deny(d))
     if r.cost_usd is not None:
         cid = str(case.get("id") or "")
         _photo_cost[cid] = "; ".join(x for x in (_photo_cost.get(cid), f"{what} read a second time" + agent.cost_note(r)) if x)  # no "Claude" on the case page (owner 2026-12-01)
