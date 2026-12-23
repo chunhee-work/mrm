@@ -146,7 +146,107 @@ def test_queued_job_extends_but_is_capped():
     n = len(asked)
     c.t += 600
     g.mode()
-    assert len(asked) == n  # no more looks past the cap
+    assert len(asked) == n  # quiet for a good while now
+
+
+DAY = 86400.0  # WORKER_IDLE_FULL_SECONDS of the Mac mini (owner 2026-12-08)
+
+
+def _awake(g, c, seconds, step=10.0, each=None):
+    """The full stretches of the next `seconds`: [(when it began, how long)], both in seconds. each(clock) runs before every poll."""
+    out, t0, on = [], c.t, None
+    while c.t - t0 < seconds:
+        c.t += step
+        if each:
+            each(c.t - t0)
+        full = g.mode() == "full"
+        if full and on is None:
+            on = c.t
+        elif not full and on is not None:
+            out.append((on - t0, c.t - on))
+            on = None
+    if on is not None:
+        out.append((on - t0, c.t - on))
+    return out
+
+
+def test_a_case_that_nobody_can_take_is_tried_again_all_night_while_the_database_sleeps_in_between():
+    """Merimen was away for more than half an hour while a case waited: login and Chrome were tried again only when somebody used the website, or
+    after a day."""
+    c, b = Clock(), Bell()
+    asked = []
+
+    def queued():
+        asked.append(c.t)
+        return 0.0
+
+    g = gate(b, c, queued=queued, idle_full=DAY)
+    first, *later = _awake(g, c, 12 * 3600)
+    assert first[1] >= 1800  # at first without a break
+    n = len(asked)
+    assert all(180 <= long <= 200 for _, long in later), later  # Chrome start, login and claim fit in one stretch
+    gaps = [b_[0] - (a[0] + a[1]) for a, b_ in zip([first, *later], later)]
+    assert [round(x / 600) for x in gaps[:3]] == [3, 6, 12] and all(round(x / 600) == 12 for x in gaps[3:]), gaps  # 30 min, 1 h, then every 2 h
+    assert sum(long for _, long in later) < 1500  # awake for less than half an hour of the rest
+    assert n < 30
+    assert not g.swept
+
+
+def test_a_login_that_works_again_at_night_is_followed_by_the_claim_and_by_quiet(monkeypatch):
+    c, b = Clock(), Bell()
+    waits = [True]
+    g = gate(b, c, queued=lambda: 0.0 if waits[0] else None, idle_full=DAY)
+    monkeypatch.setattr(doorbell, "GATE", g)
+    _awake(g, c, 3 * 3600)
+    t = c.t
+    while g.mode() == "quiet":
+        c.t += 10
+    assert c.t - t <= 7200  # the next look
+    c.t += 170  # the login took its time
+    doorbell.logged_in()
+    c.t += 170
+    assert g.mode() == "full"  # its case is claimed in this pass
+    waits[0] = False
+    assert _awake(g, c, 20 * 3600)[1:] == []  # nothing waits any more: quiet until the next ring or the daily pass
+
+
+def test_a_ring_starts_the_gaps_over():
+    c, b = Clock(), Bell()
+    g = gate(b, c, queued=lambda: 0.0, idle_full=DAY)
+    _awake(g, c, 8 * 3600)  # every two hours by now
+    b.etag = '"r"'
+    first, second, *_ = _awake(g, c, 2 * 3600)
+    assert first[0] <= 10 and first[1] >= 1800
+    assert 1700 <= second[0] - (first[0] + first[1]) <= 1900
+
+
+def test_a_look_that_fails_is_one_full_pass_and_no_reason_to_stay_awake():
+    c, b = Clock(), Bell()
+    g = gate(b, c, queued=lambda: 0.0, idle_full=DAY)
+    _awake(g, c, 2 * 3600)
+
+    def broken():
+        raise RuntimeError("the database is away")
+
+    g.next_work = broken
+    got = _awake(g, c, 6 * 3600)
+    assert 6 <= len(got) <= 12 and all(long == 10.0 for _, long in got), got  # one poll each, about every half hour
+
+
+def test_work_that_nobody_rang_for_gets_more_than_the_one_pass_of_the_sweep():
+    """The website could not ring for a Done: the daily pass found the case, its login was out, and one pass is a login, not the case."""
+    c, b = Clock(), Bell()
+    waits = [False]
+    g = gate(b, c, queued=lambda: 0.0 if waits[0] else None, idle_full=DAY)
+    assert _awake(g, c, 3600)[1:] == []
+    waits[0] = True
+    assert _awake(g, c, 22 * 3600) == []  # nothing tells the worker
+    sweep, look, *_ = _awake(g, c, 3 * 3600)
+    assert sweep[1] == 10.0 and look[0] - sweep[0] <= 130 and look[1] >= 180
+    # and with nothing that waits the sweep stays the one pass that it was
+    waits[0] = False
+    _awake(g, c, 2 * 3600)
+    assert [long for _, long in _awake(g, c, 24 * 3600)] == [10.0]
 
 
 def test_idle_sweep_is_full_once_per_period_and_marked():

@@ -249,7 +249,7 @@ class PgRepo:
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
                  UNION ALL
                  -- a running row counts with the time left on its lease (0 when stale): a job orphaned by a crash or a lost
-                 -- answer is picked up when the lease ends, not at the 30-minute sweep (review 2026-12-18)
+                 -- answer is picked up when the lease ends, not at the safety-net pass (review 2026-12-18)
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(locked_at, now() - (%s || ' seconds')::interval) + (%s || ' seconds')::interval - now())))
                  FROM jobs WHERE state = 'running'
                  UNION ALL

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeBeats, photoAgo, r2Beats, forgetBeatCache, type R2Beat } from "./worker-beat";
-import { ringDoorbell, forgetRing, isWrite } from "./doorbell-ring";
+import { ringDoorbell, ringOwed, forgetRing, isWrite } from "./doorbell-ring";
 import { withDoorbell } from "../db";
 
 const beat = (o: Partial<R2Beat>): R2Beat => ({ id: "macmini", chromeOk: true, photoModel: "", host: null, ago: 5, ...o });
@@ -52,6 +52,7 @@ test("ringDoorbell: never throws, needs R2, rings at most once per 3 s", async (
     await ringDoorbell(ENV, () => t);
     assert.equal(urls.length, 2);
     assert.ok(urls[0].includes("/doorbell/ring?"));
+    assert.equal(ringOwed(), false); // also the write inside the 3 s: the worker is awake for it
     globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;
     t += 4000;
     let n = 0;
@@ -60,6 +61,7 @@ test("ringDoorbell: never throws, needs R2, rings at most once per 3 s", async (
     assert.equal(n, 2);
     await ringDoorbell(ENV, () => t + 5000); // inside the 10 s pause: no call at all
     assert.equal(n, 2);
+    assert.equal(ringOwed(), true); // both writes still wait for a ring
     t += 11000;
     // a failed ring does not silence the next one
     let calls = 0;
@@ -67,6 +69,7 @@ test("ringDoorbell: never throws, needs R2, rings at most once per 3 s", async (
     t += 4000;
     await ringDoorbell(ENV, () => t); // first try 500, retry 200
     assert.equal(calls, 2);
+    assert.equal(ringOwed(), false);
     await ringDoorbell(ENV, () => t + 100); // rang: throttled now
     assert.equal(calls, 2);
   } finally {
@@ -79,15 +82,16 @@ test("isWrite: only changes ring", () => {
   for (const q of ["SELECT 1", " select * from jobs", "WITH a AS (SELECT 1) SELECT * FROM a", "", undefined]) assert.equal(isWrite(q), false, String(q));
 });
 
+class Lazy extends Promise<unknown> { queryData?: string } // like neon's NeonQueryPromise: a Promise subclass that carries its query
+const lazy = (q: string) => {
+  const p = new Lazy((res, rej) => setTimeout(() => (q.includes("FAIL") ? rej(new Error("x")) : res({ q })), 0));
+  p.queryData = q;
+  return p;
+};
+
 test("withDoorbell: rings after a write (also through client.query), not after a read or a failed write", async () => {
   const rang: string[] = [];
-  class Lazy extends Promise<unknown> { queryData?: string } // like neon's NeonQueryPromise: a Promise subclass that carries its query
-  const lazy = (q: string, fail = false) => {
-    const p = new Lazy((res, rej) => setTimeout(() => (fail ? rej(new Error("x")) : res({ q })), 0));
-    p.queryData = q;
-    return p;
-  };
-  const raw = Object.assign((q: string) => lazy(q, q.includes("FAIL")), { query: (q: string) => lazy(q, q.includes("FAIL")), transaction: async () => ["ok"], extra: 1 });
+  const raw = Object.assign((q: string) => lazy(q), { query: (q: string) => lazy(q), transaction: async () => ["ok"], extra: 1 });
   const db = withDoorbell(raw, async () => { rang.push("ring"); }) as typeof raw;
   assert.deepEqual(await db("SELECT 1"), { q: "SELECT 1" });
   assert.equal(rang.length, 0);
@@ -106,4 +110,20 @@ test("withDoorbell: rings after a write (also through client.query), not after a
   assert.equal(db.extra, 1);
   await assert.rejects(() => db("UPDATE FAIL") as Promise<unknown>);
   assert.equal(rang.length, 4);
+});
+
+test("withDoorbell: a ring that did not go through is made up for by the next query, a read too", async () => {
+  let owed = false, rang = 0;
+  const raw = Object.assign((q: string) => lazy(q), { query: (q: string) => lazy(q) });
+  const db = withDoorbell(raw, async () => { rang++; owed = false; }, () => owed) as typeof raw;
+  await db("SELECT 1");
+  await db.query("SELECT 1");
+  assert.equal(rang, 0);
+  owed = true;
+  assert.deepEqual(await db.query("SELECT 2"), { q: "SELECT 2" });
+  assert.equal(rang, 1);
+  owed = true;
+  assert.deepEqual(await db("SELECT 3"), { q: "SELECT 3" });
+  await db("SELECT 4");
+  assert.equal(rang, 2);
 });

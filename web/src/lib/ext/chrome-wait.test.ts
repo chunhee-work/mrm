@@ -20,13 +20,13 @@ test("only the live worker's own words say a case waits for its Chrome", () => {
     { status: "connected", detail: null, lastSeenAt: fresh }, { status: "waiting_chrome", detail: "chrome_not_known", lastSeenAt: fresh }]) assert.equal(chromeWaitOf(s, now), null, JSON.stringify(s));
 });
 
-test("the wait is still said between two looks of a worker that nothing rings (every 30 minutes)", () => {
-  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: new Date(now - 31 * 60_000) }, now), "full");
-});
-
-test("a row left by a stopped worker says nothing", () => {
-  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: new Date(now - FRESH_MS - 1) }, now), null);
-  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: null }, now), null);
+test("an old row counts while its worker is alive (a worker that nothing rings looks again only after hours), a row left by a stopped worker says nothing", () => {
+  const old = { status: "waiting_chrome", detail: "chrome_full", lastSeenAt: new Date(now - FRESH_MS - 1) };
+  assert.equal(chromeWaitOf(old, now), null);
+  assert.equal(chromeWaitOf(old, now, false), null);
+  assert.equal(chromeWaitOf(old, now, true), "full");
+  assert.equal(chromeWaitOf({ ...old, status: "connected", detail: null }, now, true), null);
+  assert.equal(chromeWaitOf({ ...old, lastSeenAt: null }, now, true), null);
 });
 
 test("a login check that is put back for ten minutes says that we are at work on it, whatever the reason and however often that changes", () => {

@@ -9,15 +9,15 @@ const opts = { skip: local ? false : "needs a local Postgres" };
 const BUSY = "Waiting: another case of plate WTS1 is being worked on. This case starts by itself once that one is finished";
 let seq = 0;
 
-/** one firm with cases of its own; each case: its queued step, its timeline (oldest first), whether 完成 was pressed */
-async function firm(cases: { step?: string; state?: string; says?: string[]; done?: boolean }[]) {
+/** one firm with cases of its own; each case: its queued step, its timeline (oldest first), whether 完成 was pressed, its plate when that matters */
+async function firm(cases: { step?: string; state?: string; says?: string[]; done?: boolean; plate?: string }[]) {
   const { db, schema } = await import("../src/db");
   const tag = `${Date.now()}_${++seq}`, orgId = `org_cw_${tag}`, ids: string[] = [];
   await db.insert(schema.organizations).values({ id: orgId, name: "T" });
   for (const [i, c] of cases.entries()) {
     const id = `cw_${tag}_${i}`, step = c.step ?? "phase_a";
     ids.push(id);
-    await db.insert(schema.cases).values({ id, orgId, plate: `WTS${tag}${i}`, status: step, photosDoneAt: c.done ? new Date() : null } as never);
+    await db.insert(schema.cases).values({ id, orgId, plate: c.plate ?? `WTS${tag}${i}`, status: step, photosDoneAt: c.done ? new Date() : null } as never);
     await db.insert(schema.jobs).values({ caseId: id, step, state: c.state ?? "queued" } as never);
     for (const message of c.says ?? []) await db.insert(schema.caseEvents).values({ caseId: id, step, message });
   }
@@ -46,6 +46,37 @@ test("the plate comes before a full Chrome; the other queued cases of the firm s
   const { orgId, ids } = await firm([{ says: [BUSY] }, {}, { state: "done" }]);
   await db.insert(schema.workerSessions).values({ orgId, status: "waiting_chrome", detail: "chrome_full", lastSeenAt: new Date() } as never);
   assert.deepEqual([...(await chromeWaitIds(orgId, ids))].sort(), [[ids[0], "car"], [ids[1], "full"]].sort());
+});
+
+test("the worker's word of two hours ago still counts while that worker is alive, and its heartbeat is asked only when a line depends on it", opts, async () => {
+  const { db, schema } = await import("../src/db");
+  const { eq } = await import("drizzle-orm");
+  const { chromeWaitIds } = await import("../src/lib/ext/chrome-wait");
+  const { orgId, ids } = await firm([{}, { state: "done" }]);
+  let asked = 0;
+  const wait = async (alive: boolean, of = ids) => [...(await chromeWaitIds(orgId, of, async () => { asked++; return alive; }))];
+  const row = (status: string, detail: string | null, minutes: number) => ({ status, detail, lastSeenAt: new Date(Date.now() - minutes * 60_000) });
+  const set = (r: ReturnType<typeof row>) => db.update(schema.workerSessions).set(r as never).where(eq(schema.workerSessions.orgId, orgId));
+  await db.insert(schema.workerSessions).values({ orgId, ...row("waiting_chrome", "chrome_start_failed", 119) } as never);
+  assert.deepEqual(await wait(true), [[ids[0], "broken"]]); // a quiet worker looks again only every two hours
+  assert.deepEqual(await wait(false), []); // that worker is gone: its old word says nothing
+  assert.equal(asked, 2);
+  await set(row("waiting_chrome", "login_fails", 1));
+  assert.deepEqual(await wait(false), [[ids[0], "broken"]]);
+  await set(row("connected", null, 119));
+  assert.deepEqual(await wait(true), []);
+  assert.deepEqual(await wait(true, [ids[1]]), []); // nothing of it is queued
+  assert.equal(asked, 2);
+  // the same car in another firm goes first: the same rule
+  const plate = `WTC${Date.now() % 1e6}`;
+  const other = await firm([{ plate }]);
+  await firm([{ plate, state: "running" }]);
+  const car = async (alive: boolean) => [...(await chromeWaitIds(other.orgId, other.ids, async () => { asked++; return alive; }))];
+  assert.deepEqual(await car(true), []); // no worker ever looked at this firm
+  await db.insert(schema.workerSessions).values({ orgId: other.orgId, ...row("connected", null, 119) } as never);
+  assert.deepEqual(await car(true), [[other.ids[0], "car"]]);
+  assert.deepEqual(await car(false), []);
+  assert.equal(asked, 4);
 });
 
 test("a firm whose login was never accepted is told that its Chrome does not work, and nothing more once the login is", opts, async () => {
