@@ -1,4 +1,4 @@
-import { creditConfig } from "./credit";
+import { creditSince } from "./credit";
 import { z } from "zod";
 
 // Near-real-time spend of the Anthropic organization, from the Admin API (needs ANTHROPIC_ADMIN_KEY).
@@ -8,8 +8,7 @@ import { z } from "zod";
 // Best-effort cache per server instance (60 s fresh, up to 1 h stale when Anthropic is unreachable). Never throws.
 export type Day = { date: string; usd: number };
 export type KeySpend = { id: string | null; name: string | null; hint: string | null; usd: number; today: number; isApp: boolean };
-/** creditDays: every day from the free grant's first day on (the 30-day `days` no longer hold it once the grant is older than
- * 30 days, and the credit sums then shrank day by day; review 2026-12-18 round 4). Absent on the old report: use `days`. */
+/** creditDays: every day the credit sums need (creditSince: the 30-day `days` may start after the grant did). Absent on the old report: use `days`. */
 export type OrgData = { days: Day[]; keys: KeySpend[]; refreshedAt: string | null; truncated: boolean; split: boolean; creditDays?: Day[] };
 export type OrgSpend =
   | { state: "not_connected" }
@@ -31,6 +30,8 @@ const KeyList = z.object({ data: z.array(z.object({ id: z.string(), name: z.stri
 const FRESH_MS = 60_000;
 const STALE_MS = 3600_000;
 const MAX_PAGES = 6;
+/** the analytics endpoint refuses a longer range (docs, 2026-12-23) */
+const MAX_SPAN_DAYS = 31;
 let last: { at: number; data: OrgData } | null = null;
 export function _resetCache() { last = null; }
 /** review r13: the copy orgSpend keeps (up to an hour old), for a caller whose own wait ran out: a slow answer never drops the
@@ -66,34 +67,49 @@ export async function orgSpend(opts: { key?: string; appKey?: string; fetchImpl?
   start.setUTCHours(0, 0, 0, 0);
   const startQ = encodeURIComponent(start.toISOString());
   const from30 = start.toISOString().slice(0, 10);
-  // the key analytics are asked from the grant's first day when that is earlier (never more than 120 days back)
-  const since = Date.parse(`${creditConfig().since}T00:00:00Z`);
-  const wide = new Date(Math.max(Math.min(start.getTime(), Number.isFinite(since) ? since : start.getTime()), now - 120 * 86400000));
-  wide.setUTCHours(0, 0, 0, 0);
-  const wideQ = encodeURIComponent(wide.toISOString());
+  // the key analytics are asked from the day the credit sums need, when that is earlier (never more than 120 days back)
+  const wide = Math.max(Math.min(start.getTime(), Date.parse(`${creditSince(new Date(now))}T00:00:00Z`)), Date.parse(new Date(now - 120 * 86400000).toISOString().slice(0, 10)));
   const todayKey = new Date(now).toISOString().slice(0, 10);
 
   try {
     // 1) per-key analytics
-    const rows: z.infer<typeof Row>[] = [];
-    let refreshedAt: string | null = null, more = false, page: string | null = null, status = 200, bad = false;
-    for (let i = 0; i < MAX_PAGES; i++) {
-      const end = encodeURIComponent(new Date(now).toISOString());
-      const res = await get(`/v1/organizations/analytics/cost?starting_at=${wideQ}&ending_at=${end}&time_bucket_width=1d&group_by%5B%5D=api_key_id&limit=1000${page ? `&page=${encodeURIComponent(page)}` : ""}`, true);
-      status = res.status;
-      if (!res.ok) break;
-      const p = Analytics.safeParse(await res.json().catch(() => null));
-      if (!p.success) { bad = true; break; }
-      rows.push(...p.data.data);
-      refreshedAt = p.data.data_refreshed_at ?? refreshedAt;
-      more = !!p.data.has_more && !!p.data.next_page;
-      page = p.data.next_page ?? null;
-      if (!more) break;
-    }
-    if (status === 401 || status === 403) return fail("Admin key rejected");
-    if (status === 429 || status >= 500) return fail("Anthropic unavailable, retry later");
-    if (bad) return fail("Unexpected response");
-    // only a first page that the endpoint does not offer (404 / 400) falls back to the old report; any later failure is an error
+    // Ranges are at most 31 days, and both ends are cut down to a whole bucket: whole days come in day buckets, today in hour buckets.
+    const today0 = Date.parse(`${todayKey}T00:00:00Z`), hour = Math.floor(now / 3600000) * 3600000;
+    const ask = async (from: number, to: number, width: "1d" | "1h") => {
+      const out = { rows: [] as z.infer<typeof Row>[], refreshedAt: null as string | null, more: false, status: 200, bad: false };
+      let page: string | null = null;
+      for (let i = 0; i < MAX_PAGES; i++) {
+        const res = await get(`/v1/organizations/analytics/cost?starting_at=${encodeURIComponent(new Date(from).toISOString())}&ending_at=${encodeURIComponent(new Date(to).toISOString())}&time_bucket_width=${width}&group_by%5B%5D=api_key_id&limit=1000${page ? `&page=${encodeURIComponent(page)}` : ""}`, true);
+        out.status = res.status;
+        if (!res.ok) break;
+        const p = Analytics.safeParse(await res.json().catch(() => null));
+        if (!p.success) { out.bad = true; break; }
+        out.rows.push(...p.data.data);
+        out.refreshedAt = p.data.data_refreshed_at ?? out.refreshedAt;
+        out.more = !!p.data.has_more && !!p.data.next_page;
+        page = p.data.next_page ?? null;
+        if (!out.more) break;
+      }
+      return out;
+    };
+    const asks: Promise<Awaited<ReturnType<typeof ask>>>[] = [];
+    for (let t = wide; t < today0; t += MAX_SPAN_DAYS * 86400000) asks.push(ask(t, Math.min(t + MAX_SPAN_DAYS * 86400000, today0), "1d"));
+    const history = asks.length;
+    if (hour > today0) asks.push(ask(today0, hour, "1h"));
+    const parts = await Promise.all(asks);
+    // hour buckets refused while the whole days came through: today is left to our own count (the mark below then ends at midnight)
+    let end = hour;
+    const td = parts[history];
+    if (td && [400, 404].includes(td.status) && parts.slice(0, history).every((p) => p.status === 200)) { parts.pop(); end = today0; }
+    const rows = parts.flatMap((p) => p.rows), more = parts.some((p) => p.more);
+    const status = parts.find((p) => p.status !== 200)?.status ?? 200;
+    if (parts.some((p) => p.status === 401 || p.status === 403)) return fail("Admin key rejected");
+    if (parts.some((p) => p.status === 429 || p.status >= 500)) return fail("Anthropic unavailable, retry later");
+    if (parts.some((p) => p.bad)) return fail("Unexpected response");
+    // where the numbers end: Anthropic's own mark, but never later than the last hour asked for
+    const mark = Math.max(...parts.map((p) => Date.parse(p.refreshedAt ?? "") || 0));
+    const refreshedAt = mark ? new Date(Math.min(mark, end)).toISOString() : null;
+    // only an endpoint that is not offered (404 / 400 with nothing read) falls back to the old report; any later failure is an error
     if (status !== 200 && rows.length > 0) return fail(`Unexpected answer (${status})`);
     if (status === 200) {
       const perDay = new Map<string, number>();

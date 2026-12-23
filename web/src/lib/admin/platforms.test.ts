@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { Credit } from "./credit";
 import { factsAgeDays, fmtAmount, pctOf, platforms, projectMonth, statusOf, totals, type Readings } from "./platforms";
 
 const GB = 1024 ** 3;
@@ -42,9 +43,9 @@ test("Neon on pace to run out still says the day in the (i), but its glow follow
   assert.equal(calm.status, "ok");
 });
 test("Neon without a key shows the reason, never a zero", () => {
-  const n = get(base({ neon: { dbBytes: 5, cuHours: null, periodStart: null, periodEnd: null, missing: "Needs NEON_API_KEY and NEON_PROJECT_ID" } }), "neon");
+  const n = get(base({ neon: { dbBytes: 5, cuHours: null, periodStart: null, periodEnd: null, missing: "Not connected to Neon yet" } }), "neon");
   const c = n.meters.find((m) => m.label.startsWith("Compute"))!;
-  assert.equal(c.used, null); assert.match(c.missing!, /NEON_API_KEY/);
+  assert.equal(c.used, null); assert.match(c.missing!, /Not connected/); assert.equal(n.warn, undefined); assert.equal(n.status, "ok");
 });
 test("Mac mini: always green (owner); offline or a disk over 90% still explains in the (i)", () => {
   const off = get(base({ mac: { ...base().mac, online: false } }), "mac");
@@ -53,11 +54,27 @@ test("Mac mini: always green (owner); offline or a disk over 90% still explains 
   assert.equal(full.status, "ok"); assert.match(full.warn ?? "", /93% full/);
   assert.equal(get(base(), "mac").warn, undefined);
 });
-test("Anthropic: free up to the US$200 monthly credit, then only the part above it", () => {
-  const under = get(base({ anthropic: { monthUsd: 60.76, source: "live", credit: null } }), "anthropic");
-  assert.equal(under.monthlyUsd, 0); assert.equal(under.plan, "API");
-  assert.equal(under.meters[0].limit, 200); assert.equal(under.meters[0].used, 60.76);
-  assert.equal(+get(base({ anthropic: { monthUsd: 250, source: "live", credit: null } }), "anthropic").monthlyUsd!.toFixed(2), 50);
+const credit = (over: Partial<Credit> = {}): Credit => ({ total: 200, used: 0, left: 200, since: "2026-12-20", expires: "2027-01-20T04:30:00Z", assumed: false, older: null, expired: false, paidMonth: 0, purchasedLeft: 89.36, purchasedAsOf: "2026-12-23", purchasedNow: 89.36, ...over });
+const dec23 = (c: Credit | null, over: Partial<Readings["anthropic"]> = {}) => base({ now: new Date("2026-12-23T06:48:00Z"), anthropic: { monthUsd: 191.03, source: "live", credit: c, billTo: "2026-12-23T04:00:00Z", ...over } });
+test("Anthropic on 2026-12-23 (owner's Console): new grant untouched, US$191.03 used but nothing paid", () => {
+  const a = get(dec23(credit()), "anthropic"), m = a.meters[0];
+  assert.equal(a.monthlyUsd, 0); assert.equal(a.status, "ok"); assert.equal(a.warn, undefined); assert.equal(a.plan, "API");
+  assert.equal(m.used, 0); assert.equal(m.limit, 200); assert.equal(m.resetsAt, "2027-01-20T04:30:00Z"); assert.equal(m.asOf, "2026-12-23T04:00:00Z");
+  assert.match(a.costNote, /US\$191\.03 before free credit/); assert.match(a.costNote, /complete up to 12:00/); assert.match(a.costNote, /89\.36 read by hand in the Console on 23 Dec/);
+});
+test("Anthropic cost is what no free credit covered; the glow follows the bar", () => {
+  const a = get(dec23(credit({ used: 200, left: 0, paidMonth: 12.5, purchasedNow: 76.86 })), "anthropic");
+  assert.equal(a.monthlyUsd, 12.5); assert.equal(a.status, "act");
+  assert.equal(get(dec23(credit({ used: 150, left: 50 })), "anthropic").status, "watch");
+});
+test("Anthropic's bill unreadable: the credit is a dash with the reason, never our month against it", () => {
+  const a = get(dec23(null, { monthUsd: 90, source: "ours", billTo: null }), "anthropic");
+  assert.equal(a.meters[0].used, null); assert.match(a.meters[0].missing!, /could not be read/); assert.equal(a.monthlyUsd, 0); assert.match(a.costNote, /unknown right now/);
+  assert.equal(get(dec23(null, { monthUsd: 250, source: "ours" }), "anthropic").monthlyUsd, 50);
+});
+test("an expected grant, an older one still running and our own count are all said in the (i)", () => {
+  const n = get(dec23(credit({ assumed: true, older: { left: 5, expires: "2026-12-24T00:00:00Z" }, left: 205 }), { pending: 1.2 }), "anthropic").costNote;
+  assert.match(n, /not yet checked in the Console/); assert.match(n, /US\$5\.00 of it ends 24 Dec/); assert.match(n, /plus US\$1\.20 our app counted since/);
 });
 test("Jev is free; no plan subtitle says Free", () => {
   assert.equal(get(base(), "jev").monthlyUsd, 0);
@@ -94,10 +111,6 @@ test("formats", () => {
   assert.equal(fmtAmount(null, "count"), "–");
   assert.equal(factsAgeDays(new Date("2027-03-10T00:00:00Z"), "2026-12-08"), 92);
 });
-test("Neon compute without a key is tagged Estimate and says why", () => {
-  const n = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
-  assert.equal(n.meters[1].source, "estimate"); assert.match(n.costNote, /never sleeps/);
-});
 test("cycles restart on their own day; countdown is in Malaysia days", async () => {
   const { cycleOf, countdown, inDays } = await import("./platforms");
   assert.deepEqual(cycleOf(new Date("2026-12-08T00:00:00Z"), 14).end.toISOString(), "2026-12-14T00:00:00.000Z");
@@ -128,37 +141,11 @@ test("our database down: counts are unknown, not zero, and the Mac mini is not c
   assert.equal(mac.status, "ok");
   assert.doesNotMatch(mac.warn ?? "", /offline/);
 });
-test("Neon warning says when it rests on our estimate", () => {
-  const p = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
-  assert.match(p.warn ?? "", /^By our estimate/);
-});
-test("Anthropic glow follows its bar (used now), not the month-end pace", () => {
-  const r = base({ now: new Date("2026-12-08T09:00:00Z"), anthropic: { monthUsd: 60.76, source: "live", credit: null } });
-  assert.equal(get(r, "anthropic").status, "ok");
-  assert.equal(get(base({ anthropic: { monthUsd: 150, source: "live", credit: null } }), "anthropic").status, "watch");
-  assert.equal(get(base({ anthropic: { monthUsd: 190, source: "live", credit: null } }), "anthropic").status, "act");
-});
-
-test("anthropic credit is a one-off grant that ends on its expiry date, with the bought balance in the note", () => {
-  const r = base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 128.37, total: 200, expires: "2026-12-23", purchasedLeft: 17.73, purchasedAsOf: "2026-12-10" } } });
-  const a = get(r, "anthropic");
-  assert.equal(a.monthlyUsd, 0);
-  assert.equal(a.meters[0].used, 128.37); assert.equal(a.meters[0].expires, true);
-  assert.match(a.costNote, /17\.73/);
-  assert.match(a.meters[0].resetsAt ?? "", /^2026-12-23/);
-});
-
 test("review r12: bought credit under US$5 marks the Anthropic tile itself, not only its cost note", () => {
-  const low = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 3.2, purchasedAsOf: "2026-12-10" } } }), "anthropic");
+  const low = get(dec23(credit({ purchasedNow: 3.2 })), "anthropic");
   assert.equal(low.status, "act"); assert.match(low.warn ?? "", /almost used up/);
-  const fine = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 17.73, purchasedAsOf: "2026-12-10" } } }), "anthropic");
-  assert.equal(fine.warn, undefined); assert.equal(fine.status, "ok");
 });
-
-test("review r13: with no credit reading after the grant ended, the whole month is paid and the tile asks to check the balance", () => {
-  const a = get(base({ now: new Date("2026-12-24T05:00:00Z"), anthropic: { monthUsd: 90, source: "ours", credit: null } }), "anthropic");
-  assert.equal(a.monthlyUsd, 90); assert.equal(a.status, "watch"); assert.match(a.warn ?? "", /could not be read/);
-  assert.equal(a.meters.length, 0); assert.doesNotMatch(a.costNote, /we pay only above it/);
-  const before = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "ours", credit: null } }), "anthropic");
-  assert.equal(before.monthlyUsd, 0); assert.equal(before.meters.length, 1);
+test("no free credit running: the tile says every call is paid", () => {
+  const a = get(dec23(credit({ expired: true, left: 0, paidMonth: 7 })), "anthropic");
+  assert.equal(a.monthlyUsd, 7); assert.equal(a.status, "watch"); assert.match(a.warn ?? "", /ended/); assert.doesNotMatch(a.costNote, /we pay only above it/);
 });

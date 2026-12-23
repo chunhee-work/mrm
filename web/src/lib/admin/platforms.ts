@@ -1,4 +1,4 @@
-import { creditConfig } from "./credit";
+import { creditConfig, type Credit } from "./credit";
 // /admin/platforms: every outside service the product runs on, what it does in plain words, how much of its plan is used,
 // and what it costs a month. Pure (no fetch, no database): the page and the tests import it. The live numbers are read in
 // platforms-live.ts and passed in as `Readings`.
@@ -8,8 +8,6 @@ import { creditConfig } from "./credit";
 
 export const PLAN_FACTS_CHECKED = "2026-12-08";
 export const PLAN_FACTS_STALE_DAYS = 90;
-/** Our database is set to one fixed size (0.25 compute units, Neon project settings), so an always-awake month uses 0.25 CU-hours an hour. */
-export const NEON_CU = 0.25;
 /** Ringgit per US dollar for the "≈ RM" line under the totals. Display only, never used for billing. */
 export const MYR_PER_USD = 4.16;
 
@@ -39,8 +37,10 @@ export type Meter = {
   missing?: string;
   /** when the counter starts again from zero (ISO); none for things that do not reset, such as storage */
   resetsAt?: string | null;
-  /** a one-off grant: the date is when it ends, not a reset */
+  /** a grant: the date is when it ends, not a reset */
   expires?: boolean;
+  /** when the number was read, or up to when it is complete (ISO) */
+  asOf?: string | null;
 };
 export type Status = "ok" | "watch" | "act";
 export type Platform = {
@@ -64,9 +64,9 @@ export type Platform = {
 /** Every number the live loaders could get. null = not available (no key, platform down, or not measured). */
 export type Readings = {
   now: Date;
-  neon: { dbBytes: number | null; cuHours: number | null; periodStart: string | null; periodEnd: string | null; missing?: string; /** "estimate" = no API key: 0.25 CU for every hour of the month so far */ estimated?: boolean };
+  neon: { dbBytes: number | null; cuHours: number | null; periodStart: string | null; periodEnd: string | null; missing?: string; readAt?: string | null };
   r2: { bytes: number | null; objects: number | null; missing?: string };
-  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; expires: string; purchasedLeft: number; purchasedAsOf: string; expired?: boolean; purchasedNow?: number } | null; missing?: string };
+  anthropic: { monthUsd: number | null; source: Source; credit: Credit | null; missing?: string; /** Anthropic's own bill is complete up to here */ billTo?: string | null; /** our own count since then, already inside monthUsd and credit */ pending?: number };
   jev: { monthCalls: number; monthUsd: number | null };
   resend: { month: number; today: number };
   payments: { lsSales: number; lsUsd: number; toyyibSales: number; mode: "test" | "live" };
@@ -78,7 +78,6 @@ export type Readings = {
 
 const GB = 1024 ** 3;
 const DB_DOWN = "Could not read our database";
-// Anthropic gave us a ONE-OFF US$200 API credit (granted 20 Nov, ends 23 Dec 2026; owner Console check 2026-12-10): see creditConfig().
 
 /** Share of the plan used, 0-100+, or null when either side is unknown or there is no limit. */
 export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {
@@ -115,6 +114,12 @@ export function countdown(iso: string, now: Date) {
   const days = Math.round((Date.parse(myt(at)) - Date.parse(myt(now))) / 86400_000);
   return { day: at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kuala_Lumpur" }), days };
 }
+/** "14:45" today, "22 Dec 14:45" on another day, Malaysia time. */
+export function myTime(iso: string, now: Date) {
+  const at = new Date(iso), tz = "Asia/Kuala_Lumpur";
+  const c = countdown(iso, now), t = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
+  return c.days === 0 ? t : `${c.day} ${t}`;
+}
 export const inDays = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
 
 /** UTC calendar month around `now`, for counters that reset on the 1st. */
@@ -141,12 +146,25 @@ export function factsAgeDays(now: Date, checked = PLAN_FACTS_CHECKED) {
   return Math.floor((now.getTime() - new Date(checked + "T00:00:00Z").getTime()) / 86400_000);
 }
 
+/** The (i) beside Anthropic's price: where each number comes from and how fresh it is. */
+function anthropicNote(r: Readings): string {
+  const { credit: c, monthUsd, source, billTo, pending = 0 } = r.anthropic;
+  const usd = (n: number) => `US$${n.toFixed(2)}`;
+  const day = (iso: string) => countdown(iso, r.now).day;
+  const month = monthUsd === null ? "Spend this month unknown." : `Used this month: ${usd(monthUsd)} before free credit${source === "live" ? "" : " (counted by our app only)"}.`;
+  if (!c) return `${month} Anthropic's bill could not be read, so the credit left is unknown right now.`;
+  return [
+    month,
+    billTo ? `Anthropic's own bill, complete up to ${myTime(billTo, r.now)} (it runs up to a few hours behind)${pending >= 0.005 ? `, plus ${usd(pending)} our app counted since` : ""}.` : "From Anthropic's own bill (a few hours behind).",
+    c.expired ? "No free credit is running: every call is paid from the bought credit." : `Free credit left: ${usd(c.left)}${c.older ? ` (${usd(c.older.left)} of it ends ${day(c.older.expires)})` : ""}; we pay only above it.${c.assumed ? ` This month's ${usd(c.total)} is expected from the Ultra plan, not yet checked in the Console.` : " The Ultra plan gives a new one each month."}`,
+    `Bought credit left: about ${usd(c.purchasedNow)} (${usd(c.purchasedLeft)} read by hand in the Console on ${day(`${c.purchasedAsOf}T00:00:00Z`)}, less the paid use since; Anthropic has no way to read it live).`,
+  ].join(" ");
+}
+
 /** The whole list, in the order of JOBS. Plan facts: checked PLAN_FACTS_CHECKED on each platform's own price page (link). */
 export function platforms(r: Readings): Platform[] {
   const { start, end } = monthOf(r.now);
   const ac = r.anthropic.credit;
-  // review r13: with no credit reading the grant's end still counts (from the config, as credit.ts): after it, nothing is free
-  const grantOver = r.now.getTime() >= Date.parse(`${creditConfig().expires}T00:00:00Z`);
   const proj = (used: number | null) => (used === null ? null : projectMonth(used, start, end, r.now));
 
   // ---- Neon ----
@@ -154,7 +172,7 @@ export function platforms(r: Readings): Platform[] {
   const nEnd = r.neon.periodEnd ? new Date(r.neon.periodEnd) : end;
   const neonMeters: Meter[] = [
     { label: "Storage", used: r.neon.dbBytes, limit: 1 * GB, unit: "bytes", source: "live", missing: r.neon.dbBytes === null ? "Could not read" : undefined },
-    { label: "Compute this month", used: r.neon.cuHours, limit: 100, unit: "hours", source: r.neon.estimated ? "estimate" : "live", projected: r.neon.cuHours === null ? null : projectMonth(r.neon.cuHours, nStart, nEnd, r.now), missing: r.neon.missing, resetsAt: nEnd.toISOString() },
+    { label: "Compute this month", used: r.neon.cuHours, limit: 100, unit: "hours", source: "live", asOf: r.neon.readAt, projected: r.neon.cuHours === null ? null : projectMonth(r.neon.cuHours, nStart, nEnd, r.now), missing: r.neon.missing, resetsAt: nEnd.toISOString() },
   ];
   const neonCompute = neonMeters[1];
   const neonOver = neonCompute.projected != null && neonCompute.projected > 100;
@@ -184,9 +202,9 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "neon", name: "Neon", job: "data", plan: "",
       does: "The database: users, cases, case steps, payments and the AI bill are all written here.",
-      monthlyUsd: 0, costSource: "plan", costNote: `Free plan. Launch plan is usage-based (about US$19 a month for a site this size).${r.neon.estimated ? " Compute is our estimate: the database never sleeps (the Mac mini checks in every 30 s), so it counts 0.25 compute for every hour." : ""}`,
+      monthlyUsd: 0, costSource: "plan", costNote: `Free plan. Launch plan is usage-based (about US$19 a month for a site this size).${r.neon.cuHours === null ? "" : " Compute is Neon's own number (it renews about every 15 minutes); the database sleeps when nobody uses it."}`,
       meters: neonMeters,
-      warn: neonOver ? `${r.neon.estimated ? "By our estimate, at" : "At"} this pace the free compute runs out${neonDay ? ` around ${countdown(neonDay.toISOString(), r.now).day} (${inDays(countdown(neonDay.toISOString(), r.now).days)})` : ""}; then the database stops until it resets on ${countdown(nEnd.toISOString(), r.now).day}. Move to the Launch plan before that.` : undefined,
+      warn: neonOver ? `At this pace the free compute runs out${neonDay ? ` around ${countdown(neonDay.toISOString(), r.now).day} (${inDays(countdown(neonDay.toISOString(), r.now).days)})` : ""}; then the database stops until it resets on ${countdown(nEnd.toISOString(), r.now).day}. Move to the Launch plan before that.` : undefined,
       status: statusOf(neonMeters), link: "https://neon.com/docs/introduction/plans",
     },
     {
@@ -203,13 +221,13 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "anthropic", name: "Anthropic (Claude)", job: "ai", plan: "API",
       does: "The AI (Claude) that reads the claim documents on the website, and plans the parts and labour on the Mac mini. The nightly security scan of the code uses it too.",
-      monthlyUsd: ac ? (ac.expired ? r.anthropic.monthUsd ?? Math.max(0, ac.used - ac.total) : Math.max(0, ac.used - ac.total)) : r.anthropic.monthUsd === null ? null : grantOver ? r.anthropic.monthUsd : Math.max(0, r.anthropic.monthUsd - creditConfig().total), costSource: r.anthropic.source,
-      costNote: ac
-        ? `Same numbers as the Claude Console. Free credit: US$${ac.used.toFixed(2)} of US$${ac.total.toFixed(2)} used since the grant, one-off, ends ${countdown(`${ac.expires}T00:00:00Z`, r.now).day}${r.anthropic.source === "live" ? " (Anthropic's own bill, a few hours behind)" : ""}. ${ac.expired ? "The free credit has ended: every call is now paid from the bought credit (the monthly figure is this whole month's spend)" : "We pay only above it"}. Bought credit left: about US$${(ac.purchasedNow ?? ac.purchasedLeft).toFixed(2)} (US$${ac.purchasedLeft.toFixed(2)} read in the Console on ${ac.purchasedAsOf}, less the paid use since; Anthropic's API cannot read it)${(ac.purchasedNow ?? ac.purchasedLeft) < 5 ? ". ALMOST USED UP: top up in the Claude Console" : ""}.`
-        : `${r.anthropic.monthUsd === null ? "Spend this month unknown." : `US$${r.anthropic.monthUsd.toFixed(2)} used this month so far${r.anthropic.source === "live" ? ", from Anthropic's own bill (a few hours behind)" : ", counted by our app"}.`} ${grantOver ? "The one-off free credit has ended: every call is paid from the bought credit, whose balance is unknown right now (Anthropic's bill could not be read)." : `The free credit is a one-off US$${creditConfig().total} that ends ${countdown(`${creditConfig().expires}T00:00:00Z`, r.now).day}; we pay only above it.`}`,
-      meters: !ac && grantOver ? [] : [{ label: "Free credit (one-off)", used: ac ? ac.used : r.anthropic.monthUsd, limit: ac ? ac.total : creditConfig().total, unit: "usd", source: r.anthropic.source, missing: r.anthropic.missing, expires: true, resetsAt: `${ac ? ac.expires : creditConfig().expires}T00:00:00Z`, projected: ac ? projectMonth(ac.used, new Date(`${creditConfig().since}T00:00:00Z`), new Date(`${ac.expires}T00:00:00Z`), r.now) : proj(r.anthropic.monthUsd) }],
+      // the cost is only what no free credit covered (credit.ts); with no bill to read, our own count above one month's credit
+      monthlyUsd: ac ? ac.paidMonth : r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - creditConfig().renewUsd), costSource: r.anthropic.source,
+      costNote: anthropicNote(r),
+      meters: [{ label: "Free credit", used: ac ? ac.used : null, limit: ac ? ac.total : creditConfig().renewUsd, unit: "usd", source: "live", missing: ac ? undefined : "Anthropic's bill could not be read", expires: true, resetsAt: ac?.expires ?? null, asOf: ac ? r.anthropic.billTo : null, projected: ac ? projectMonth(ac.used, new Date(`${ac.since}T00:00:00Z`), new Date(ac.expires), r.now) : null }],
       // review r12: low bought credit marks the tile itself (it was only a sentence inside the cost note)
-      ...(!ac && grantOver ? { warn: "The free credit has ended and the bought credit could not be read: check the balance in the Claude Console.", status: "watch" as Status } : ac && (ac.purchasedNow ?? ac.purchasedLeft) < 5 ? { warn: `Bought credit is almost used up (about US$${(ac.purchasedNow ?? ac.purchasedLeft).toFixed(2)} left): top up in the Claude Console.`, status: "act" as Status } : { status: "ok" as Status }),
+      ...(ac && ac.purchasedNow < 5 ? { warn: `Bought credit is almost used up (about US$${ac.purchasedNow.toFixed(2)} left): top up in the Claude Console.`, status: "act" as Status }
+        : ac?.expired ? { warn: "The free credit has ended: every call is paid from the bought credit.", status: "watch" as Status } : { status: "ok" as Status }),
       link: "https://www.anthropic.com/pricing",
     },
     {
