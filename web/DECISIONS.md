@@ -264,3 +264,6 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - Near the 300-photo cap the photos that still fit are registered in file order; only the ones past the cap are refused, named as over the limit and removed.
 - The admin white-out ends the signed login authorisation BEFORE it deletes the saved login (as the credentials DELETE route does); a failure stops the wipe.
 - A blob download cut off part-way (IncompleteRead) is retried like any passing network blip.
+
+## 2026-12-23: Health no longer asks for EXT_CONNECT on the website
+- The website's `EXT_CONNECT` only opens the old in-page Merimen window (`/connection`, `/api/ext/browser/*`), off since 2026-11-21. The first-page details card saves the login without it. With it on, the 5-minute sweep would query Neon and keep it awake. The Mac mini worker reads its own `EXT_CONNECT`; the website cannot see that one.
