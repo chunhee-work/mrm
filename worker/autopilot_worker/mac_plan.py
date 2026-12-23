@@ -17,6 +17,7 @@ import re
 import time
 
 from . import agent, rules
+from .config import switched_off
 
 MRM_BOT = os.path.expanduser("~/mrm-bot")
 # No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which is the plan's own folder only (the
@@ -90,7 +91,7 @@ def _brief(batch: str) -> str:
 
 
 def _host_lines() -> tuple[str, str]:
-    mp = "MANUAL_PRICES=off: price the manual rows yourself" if os.environ.get("MANUAL_PRICES", "on").lower() in ("off", "0", "no") \
+    mp = "MANUAL_PRICES=off: price the manual rows yourself" if switched_off("MANUAL_PRICES") \
         else "MANUAL_PRICES=on: write 0 as every manual row's price (the code prices them)"
     lt = ("LABOUR_TABLE=on: do not write N or R; the labour table decides (playbook 07). Write only labour_extra / labour_drop "
           "([{\"label\", \"box\", \"photos\": [n...], \"why\"}], drop without box), each with photo numbers and why"
@@ -104,7 +105,7 @@ def slim_prompt(batch: str, plate: str, out: str, *, head_start: bool = False, r
     the draft and the whole catalogue INSIDE the prompt, so the planner reads no playbook (web WUH1984 2026-12-11: brief.md took
     4 min 40 s; A/B on 6 b16 cases: slim ~70 s, recall 95% vs 91%). None when it cannot be built (no catalogue, WORKER_SLIM=off):
     the caller then uses the brief.md prompt, as before."""
-    if os.environ.get("WORKER_SLIM", "on").lower() in ("off", "0", "no"):
+    if switched_off("WORKER_SLIM"):
         return None
     try:
         import importlib.util

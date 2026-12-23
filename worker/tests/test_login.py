@@ -199,6 +199,34 @@ def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
     assert "MERIMEN_CREATE_ONLY_CASE is set" in t2 and "MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on" in t2
 
 
+def test_the_start_lines_name_every_older_way_that_is_asked_for():
+    """Review round 4 (2026-12-23): the README says every switch is printed at start; these eight were not, and LANES=off or HEADSTART_EARLY=0 changed
+    nothing without a word. The scripts and the worker know the same words for off."""
+    from autopilot_worker import __main__ as m
+    from autopilot_worker.config import OLDER_WAY, switched_off
+
+    class Cfg:
+        live_writes, accounts = True, {}
+
+    said = lambda **env: [ln for ln in m._say_merimen_path(Cfg(), env={"WORKER_MAC_SCRIPTS": "on", **env}, out=lambda ln: None)  # noqa: E731
+                          if "older" in ln]
+    assert said() == ["older way of a step asked for: none"] == said(LANES="on", SETTLE_POLL="2.5", WORKER_SLIM="1")
+    assert said(LANES="off", HEADSTART_EARLY="0", SETTLE_POLL="No ") == ["older way of a step asked for: LANES, HEADSTART_EARLY, SETTLE_POLL"]
+    first, second = said(MANUAL_PRICES="disabled")
+    assert first.endswith("none") and second.startswith("WARNING: MANUAL_PRICES is set to a value that means neither on nor off")
+    for n in OLDER_WAY:
+        assert said(**{n: "off"}) == [f"older way of a step asked for: {n}"]
+    root = os.path.join(os.path.dirname(__file__), "..", "..")
+    code = ""
+    for d in ("tools/batch", "tools/step2", "worker/autopilot_worker"):
+        for f in sorted(os.listdir(os.path.join(root, d))):
+            if f.endswith(".py") and not f.startswith("test_") and f != "config.py":
+                with open(os.path.join(root, d, f), encoding="utf-8") as fh:
+                    code += fh.read()
+    assert [n for n in OLDER_WAY if f'("{n}"' not in code and f"('{n}'" not in code] == []   # each one is really read somewhere
+    assert switched_off("X", {"X": " OFF"}) and not switched_off("X", {"X": "on"}) and not switched_off("X", {})
+
+
 def test_a_key_the_website_can_read_is_read_here_too_and_any_other_is_said_at_start():
     from autopilot_worker import __main__ as m
 

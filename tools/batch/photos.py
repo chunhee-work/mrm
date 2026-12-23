@@ -9,13 +9,13 @@
 import re, json, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import H, LOGOUT, run, safe, par, ids, wait_login, close_tabs_if_alone
+from mrm import H, LOGOUT, run, safe, par, ids, switched_off, wait_login, close_tabs_if_alone
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PT = os.path.join(REPO, "typesafe", "photo_train")
 # 2026-12-06 Mac (ported 2026-12-11, web WUH1984 speed): seconds into each 10 s settle wait at which a quick read may end it (only when the
 # whole plan is there, see settled()); 0 = off = the old fixed waits
-try: POLL = float(os.environ.get("SETTLE_POLL", "3"))
+try: POLL = 0.0 if switched_off("SETTLE_POLL") else float(os.environ.get("SETTLE_POLL", "3"))
 except ValueError: POLL = 3.0
 
 

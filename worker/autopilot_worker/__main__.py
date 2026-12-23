@@ -13,7 +13,7 @@ import time
 from . import alerts as _alerts
 from . import chrome_ports
 from . import host_stats
-from .config import Config, account_for  # noqa: F401  (tests import it from here)
+from .config import Config, account_for, older_way_lines  # noqa: F401  (tests import it from here)
 from .case_lines import took
 from .pipeline import Driver
 from .loop import _at, housekeeping, run_job, tick, tick_error_line
@@ -629,6 +629,7 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
 
     hs = _hs.enabled(e)  # review r25/r26: the same reader as the planner
     lines.append(f"head-start planner: WORKER_HEADSTART={'on' if hs else 'off'}")
+    lines += older_way_lines(e)
     for n in names:
         v = str(e.get(n) or "")
         if n == "WORKER_CHROME_AUTO" and is_on(n):

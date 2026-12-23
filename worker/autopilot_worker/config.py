@@ -11,6 +11,26 @@ def _on(env: dict[str, str], name: str) -> bool:
     return env.get(name, "") == "on"
 
 
+# The switches that bring an older way of one step back (egm-mac/design.md, "Pause and rollback"). All stand on the new way; the scripts read
+# theirs with the same three words (tools/batch/mrm.py switched_off, tools/step2)
+OLDER_WAY = ("LANES", "HEADSTART_EARLY", "SETTLE_POLL", "WORKER_SLIM", "WORKER_PLAN_BESIDE_PHOTOS", "MANUAL_PRICES", "HINGE_CMT_RULE", "UNTICK_THATCHAM")
+
+
+def switched_off(name: str, env=None) -> bool:
+    return str((os.environ if env is None else env).get(name) or "").strip().lower() in ("0", "off", "no")
+
+
+def older_way_lines(env) -> list[str]:
+    """What the worker says at its start about these switches: which older ways are on, and a value that means neither on nor off."""
+    out = ["older way of a step asked for: " + (", ".join(n for n in OLDER_WAY if switched_off(n, env)) or "none")]
+    for n in OLDER_WAY:
+        v = str(env.get(n) or "").strip().lower()
+        seconds = n == "SETTLE_POLL" and v.replace(".", "", 1).isdigit()
+        if v and not switched_off(n, env) and not seconds and v not in ("1", "on", "yes", "true"):
+            out.append(f"WARNING: {n} is set to a value that means neither on nor off: the usual way of this step stays on. Write {n}=off to go back to the older one.")
+    return out
+
+
 def default_chrome() -> str:
     """The program that is started as Chrome when CHROME_BIN is not set."""
     return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome"

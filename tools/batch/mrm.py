@@ -14,6 +14,12 @@ H = os.path.expanduser("~/mrm-bot")
 LOGOUT = ("Not Logged", "Please login", "Session Timeout", "LOGGEDOUT")
 
 
+def switched_off(name, env=None):
+    """A switch that brings an older way of one step back (LANES, HEADSTART_EARLY, SETTLE_POLL): "0", "off" and "no" mean off, as for the switches of
+    tools/step2 and of the worker. Until 2026-12-23 each of the three knew one of the words only: LANES=off changed nothing, and nobody was told."""
+    return str((os.environ if env is None else env).get(name) or "").strip().lower() in ("0", "off", "no")
+
+
 # 2026-11-06 user: one Chrome window per account. MRM_ACCOUNT=<TC0607|NVISSAC|YUSTRI|CHONGAIAI> makes every script of a batch
 # run in THAT account's window (CDP from ~/mrm-bot/state/cdp_<ACCOUNT>) with THAT account's session file — never another account's.
 ACCOUNTS = {"TC0607": ("session_base.txt", "http://127.0.0.1:9222"), "NVISSAC": ("session_nv.txt", "http://127.0.0.1:9223"),

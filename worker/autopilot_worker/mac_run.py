@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import progress, rules
+from .config import switched_off
 
 REPO = rules.REPO
 
@@ -837,7 +838,7 @@ class _PlanBeside:
 
     @staticmethod
     def wanted(batch: str, plate: str, mark: str, test: bool) -> bool:
-        if test or os.environ.get("WORKER_PLAN_BESIDE_PHOTOS", "on").lower() in ("off", "0", "no"):
+        if test or switched_off("WORKER_PLAN_BESIDE_PHOTOS"):
             return False
         if os.path.exists(os.path.join(batch, f"headstart_snap_{plate}.json")):
             return False  # mac_headstart.plan uses (or waits for) the head start

@@ -15,7 +15,7 @@ Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 """
 import json, os, re, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
+from mrm import run, safe, count_line, wait_login, ids, par, switched_off, H, LOGOUT
 from pick_model import closest_of_make, pick
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -26,7 +26,7 @@ WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the 
 # betterment was read). Lane 2 = 9 naming page -> 8 DOC upload -> 10 photo upload -> 11 car-model report. LANES=0 = one step after
 # the other, as before. The worker reads the lines without a lane tag (mac_run's checks anchor on "^PLATE: ..."); every line goes out
 # whole (_LaneOut), so the two lanes never cut into each other's lines.
-LANES = os.environ.get("LANES", "1") != "0"
+LANES = not switched_off("LANES")
 LANE_TAGS = not WORKER   # `L1| ` / `L2| ` in front of a lane's lines on the Mac only
 # website worker, 2026-12-22 (owner: "try for 1 time only, if can't then just pass"): REDO=5,6,7 = the steps 1-4 as always (they find the case
 # that is there and make none), then only these of 5, 6, 12, 7, 10, once more, one after the other. The worker asks for it at once after a
@@ -1025,7 +1025,7 @@ def main():
             print("   " + l)
         print("   -> Claude starts the planning agents now (tools/step2/brief.md, model names); after the user's done: REVISE mode")
     def headstart_early():
-        if not (WORKER and not TEST and os.environ.get("HEADSTART_EARLY", "on") != "off"):
+        if not WORKER or TEST or switched_off("HEADSTART_EARLY"):
             return
         # web WUH1984 (2026-12-11): the Step 2 head start (an agent run of ~5 min) starts HERE, while steps 7-11 fill Merimen,
         # instead of after Phase A (2-3 min later). The worker's end-of-Phase-A start() keeps this one (same names, rules, catalogue).

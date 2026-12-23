@@ -412,7 +412,7 @@ class Redo(unittest.TestCase):
     """The website worker's second try (REDO=5,6,7 ...): steps 1-4 find the case and make none, then only the steps named run."""
     GOOD = "AAA1: PD=10.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%"
 
-    def main(self, redo, out=None, lanes=True, safe=None, files=(), made=True, before=None, plan=None, typed=lambda b: b):
+    def main(self, redo, out=None, lanes=True, safe=None, files=(), made=True, before=None, plan=None, typed=lambda b: b, python=None):
         """out = {script: its output}; safe(name, ...) answers before it (None = it does not); files = PDFs in the case folder; made = an earlier
         run made the case (its ids.txt line is there from the start); before = {name: text} of files an earlier run left in the batch folder;
         plan = the photo plan of the case [[file, type, name]]; typed(b) = the batch folder as it stands on the command line -> how main() ended"""
@@ -441,7 +441,7 @@ class Redo(unittest.TestCase):
         done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
         with contextlib.ExitStack() as st:
             for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
-            st.enter_context(mock.patch.object(A.subprocess, "run", lambda *a, **k: ran.append("python") or done))
+            st.enter_context(mock.patch.object(A.subprocess, "run", python or (lambda *a, **k: ran.append("python") or done)))
             st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
             st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", typed(b), "AAA1"])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
             try: A.main(); end = "ended"
@@ -455,6 +455,17 @@ class Redo(unittest.TestCase):
                 self.assertEqual(self.main(["10"], plan=[["/x/1.jpg", "T", "Hood"], ["/x/2.jpg", "T", ""], ["/x/3.jpg", "T", None]]), "ended")
                 self.assertEqual(self.ran, ["wl.mjs"]); self.assertIn("   AAA1: 2 photo(s) have no name yet — left for phase_b.py (all go up with the final names)\n", self.out)
                 self.main(["10"], plan=[["/x/1.jpg", "T", "Hood"], ["/x/2.jpg", "T", "Hood 2"]]); self.assertEqual(self.ran, ["wl.mjs", "chkorder.mjs", "python"])
+
+    def test_the_head_start_during_phase_a_stops_with_every_word_for_off(self):
+        """review round 4 (2026-12-23): HEADSTART_EARLY=0 changed nothing, only the word "off" was known"""
+        given = []
+        def run(cmd, *a, **k):
+            given.append("head start" if "mac_headstart" in str(cmd) else "other"); return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        for v, starts in (("", 1), ("on", 1), ("off", 0), ("0", 0), ("no", 0)):
+            given.clear()
+            with mock.patch.dict(os.environ, {"MRM_WORKER": "1", "DONE_PLATES": "", "HEADSTART_EARLY": v}):
+                self.assertEqual(self.main(["12"], python=run), "ended", self.out)
+            self.assertEqual(given.count("head start"), starts, (v, given, self.out))
 
     def test_the_names_phase_b_kept_go_when_phase_a_writes_its_own_again(self):
         self.assertEqual(self.main([], lanes=False, before={os.path.join("report", "before_AAA1.json"): "[]"}), "ended", self.out)

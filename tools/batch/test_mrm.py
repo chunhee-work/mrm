@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the login check of tools/batch/mrm.py (no Merimen, no Chrome):  python3 tools/batch/test_mrm.py
 playbook 00: login checks are PASSIVE only; a check that opens a page with a saved session can log the user out."""
-import os, sys, tempfile, types, unittest
+import os, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 
 _TMP = tempfile.TemporaryDirectory(); os.makedirs(os.path.join(_TMP.name, "mrm-bot", "state"))
@@ -109,6 +109,21 @@ class NeverReachedChrome(unittest.TestCase):
     def test_any_other_error_is_never_run_again(self):
         for err in ("page.goto: Timeout 30000ms exceeded.", "browserType.connectOverCDP: connect ECONNREFUSED 127.0.0.1:9322", ""):
             out, ran, said = self.go(("P: half\n", err)); self.assertEqual((out, len(ran), said), ("P: half\n" + err, 1, []), err)
+
+
+class OneWordForOff(unittest.TestCase):
+    """a switch that brings an older way back: the same words everywhere, so LANES=off is not silently ignored (review round 4, 2026-12-23)"""
+    def test_the_words(self):
+        for v in ("0", "off", "OFF", "no", " off "): self.assertTrue(mrm.switched_off("X", {"X": v}), v)
+        for v in ("1", "on", "yes", "3", ""): self.assertFalse(mrm.switched_off("X", {"X": v}), v)
+        self.assertFalse(mrm.switched_off("X", {}))
+
+    def test_every_script_that_has_such_a_switch_takes_every_word(self):
+        """read in a new process, as the worker starts them: LANES and SETTLE_POLL are read when the file is loaded"""
+        code = "import sys; sys.path.insert(0, %r); import phase_a, photos; print(phase_a.LANES, photos.POLL)" % os.path.dirname(os.path.abspath(__file__))
+        for v, want in (("off", "False 0.0"), ("0", "False 0.0"), ("no", "False 0.0"), ("on", "True 3.0"), ("", "True 3.0")):
+            r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "LANES": v, "SETTLE_POLL": v}, capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), want, (v, r.stderr[-300:]))
 
 
 class CountLine(unittest.TestCase):
