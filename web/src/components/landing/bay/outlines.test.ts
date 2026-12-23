@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { lineMaterial, openEdges, outlinePiece } from "./outlines";
+import { lineMaterial, longLines, openEdges, outlinePiece } from "./outlines";
 
 const long = (e: Float32Array) => {
   let sum = 0;
@@ -37,6 +37,15 @@ test("a closed shell has no open edge, and a small hole is no outline", () => {
   assert.ok(Math.abs(long(e) - 4) < 1e-5);
   assert.equal(holes.length, 1);
   assert.equal(holes[0].length, 3);
+});
+
+test("of the lines a model brings, a lone little loop is left out", () => {
+  const ring = (side: number, x: number) => [[0, 0], [side, 0], [side, side], [0, side]].flatMap(([a, b], i, c) => [x + a, b, 0, x + c[(i + 1) % 4][0], c[(i + 1) % 4][1], 0]);
+  const both = new Float32Array([...ring(0.08, 3), ...ring(1, 0)]);
+  const kept = longLines(both);
+  assert.ok(Math.abs(long(kept) - 4) < 1e-5);
+  assert.deepEqual(kept, new Float32Array(ring(1, 0)));
+  assert.equal(longLines(new Float32Array(0)).length, 0);
 });
 
 test("wheels, mirrors and the floor pan have no outline, a lamp has that of its glass", () => {
