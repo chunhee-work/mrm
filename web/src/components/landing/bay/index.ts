@@ -499,7 +499,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     resize();
     // stillness: a moment after the page stops moving, things in the air start to breathe; they settle as it moves again
     if (time) {
-      const dt = lastTime ? Math.min(100, time - lastTime) : 16;
+      const dt = lastTime ? Math.max(0, Math.min(100, time - lastTime)) : 16;
       lastTime = time;
       aim.lerp(aimTo, 1 - Math.exp(-dt / 260));
       if (moved) { lastMove = time; moved = false; }
@@ -571,7 +571,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       return true;
     },
     dispose() {
-      composer.dispose(); bloom.dispose(); output.dispose(); edges?.dispose(); target.dispose(); mirrored.dispose();
+      composer.dispose(); bloom.dispose(); bloom.materialHighPassFilter.dispose(); output.dispose(); edges?.dispose(); target.dispose(); mirrored.dispose();
       for (const x of [room, machine, form, bot, outlines, sheet, lamps, logo, car, ...carried]) x.dispose();
       renderer.dispose();
     },

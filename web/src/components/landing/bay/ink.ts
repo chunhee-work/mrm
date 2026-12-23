@@ -601,7 +601,7 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
   function render(time: number) {
     resize();
     if (time) {
-      const dt = lastTime ? Math.min(100, time - lastTime) : 16;
+      const dt = lastTime ? Math.max(0, Math.min(100, time - lastTime)) : 16;
       lastTime = time;
       if (fresh) start = time;
       breath += (smooth((time - start - 140) / 650) - breath) * (1 - Math.exp(-dt / 240));
