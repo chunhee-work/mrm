@@ -41,6 +41,15 @@
 - On white, the primary colour (`ice`) is ink black and the scan blue (`scan`) is the accent (progress, the lit top edge of a sheet). The logo's visor is filled in on white so its two white eyes stay visible.
 - `public/landing/bay-*.jpg` were rendered again with `scripts/landing-posters.mjs`: they now show the white face ball, like the live 3D scene.
 
+## The landing page's 3D scene (2026-12-23)
+- `components/landing/bay/`: `stage.ts` holds every number of the story (cameras, turntable, pass of the scan, order of the parts; no graphics, tested), `looks.ts` every number of the mood (one table per look, picked with `createBay(canvas, { look })`). The picture is a pure function of `t`, time and mouse, so scrolling back and forth always gives the same frame.
+- The account pages keep the older scene on purpose: `ink.ts` is that room with its own cameras, light and net, only used for `ink: true`, and their still picture is `public/landing/auth.jpg`. A change to the landing scene must leave `/login?still=1` as it is.
+- The line of the scan, its slices and the amber of a damaged part are drawn inside the car's own surface shader (`surface.ts`, one program for the whole car), not on a second see-through copy of it: the car is drawn once instead of twice, and the paint stays visible under the light.
+- The hairline round each part comes from a `<part>_line` node when the car file has one; if not, it is worked out once at load (edges that belong to one triangle only, chains shorter than 25 cm dropped).
+- The black flash seen on real graphics cards: every shader of ours ends in `capped( … )`, and the guards in `hdr.ts` stay. `reflections.ts` makes the reflections again when the browser took the graphics card away for a while; without it the car came back black.
+- Every shader and photo is made ready before the scene replaces the still picture. Made at the moment a thing first shows, they held the page up in the middle of a scroll (0.2 s on the test machine).
+- To check where things stand in another window size: open `/?still=1`, set `window.__setT(t, 0)` and read `window.__bayBoxes()` (car, form, ball and machine in fractions of the stage).
+
 ## Admin backoffice (plan: issue #4)
 - Lives at `/admin` on app.autopilotclaim.com (not a separate host). A `backoffice.` alias can be added later as a Vercel domain plus a host rewrite.
 - Access (changed 2026-11-22): a secret key. Env `ADMIN_SECRET_KEY` (24+ characters; missing or shorter = /admin returns 404 for everyone). Without a valid session the visitor sees a key form at `/admin` itself (middleware rewrite to `/admin-gate`); the key is checked in constant time (`POST /api/admin/login`), and the session is an httpOnly, Secure, SameSite=Strict cookie holding only an expiry and an HMAC made with the key (12 h; changing the key signs everyone out). 5 wrong tries per IP lock it for 15 min (in memory, per instance). Account email login no longer opens /admin.
