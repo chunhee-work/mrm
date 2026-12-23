@@ -1240,6 +1240,18 @@ class PgRepo:
                 "INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %s FROM cases WHERE org_id = %s AND deleted_at IS NULL AND status = 'waiting_user' AND " + mine,
                 (event, org_id, org_id, decision["verify_state"]),
             ))
+            # after the line above, which looks for waiting_user: a case whose Merimen step waits in the queue again goes back to that
+            # step, else its page said "waiting for the Merimen login" until the step had ended (review 2026-12-23). A case that
+            # waits for the user, or whose newest step stopped, has no such job and stays. Phase B only while 完成 still stands.
+            st.append((
+                """
+                UPDATE cases SET status = CASE WHEN EXISTS (SELECT 1 FROM jobs a WHERE a.case_id = cases.id AND a.step = 'phase_a' AND a.state = 'queued')
+                                               THEN 'phase_a' ELSE 'phase_b' END
+                WHERE org_id = %s AND deleted_at IS NULL AND status = 'waiting_user'
+                  AND EXISTS (SELECT 1 FROM jobs q WHERE q.case_id = cases.id AND q.state = 'queued'
+                              AND (q.step = 'phase_a' OR (q.step = 'phase_b' AND cases.photos_done_at IS NOT NULL))) AND """ + mine,
+                (org_id, org_id, decision["verify_state"]),
+            ))
         self.db.batch(st)
         if live:
             self._audit(org_id, "login_session_live")  # after the state change, never part of it

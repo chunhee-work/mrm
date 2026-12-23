@@ -574,6 +574,36 @@ def test_session_live_on_postgres_ends_ok_with_no_try_counted_and_resumes_paused
     assert r[-2:] == [[["unknown", True]], [["paused"]]]
 
 
+@needs_pg
+def test_an_accepted_login_puts_each_case_back_to_the_step_that_waits_in_the_queue():
+    """review 2026-12-23: only the jobs went back to the queue; the case stayed at waiting_user, so its page said "waiting for the
+    Merimen login" while its Phase B ran."""
+    rec = Rec()
+    PgRepo("", db=rec).finish_verify("o1", finish_verify("success"))
+    steps = [{"sql": "BEGIN"}] + [dict(zip(("sql", "params"), to_numbered(*st))) for st in rec.batches[0]] + [{"sql": "COMMIT"}]
+    login = ("INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, verify_state, login_attempts) "
+             "VALUES ('o1','u','a','b','c','d','e','f','checking',1)")
+    done = "now() - interval '1 hour'"
+    seed = [SEED[0], login,
+            "INSERT INTO cases (id, org_id, plate, status, photos_done_at) VALUES "
+            f"('a','o1','P1','waiting_user',NULL), ('adone','o1','P2','waiting_user',{done}), ('b','o1','P3','waiting_user',{done}), "
+            # not theirs to move: a step that stopped, a case that waits for 完成, a 完成 taken back, a file check of the old way, another firm
+            f"('stopped','o1','P4','waiting_user',{done}), ('photos','o1','P5','waiting_user',NULL), ('undone','o1','P6','waiting_user',NULL), "
+            f"('checks','o1','P7','waiting_user',{done}), ('other','o2','P8','waiting_user',{done})",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('a','phase_a','paused'), ('adone','phase_a','paused'), ('b','phase_a','done'), ('b','phase_b','paused'), "
+            "('stopped','phase_a','done'), ('stopped','phase_b','failed'), ('photos','phase_a','done'), ('undone','phase_a','done'), ('undone','phase_b','paused'), "
+            "('checks','phase_b','done'), ('checks','checks','paused'), ('other','phase_b','paused')"]
+    look = [{"sql": "SELECT id, status FROM cases ORDER BY id"},
+            {"sql": "SELECT case_id FROM case_events WHERE step = 'login' ORDER BY case_id"}]
+    r = run([*steps, *look], seed=seed)
+    waits = {"checks": "waiting_user", "other": "waiting_user", "photos": "waiting_user", "stopped": "waiting_user", "undone": "waiting_user"}
+    assert dict(r[-2]) == {"a": "phase_a", "adone": "phase_a", "b": "phase_b", **waits}
+    assert [x[0] for x in r[-1]] == ["a", "adone", "b", "checks", "photos", "stopped", "undone"]  # the line of the accepted login, as before
+    # the login was saved again while the check ran: its answer moves nothing
+    r = run([*steps, *look], seed=[SEED[0], login.replace("'checking',1", "'queued',0"), *seed[2:]])
+    assert dict(r[-2]) == {"a": "waiting_user", "adone": "waiting_user", "b": "waiting_user", **waits} and r[-1] == []
+
+
 # ---- R3: the check runs on the Chrome of the org's own account ----
 
 def test_the_org_s_own_port_is_used_and_one_account_behaves_as_before():
