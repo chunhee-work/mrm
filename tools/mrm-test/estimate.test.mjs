@@ -44,8 +44,51 @@ test('listprice: a box that is only not filled yet is not a wrong price', () => 
 }));
 
 // ---- writers ----
+// Playbook 08 (WUH1984 + 7 b16 cases): a manual row added in the middle moves the price boxes below it. listprice.mjs puts back only rows with a catalogue
+// price; a row without one kept its neighbour's price and a manual row that stood there too (review 2026-12-22).
+test('addparts: every row below a new one gets its own price back, with or without a catalogue price', async () => {
+  const man = (name, g, price) => row(name, { v: null, g, manual: true, part: '', list: null, price });
+  const NA = row('Fender Liner', { list: null, price: '' }), CLIPS = [['10', 'Bumper Clips', '10.00', '15', '']];
+  const rows = [row('Bumper Front', { g: 10 }), NA, row('Headlamp', { bracket: 'LH', price: 250, list: 250 }), man('Roof Moulding', 80, '120.00')];
+  const O = { moved: { rows }, still: { rows, shift: false }, lost: { rows, dropPrice: 1 },
+    copies: { rows: [row('Bumper Front', { g: 10 }), NA, man('Bumper Clips', 80, '80.00')] }, twice: { rows: [NA, man('Bumper Clips', 80, '80.00')], twiceNew: 1 },
+    again: { rows: [rows[0], man('Bumper Clips', 10, '10.00'), ...rows.slice(1)] }, blank: { rows } };
+  const C = Object.fromEntries(Object.entries(O).map(([k, o]) => [k, newCase({ ...o, rows: o.rows.map((x) => ({ ...x })) })]));
+  const plan = { copies: [['80', 'Bumper Clips', '80.00', '1', ''], CLIPS[0]] }; plan.twice = plan.copies;
+  let page = 0; Object.defineProperty(C.blank, 'fill', { get: () => (page++ ? 60000 : 400) });   // after the Save the price boxes never fill
+  const f = await startFake(step2Routes(C));
+  try {
+    const R = Object.fromEntries(await Promise.all(Object.keys(O).map(async (k) => [k, await f.run('addparts.mjs', [k, EXT, S, f.file(`man_${k}.json`, JSON.stringify(plan[k] || CLIPS)), 'save'])])));
+    const prices = (k) => C[k].rows.map((x) => `${x.name} ${(+x.price).toFixed(2)}`), said = (k) => R[k].out.split('\n').filter((l) => /^(prices put back|PRICE NOT PUT BACK) /.test(l)), note = (k) => `${k}: ${R[k].out}${R[k].err}`;
+    const RIGHT = ['Bumper Front 100.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Headlamp 250.00', 'Roof Moulding 120.00'];
+    assert.deepEqual(prices('moved'), RIGHT, note('moved')); assert.equal(C.moved.saves.det, 2);
+    assert.deepEqual(said('moved'), ['prices put back ["Fender Liner (page 10.00)","Headlamp [LH] 250.00 (page empty)","Roof Moulding 120.00 (page 250)"]'], note('moved'));
+    assert.match(R.moved.out, /^added 1 of 1 \(existing 1\)$/m); assert.match(R.moved.out, /^VERIFY 5 rows/m);
+    for (const k of ['still', 'again']) assert.deepEqual([said(k), prices(k), C[k].saves.det], [[], RIGHT, 1], note(k));   // nothing moved, or the row stands there already: no second Save
+    // a price that is not there after that Save either is named; the row with a catalogue price is listprice.mjs's
+    assert.deepEqual(said('lost')[1], 'PRICE NOT PUT BACK ["Fender Liner (page 10.00)","Roof Moulding 120.00 (page 250)"]', note('lost')); assert.equal(C.lost.saves.det, 2);
+    // two copies of one name: the new one stands before the old one, each keeps its own price
+    assert.deepEqual([said('copies').length, prices('copies')], [1, ['Bumper Front 100.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Bumper Clips 80.00']], note('copies'));
+    // the new row came out twice: which of the three must show 80.00 is not known, so nothing is written on a guess and the name is said
+    assert.deepEqual([said('twice'), prices('twice')], [['prices put back ["Fender Liner (page 10.00)"]', 'PRICE NOT PUT BACK ["Bumper Clips (page 10.00)"]'],
+      ['Bumper Clips 10.00', 'Bumper Clips 10.00', 'Fender Liner 0.00', 'Bumper Clips 0.00']], note('twice'));
+    // the price boxes never fill: no second Save on such a page and no VERIFY line, which apply_plan.py says on the case
+    assert.equal(C.blank.saves.det, 1, note('blank')); assert.doesNotMatch(R.blank.out, /^VERIFY/m); assert.match(R.blank.err, /the price boxes did not fill/);
+  } finally { await f.close(); }
+});
 test('setqty: saved, no fixed wait', () => est({}, async (f, c) => {
-  const r = await f.run('setqty.mjs', [ID, EXT, S, '{"Bumper":2}']); assert.equal(r.out.trim(), 'set Bumper Front=2', r.err); assert.deepEqual(c.rows.map((x) => x.qty), ['2', '1']); quick(r, 5.5);
+  const r = await f.run('setqty.mjs', [ID, EXT, S, '{"Bumper":2}']); assert.equal(r.out.trim(), 'set Bumper Front=2', r.err); assert.deepEqual(c.rows.map((x) => x.qty), ['2', '1']); quick(r, 7);
+}));
+test('setqty: a quantity the Save lost is written once more, one that is still not on the page is NOT SET', async () => {   // review 2026-12-22: it printed `set …` before the Save and never looked again
+  const go = (dropQty) => est({ dropQty }, async (f, c) => ({ ...await f.run('setqty.mjs', [ID, EXT, S, '{"Bumper":2,"Headlamp":1}']), c }));
+  const [once, twice] = await Promise.all([go(1), go(2)]);
+  assert.equal(once.out.trim(), 'set Bumper Front=2, Headlamp=1', once.err); assert.deepEqual([once.c.rows[0].qty, once.c.saves.det], ['2', 2]);
+  assert.equal(twice.out.trim(), 'set Headlamp=1\nNOT SET Bumper', twice.err); assert.deepEqual([twice.c.rows[0].qty, twice.c.saves.det], ['1', 2]);
+});
+test('setqty: a row left at 0 stays, of two keys the later one counts, what the page shows already is not saved again', () => est({ rows: [row('Bumper Front', { qty: '0' }), row('Hinge'), row('Hinge'), row('Hinge Cover')] }, async (f, c) => {
+  const Q = '{"Bumper Front":2,"Hinge":3,"Hinge#2":4,"Nothing":5}', said = 'set Hinge=3, Hinge=4\nNOT SET Nothing';
+  const r = await f.run('setqty.mjs', [ID, EXT, S, Q]); assert.equal(r.out.trim(), said, r.err); assert.deepEqual([c.rows.map((x) => x.qty), c.saves.det], [['0', '3', '4', '1'], 1]);
+  const again = await f.run('setqty.mjs', [ID, EXT, S, Q]); assert.equal(again.out.trim(), said, again.err); assert.equal(c.saves.det, 1);
 }));
 test('setcmt: saved and read back, no fixed wait', () => est({}, async (f, c) => {
   f.file('c.json', { 'Bumper Front': 'Lower', Nothing: 'x' });

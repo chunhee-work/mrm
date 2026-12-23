@@ -5,8 +5,9 @@
 //   the JSON: {CP,N,R,CM, manual:[[group,desc,price,qty,cmt]], qty:{name:n}, cmt:{name:text}, delete:[row names]}
 // Waits end on a condition (page loaded, button gone), not on fixed sleeps. The last line is `RESULT {json}`:
 //   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked, notOnPage, keptOther, labourNotTicked, rows:[7 fields as rows.mjs], cmt:[[name,comment]],
-//    empty:[...], noRow:[plan keys with no row], priceOff:[...], miscOff:[misc prices that did not stick], notDeleted:[...],
-//    deleted:[names of T.delete that had a row of exactly that name, now or in an earlier run (T.deleted)], total}
+//    empty:[...], noRow:[plan keys with no row], priceOff:[...], naOff:[rows with no catalogue price, not the plan's, that lost the price they had],
+//    miscOff:[misc prices that did not stick], notDeleted:[...], deleted:[names of T.delete that had a row of exactly that name on this run's page;
+//    T.deleted = names that only such a row may answer to: they are not given back], total}
 // ok=false or no RESULT line -> apply_plan.py runs the old chain for that case (every step of it skips what is already there).
 // Website repo (chunhee-work/mrm, 2026-12-06): used only with APPLYALL=1 (apply_plan.py). STAGE=sel does steps 1-2 only (tick +
 // read-back + Next), STAGE=det steps 3-5 only (details, read-back, total): apply_plan.py prices the manual rows by code
@@ -74,7 +75,7 @@ const clk=rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onc
 const mkey=(s)=>String(s).replace(/\s+/g,' ').trim().toLowerCase();
 const saveDetails=async()=>{const n0=navs;await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
   await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500});};
-let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],miscOff:[],notDeleted:[],deleted:[],total:null};
+let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],naOff:[],miscOff:[],notDeleted:[],deleted:[],total:null};
 try{
 if(DO_SEL){
 // ---------- 1 Select Parts: tick parts + labour + misc, Save, Thatcham ----------
@@ -200,13 +201,19 @@ await openDet();const d0=await readRows();let paint=await paintPopup();console.l
 // it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved): readRows' `man`.
 // playbook 07 "Same catalogue item needed twice": the manual copy takes the catalogue row's price
 // (2026-12-06 WYP5152 test: the planner priced the Door Striker copy 8.80, the catalogue row is 384.20); not with T.codePrices
-const grp=(a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0);const MP={},todo=[];
-{const cat={},ex={},pl={};d0.x.forEach((r,i)=>{const pr=d0.rows[i][2];if(r.man){const k=mkey(r.key);(ex[k]=ex[k]||[]).push({cmt:r.cmt,price:pr});}
-   else{const k=r.key.replace(/\s*\[.*$/,'').toLowerCase(),v=(r.list||pr||'').replace(/[^\d.]/g,'');if(parseFloat(v)>0&&!(k in cat))cat[k]=v;}});
+const grp=(a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0);const MP={},NP={},todo=[];
+// A new row moves the price boxes of the rows below it (playbook 08). A row with a catalogue price is put back from that price; the others from what they
+// showed before anything was added (review 2026-12-22): MP = manual rows by name, NP = catalogue rows without a price (N/A) by full name, in page order.
+// '0.00' = it had no price; null = not known, the page had not filled its boxes.
+{const cat={},ex={},pl={},nu=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0,filled=d0.x.every((r,i)=>!nu(r.list)||nu(d0.rows[i][2])),was=v=>nu(v)?v:filled?'0.00':null;
+ d0.x.forEach((r,i)=>{const pr=d0.rows[i][2];if(r.man){const k=mkey(r.key);(ex[k]=ex[k]||[]).push({cmt:r.cmt,price:was(pr)});}
+   else{const k=r.key.replace(/\s*\[.*$/,'').toLowerCase(),v=(r.list||pr||'').replace(/[^\d.]/g,'');if(parseFloat(v)>0&&!(k in cat))cat[k]=v;
+     if(!nu(r.list)){const f=mkey(d0.rows[i][4]);(NP[f]=NP[f]||[]).push(was(pr));}}});
  for(const m of (T.manual||[]).slice().sort(grp)){const k=mkey(m[1]);(pl[k]=pl[k]||[]).push(m);}
  for(const k in pl){const e=(ex[k]||[]).slice(),slot=pl[k].map(m=>{const j=e.findIndex(y=>m[4]&&y.cmt===String(m[4]));return j<0?null:e.splice(j,1)[0];});
   MP[k]=pl[k].map((m,j)=>{const s=slot[j]||e.shift();if(s)return s.price;const cp=T.codePrices?undefined:cat[k],p=cp||m[2];if(cp&&parseFloat(cp)!==parseFloat(m[2]))console.log('manual copy price',m[1],m[2],'->',cp);todo.push([m[0],m[1],p,m[3],m[4]]);return String(p==null?'':p);});}
- if(!todo.length)for(const k in MP)delete MP[k];}
+ for(const k in ex)if(!(k in pl))MP[k]=ex[k].map(y=>y.price);
+ if(!todo.length)for(const o of [MP,NP])for(const k in o)delete o[k];}   // nothing is added: no box moves, every row keeps the price it shows
 todo.sort(grp);let added=0;
 // The row never read "anything": manual rows added on this page are not saved (TBD5045, 3 of 3 lost). Save the paint, add them on a fresh page.
 if(todo.length&&paint.startsWith('man=')&&!/anything/.test(paint)){await saveDetails();lap('paint saved');await openDet();}
@@ -233,10 +240,11 @@ if(!/^(already|noPWEdit)$/.test(paint)&&(await page.evaluate(()=>((window.gPWM||
 // one function sets (write=true) and checks (write=false) every row by the same rules
 // EXACT (review 2026-12-22): the names to delete that had a row of exactly that name, on this page or in an earlier run of this plan (T.deleted,
 // apply_plan.py). Worked out again on the page after the delete, the same name took its bracketed twin, a part the plan wants.
-const EXACT=new Set(T.deleted||[]);
-const pass=async write=>{const o=await page.evaluate(({COND,MISC,T,MP,write,exact})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
+// HAD = those with such a row on this run's page: the only ones apply_plan.py may record as deleted (T.deleted also holds names no row had).
+const EXACT=new Set(T.deleted||[]),HAD=new Set();
+const pass=async write=>{const o=await page.evaluate(({COND,MISC,T,MP,NP,write,exact})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
   const box=(a,i)=>document.querySelector('[name='+a+i+']'),put=(e,v)=>{e.readOnly=false;e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));};
-  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],miscOff:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[]};
+  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],miscOff:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],naOff:[],del:[],had:[]};
   const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).replace(/\s+/g,' ').trim().toLowerCase();(man[k]=man[k]||[]).push(m);}// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
@@ -246,12 +254,12 @@ const pass=async write=>{const o=await page.evaluate(({COND,MISC,T,MP,write,exac
     return c;};
   // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row had it exactly
   const nameEl=i=>{const inp=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);return inp&&inp.tagName==='INPUT'?inp:td||inp;};
-  const exactW=new Set(exact);if(D.length)for(let i=1;i<=(+(document.querySelector('[name=PROWCNT]')||{}).value||0);i++){const e=nameEl(i);if(!e||!box('PPT',i))continue;const f=norm(e.tagName==='INPUT'?e.value:e.textContent);if(D.includes(f))exactW.add(f);}
-  const rows=[],cn={},mn={},n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;
+  const exactW=new Set(exact);if(D.length)for(let i=1;i<=(+(document.querySelector('[name=PROWCNT]')||{}).value||0);i++){const e=nameEl(i);if(!e||!box('PPT',i))continue;const f=norm(e.tagName==='INPUT'?e.value:e.textContent);if(D.includes(f)){exactW.add(f);o.had.push(f);}}
+  const rows=[],cn={},mn={},fn={},n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;
   for(let i=1;i<=n;i++){const pt=box('PPT',i),e=nameEl(i);if(!pt||!e)continue;
     const isIn=e.tagName==='INPUT',full=norm(isIn?e.value:e.textContent),key=norm(isIn?e.value:(e.childNodes[0]||{}).textContent),lk=key.toLowerCase();
     if(D.includes(full)||(D.includes(key)&&!exactW.has(key))){if(write)try{PQty(String(i),0);}catch(x){o.del.push('ERR '+full);continue;}o.del.push(full);continue;}
-    const r={i,pt,full,key,isMan:isIn||!!box('PPN',i),n:cn[key]=(cn[key]||0)+1};if(r.isMan){r.mn=mn[lk]=(mn[lk]||0)+1;const ml=man[lk];if(ml)r.m=ml[Math.min(r.mn,ml.length)-1];}rows.push(r);}
+    const r={i,pt,full,key,isMan:isIn||!!box('PPN',i),n:cn[key]=(cn[key]||0)+1};if(r.isMan){r.mn=mn[lk]=(mn[lk]||0)+1;const ml=man[lk];if(ml)r.m=ml[Math.min(r.mn,ml.length)-1];}else{const f=full.toLowerCase();r.fn=fn[f]=(fn[f]||0)+1;}rows.push(r);}
   const wq=new Map();for(const r of rows)if(r.m&&r.m[3])wq.set(r,[r.m[3],r.key]);
   // 2026-12-11 web WUH1984: qty keys 'Bumper Clips#1' / '#2' = the n-th row of that name in page order; review r5: exact name first, the prefix only when no row has that exact name
   for(const k of Object.keys(Q).sort((a,b)=>/#\d+$/.test(a)-/#\d+$/.test(b))){const h=k.match(/^(.*)#(\d+)$/),b=h?h[1]:k;let l=rows.filter(r=>r.key===b);if(!l.length)l=rows.filter(r=>r.key.startsWith(b));if(h)l=l.filter(r=>r.n===+h[2]);if(!l.length)o.noRow.push('qty '+k);for(const r of l)wq.set(r,[Q[k],k]);}
@@ -261,22 +269,22 @@ const pass=async write=>{const o=await page.evaluate(({COND,MISC,T,MP,write,exac
   for(const k in C){const h=k.match(/^(.*)#(\d+)$/);if(rows.filter(r=>r.key===(h?h[1]:k)).length<(h?+h[2]:1))o.noRow.push('cmt '+k);}
   for(const r of rows){const p=box('PDC',r.i);if(p&&!p.readOnly&&r.full&&write){put(p,cond(r.full));o.pdc++;}if(p&&!norm(p.value))o.empty.push(r.key+(p.readOnly?' (readonly)':''));
     const q=box('PBT',r.i),w=wq.get(r);if(q&&w){o.qtySet.push(r.key+'='+w[0]);if(num(q.value)!==num(w[0])){if(write){put(q,w[0]);if(q.onchange)q.onchange();}else o.qty.push(w[1]);}}
-    const tr=r.pt.closest('tr'),li=[...tr.querySelectorAll('td')].map(c=>c.innerText.trim()).find(t=>/^\d[\d,]*\.\d\d\s*F$/.test(t));const lp=li?li.replace(/[^\d.]/g,''):'';const wp=parseFloat(lp)>0?lp:r.isMan?(MP[r.key.toLowerCase()]||[])[r.mn-1]:'';
-    if(wp&&Math.abs(num(wp)-num(r.pt.value))>0.005){if(write){put(r.pt,wp);if(r.pt.onblur)r.pt.onblur();}else o.price.push(r.full);}
+    const tr=r.pt.closest('tr'),li=[...tr.querySelectorAll('td')].map(c=>c.innerText.trim()).find(t=>/^\d[\d,]*\.\d\d\s*F$/.test(t));const lp=li?li.replace(/[^\d.]/g,''):'';const own=parseFloat(lp)>0,wp=own?lp:r.isMan?(MP[r.key.toLowerCase()]||[])[r.mn-1]:(NP[r.full.toLowerCase()]||[])[r.fn-1];
+    if(wp&&Math.abs(num(wp)-num(r.pt.value))>0.005){if(write){put(r.pt,wp);if(r.pt.onblur)r.pt.onblur();}else{o.price.push(r.full);if(!own&&!r.m)o.naOff.push(r.full+(num(wp)?' '+wp:'')+' (page '+(r.pt.value||'empty')+')');}}
     const c0=wc(r);if(!c0||c0[0]==null)continue;const c=fixc(r.full,c0[0]);if(c!==String(c0[0]))o.alt[c0[1]]=c;let cm=document.getElementById('PCM'+r.i)||tr.querySelector('input.clsCmmt');
     if(!write){if(norm(cm?cm.value:'')!==norm(c)){if(c0[2])o.mcmt.push([c0[1],c]);else o.cmt.push(c0[1]);}continue;}
     // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): AddCmmt on a row that has a comment box may clear it -> the existing box, AddCmmt only when there is none
     if(!cm&&c!==''){try{cm=AddCmmt('P',String(r.i));}catch(x){}cm=cm||document.getElementById('PCM'+r.i);}
     if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmtSet.push(r.key+(r.isMan?' (manual)':''));}}
   if(write)o.misc=miscSet(misc);else o.miscOff=miscOff(misc);   // review 2026-12-22: the misc prices were never read back
-  o.exact=[...exactW];return o;},{COND,MISC,T,MP,write,exact:[...EXACT]});o.exact.forEach(x=>EXACT.add(x));R.deleted=[...EXACT];return o;};
+  o.exact=[...exactW];return o;},{COND,MISC,T,MP,NP,write,exact:[...EXACT]});o.exact.forEach(x=>EXACT.add(x));o.had.forEach(x=>HAD.add(x));R.deleted=[...HAD];return o;};
 const set=await pass(true);if(Object.keys(set.alt).length)console.log('comment from the row bracket',JSON.stringify(set.alt));
 console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.qtySet),'cmt',JSON.stringify(set.cmtSet),'deleted',JSON.stringify(set.del));if(set.noRow.length)console.log('no row for:',JSON.stringify(set.noRow));
 await saveDetails();lap('details saved');await openDet();let chk=await pass(false);
 const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.miscOff.map(x=>'misc '+x),...c.del.map(x=>'delete '+x)];
 if(off(chk).length){console.log('repair pass:',JSON.stringify(off(chk)));await pass(true);await saveDetails();lap('repair saved');await openDet();chk=await pass(false);}
 // ---------- 4 what the page says now ----------
-const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.miscOff=chk.miscOff;R.notDeleted=chk.del;
+const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.naOff=chk.naOff;R.miscOff=chk.miscOff;R.notDeleted=chk.del;
 if(!rd.rows.length)why.push('no rows after save');
 // the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);

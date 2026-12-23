@@ -115,6 +115,25 @@ class Record(unittest.TestCase):
                     self.assertTrue(replan.pairs_old(was, B)); self.assertTrue(replan.pairs_old(half, B)); self.assertEqual(replan.after(half, B, ticks(), ticks(B["CP"]))["pairs"], {})
             self.assertFalse(replan.pairs_old({**was, "pairs": {"qty": {}, "cmt": {}}}, plan([LAMP]))); self.assertFalse(replan.pairs_old({}, A))
 
+    # review 2026-12-23: every run ends with a read of the rows, so a person's value was the worker's own in the run after it
+    def test_what_a_person_typed_is_kept_in_the_record(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "ticked_TST1234.json"); A = plan([BUMPER], qty={"Bumper Front": "2"}); now = ticks([BUMPER])
+            was = {}; replan.note_typed(None, was, {"qty": {"Bumper Front": ["5"]}}); replan.note_typed(f, {}, {"rows": [["Bumper Clips", "20", ""]]}); self.assertEqual(os.listdir(t), [], "no record: the owner's own run")
+            replan.save(f, replan.after({}, A, ticks(), now)); was = replan.load(f); self.assertEqual(was["typed"], {})
+            replan.note_typed(f, was, {}); replan.note_typed(f, was, {"qty": {}}); self.assertEqual(replan.load(f)["typed"], {}, "nothing found")
+            replan.note_typed(f, was, {"qty": {"Bumper Front": ["5"]}}); replan.note_typed(f, was, {"qty": {"Bumper Front": ["5", "6"]}, "rows": [["Bumper Clips", "20", ""]]})
+            replan.note_typed(f, was, {"cmt": {"Bumper Front": ["cracked"]}, "rows": [["Bumper Clips", "20", ""]]})
+            all_ = {"qty": {"Bumper Front": ["5", "6"]}, "cmt": {"Bumper Front": ["cracked"]}, "rows": [["Bumper Clips", "20", ""]]}
+            self.assertEqual((was["typed"], replan.load(f)["typed"]), (all_, all_))
+            for rec in (replan.both(was, plan([LAMP])), replan.after(was, plan([LAMP]), now, ticks([LAMP])), replan.after(was, A, now, now)):
+                self.assertEqual(rec["typed"], all_, "every later run knows it")
+
+    def test_the_row_of_a_part_thatcham_added_goes_with_its_tick(self):   # review 2026-12-23: N on "Door Mirror RH (tts)" ticks the mirror itself
+        A = plan([BUMPER, LAMP]); was = replan.after({}, A, ticks(), ticks([BUMPER, LAMP, GRILLE])); self.assertEqual(was["added"]["CP"], [GRILLE])
+        self.assertEqual(replan.parts_off(was, plan([LAMP])), [BUMPER, GRILLE]); self.assertEqual(replan.parts_off(was, A), [], "the same plan again")
+        self.assertEqual(replan.parts_off(was, {**plan([LAMP]), "_auto": {"items": ["CP " + BUMPER, "CP " + GRILLE]}}), [], "manual rows by now")
+
     def test_the_line_tickall_prints(self):
         self.assertEqual(replan.before('ticked 1|0|0|0\nbefore {"CP":["10@1111"],"N":[],"R":[],"CM":[]}\noff 1|0|0|0\nat x'), ticks([BUMPER]))
         self.assertEqual(replan.before("STOP: x"), {}); self.assertEqual(replan.before('before {"CP":['), {}); self.assertEqual(replan.before(None), {})
@@ -159,6 +178,15 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.left(rows, A, B, now, seen=[man("Bumper Clips", "15"), man("Door Striker", cmt="Front RH")])[2], ["Bumper Clips", "Door Striker"])
         self.assertEqual(self.go(rows, A, B, now, seen=rows), ["=Bumper Clips#1", "=Door Striker#1"], "so it stood when the worker last read it: finish.py's own change")
         self.assertEqual(self.go([man("Door Striker")], A, B, now), ["=Door Striker#1"], "a comment that never stuck is no change")
+        found = {}; was = replan.after({}, A, ticks(), ticks()); replan.leftover(rows, was, B, now, LAB, [], found)
+        self.assertEqual(found, {"rows": [["Bumper Clips", "20", ""], ["Door Striker", "1", "Front RH, cracked"]]})
+        was["typed"] = found; self.assertEqual(replan.leftover(rows, was, B, now, LAB, rows)[::2], ([], ["Bumper Clips", "Door Striker"]), "also when the worker has read them since (review 2026-12-23)")
+
+    def test_the_row_of_a_part_thatcham_added_goes_too(self):
+        A, B = plan([BUMPER]), plan([LAMP]); was = replan.after({}, A, ticks(), ticks([BUMPER, GRILLE])); go = lambda now, rows: replan.leftover(rows, was, B, now, LAB)[0]
+        rows = [cat("Bumper Front"), cat("Grille Front [Upper]"), cat("Headlamp Assembly LH")]
+        self.assertEqual(go(ticks([LAMP]), rows), ["=Bumper Front#1", "=Grille Front [Upper]#1"])
+        self.assertEqual(go(ticks([LAMP, GRILLE]), rows), ["=Bumper Front#1"], "Thatcham ticked it again for the new plan's parts")
 
     def test_two_rows_of_one_name_and_the_new_plan_keeps_one(self):
         rear = ["100", "Door Striker", "8.80", "1", "Rear RH"]
@@ -218,6 +246,19 @@ class KeepTyped(unittest.TestCase):
     A = plan([BUMPER, LAMP], qty={"Bumper Front": "2"}, cmt={"Bumper Front": "Lower"})
 
     def go(self, rows, want, seen, f="qty", B=None, A=None): return replan.keep_typed(rows, want, f, replan.both({}, A or self.A), B or self.A, seen)
+
+    def test_it_stays_in_every_later_run(self):   # review 2026-12-23: the run that kept it reads the rows at its end
+        for f, mine, theirs in (("qty", "2", "5"), ("cmt", "Lower", "Lower, cracked")):
+            with self.subTest(f=f):
+                at = lambda v: [cat("Bumper Front", v)] if f == "qty" else [cat("Bumper Front", "1", v)]
+                was, found = replan.both({}, self.A), {}; self.assertEqual(replan.keep_typed(at(theirs), {"Bumper Front": mine}, f, was, self.A, at(mine), found), ({}, ["Bumper Front " + theirs]))
+                self.assertEqual(found, {f: {"Bumper Front": [theirs]}}); replan.note_typed(None, was, found)
+                again = lambda now, want=mine: replan.keep_typed(at(now), {"Bumper Front": want}, f, was, self.A, at(theirs))[1]
+                self.assertEqual(again(theirs), ["Bumper Front " + theirs]); self.assertEqual(again("9"), ["Bumper Front 9"], "typed over once more")
+                self.assertEqual(again(mine), [], "the worker's own value is back"); self.assertEqual(again(theirs, theirs), [], "the plan asks for the same now")
+        was["typed"] = {"qty": {"Headlamp Assembly LH": ["3"]}}; found = {}
+        self.assertEqual(replan.keep_typed([cat("Bumper Front", "3")], {"Bumper Front": "4"}, "qty", was, self.A, [cat("Bumper Front", "3")], found), ({"Bumper Front": "4"}, []), "another row's: this 3 is finish.py's own")
+        self.assertEqual(found, {})
 
     def test_a_value_the_worker_did_not_leave_there_stays(self):
         self.assertEqual(self.go([cat("Bumper Front", "5")], {"Bumper Front": "2"}, [cat("Bumper Front", "2")]), ({}, ["Bumper Front 5"]))

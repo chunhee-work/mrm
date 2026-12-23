@@ -31,6 +31,7 @@ export function newCase(o = {}) {
     twiceNew: 0,         // the first n details saves with new manual rows store them twice
     dropNew: 0,          // the first n details saves with new manual rows lose those rows
     dropCmt: 0, dropQty: 0, dropPaint: 0, dropMisc: 0,   // the first n details saves lose this
+    dropPrice: 0,        // the first n details saves without a new row lose the prices
     okSave: false,       // true: Save shows an OK box first, the form goes when it is pressed, and the box stays up until the new page is there
     ...o,
   };
@@ -102,13 +103,14 @@ ${pg}</script><form id=f method=post action="${esc(url('act_details', id))}"><in
 }
 function saveDetails(c, d) {
   if (d.popGap !== null && d.popGap !== undefined) c.popGap = d.popGap;
-  const out = [], lose = c.dropNew > 0 && d.rows.some((r) => r.isNew);
+  const out = [], hasNew = d.rows.some((r) => r.isNew), lose = c.dropNew > 0 && hasNew;
   if (lose) c.dropNew--;
   for (const r of d.rows) {
     if (lose && r.isNew) continue;
     if (r.del) continue;
     if (r.isNew) { const k = c.newRow === 'kept'; out.push({ g: +r.g, name: r.name, bracket: '', list: null, price: r.price, qty: r.qty, cond: k ? r.cond : '', cmt: k ? (r.cmt || '') : '', manual: true, part: '', fresh: true }); continue; }
-    const o = { ...c.rows.find((x) => x.id === +r.k), price: r.price, cond: r.cond };
+    const o = { ...c.rows.find((x) => x.id === +r.k), cond: r.cond };
+    if (hasNew || !(c.dropPrice > 0)) o.price = r.price;
     if (!(c.dropQty > 0)) o.qty = r.qty;
     if (r.cmt !== null && !(c.dropCmt > 0)) o.cmt = r.cmt;
     out.push(o);
@@ -119,7 +121,7 @@ function saveDetails(c, d) {
   if (c.shift && from >= 0) { const p = out.map((r) => r.price); for (let i = out.length - 1; i > from; i--) if (!out[i].fresh) out[i].price = p[i - 1]; }
   out.forEach((r) => delete r.fresh);
   c.rows = out; if (!(c.dropMisc > 0)) c.mrow = { ...c.mrow, ...d.misc }; if (!(c.dropPaint > 0)) c.paint = d.paint;
-  c.dropCmt--; c.dropQty--; c.dropPaint--; c.dropMisc--;
+  c.dropCmt--; c.dropQty--; c.dropPaint--; c.dropMisc--; if (!hasNew) c.dropPrice--;
 }
 
 export function step2Routes(cases) {

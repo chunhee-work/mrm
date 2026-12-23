@@ -69,6 +69,33 @@ class Sensors(unittest.TestCase):
             with self.subTest(k=k): self.assertEqual(self.go(**k), ([], k.get("qty", {}), {}))
 
 
+class Guard(unittest.TestCase):
+    """guard(): what has no photo goes, with its quantity and comment (review 2026-12-23)"""
+    CAT = {"cat": [["1@1", "11 [BRS] Bumper Rear Sensor (111)", ""], ["2@2", "11 [BFB] Bumper Front Bracket (222)", ""]]}
+
+    def go(self, manual=(), qty=None, cmt=None):
+        P = {"CP": ["1@1", "2@2"], "N": [], "R": [], "CM": [], "manual": [list(m) for m in manual], "qty": qty, "cmt": cmt}
+        out = side_guard.guard(P, self.CAT, ["Bumper Front", "Bonnet"]); return [l for _, l, _ in out], P
+
+    def test_the_quantity_and_comment_of_a_part_left_out_go_with_it(self):
+        gone, P = self.go([["50", "Rear Panel", "1", "1", ""]], {"Bumper Rear Sensor": 2, "Bumper Front Bracket": 2}, {"Bumper Rear Sensor#1": "Rear LH & Rear RH", "Rear Panel [x]": "a", "Bumper Front Bracket": "b"})
+        self.assertEqual((gone, P["CP"], P["manual"]), (["Bumper Rear Sensor", "Rear Panel"], ["2@2"], [])); self.assertEqual((P["qty"], P["cmt"]), ({"Bumper Front Bracket": 2}, {"Bumper Front Bracket": "b"}))
+
+    def test_a_name_that_is_still_planned_keeps_them(self):
+        P = {"CP": ["1@1"], "manual": [], "qty": {"Bumper Front Bracket": 2}, "cmt": None}; side_guard.guard(P, self.CAT, ["Bumper Front"]); self.assertEqual((P["CP"], P["qty"], P["cmt"]), ([], {"Bumper Front Bracket": 2}, None))
+        for none in (None, {}): self.assertEqual([self.go(qty=none, cmt=none)[1][f] for f in ("qty", "cmt")], [none, none])
+
+
+class Until(unittest.TestCase):
+    """until(): a script that broke on the way (no result line) is started once more, never a third time"""
+    def go(self, *answers):
+        n = []; o = side_guard.until(lambda: (n.append(1), answers[len(n) - 1])[1], r"^set\b"); return len(n), o
+
+    def test_it(self):
+        self.assertEqual(self.go("x\nset a=1"), (1, "x\nset a=1")); self.assertEqual(self.go("page did not load", "set a=1"), (2, "set a=1"))
+        self.assertEqual(self.go(None, "", "set a=1"), (2, "")); self.assertEqual(self.go("offset 1", "NOT set"), (2, "NOT set"))
+
+
 class Deletes(unittest.TestCase):
     """plan_deletes: the plan's "delete" as rows for delrow.mjs; keep = the parts the plan wants (cp_labels)"""
     D = ["Door Regulator Motor"]; TWIN, OTHER = "Door Regulator Motor [LHF & RHR same]", "Door Regulator Motor [RHF & LHR same]"

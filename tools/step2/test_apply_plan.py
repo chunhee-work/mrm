@@ -5,6 +5,7 @@ reads the ticks back with selcheck.mjs."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
+import replan  # noqa: E402
 MRM = '''import json, os
 OLD_COPIES_FIX = ""
 def old_select_parts_copies(): return []
@@ -12,12 +13,13 @@ def wait_login(*a, **k): return True
 def close_tabs_if_alone(*a, **k): pass
 def safe(*a, env=None, **k):
     n = os.path.basename(str(a[0])); open(os.environ["CALLS"], "a").write(json.dumps([n] + [str(x) for x in a[1:]]) + "\\n")
-    if n == "setcmt.mjs": return "VERIFY x -> y\\nVERIFYK " + open(str(a[-1])).read()   # every comment is on the page after the Save
     k = sum(1 for l in open(os.environ["CALLS"]) if json.loads(l)[0] == n)
     if n == "applyall.mjs": n += ":" + (env or {}).get("STAGE", "?")
     v = json.load(open(os.environ["ANSWERS"])).get(n, "")
     if isinstance(v, int): raise SystemExit(v)   # Merimen logged out: the real safe() ends the run with 75 on the worker
-    return v[min(k, len(v)) - 1] if isinstance(v, list) else v   # a list = one answer per call
+    v = v[min(k, len(v)) - 1] if isinstance(v, list) else v   # a list = one answer per call
+    if n == "setcmt.mjs" and not v: v = "VERIFY x -> y\\nVERIFYK " + open(str(a[-1])).read()   # every comment is on the page after the Save
+    return v
 run = safe
 '''
 LOOKUP = 'DATA, OTHER_TIER = "", "other"\ndef load(): return []\ndef ref_info(*a): return None\n'   # no reference prices: only the fixed ones
@@ -47,7 +49,7 @@ class Case(unittest.TestCase):
         one = None if result is None else {"ok": True, "sel": SEL, "cpStill": [], "notOnPage": [], **(sel or {})}
         json.dump({"applyall.mjs:sel": res(one), "applyall.mjs:det": head + "\n" + res(det), "tickall.mjs": "at x\nticked 1|1|0|0",
                    "selcheck.mjs": json.dumps({"sel": SEL, "miss": [], "gone": [], "n": 5}), "gonext.mjs": "at x", "rows.mjs": json.dumps(ROW), "estfill.mjs": "PDC filled",
-                   "addparts.mjs": "added 1", "setqty.mjs": "set Bumper Clips=15", "fillempty.mjs": "empty left 0", **(answers or {})}, open(f"{t}/answers.json", "w"))
+                   "addparts.mjs": "added 1 of 1 (existing 0)\nVERIFY 1 rows: x", "setqty.mjs": "set Bumper Clips=15", "fillempty.mjs": "empty left 0", **(answers or {})}, open(f"{t}/answers.json", "w"))
         e = {**os.environ, "HOME": t, "BATCH_DIR": f"{t}/batch", "CALLS": f"{t}/calls", "ANSWERS": f"{t}/answers.json", "APPLYALL": "1", "FINISH": "1",
              "MANUAL_PRICES": "off", "LABOUR_TABLE": "off", **(env or {})}
         e.pop("MRM_WORKER", None); self.env = {**e, "MRM_WORKER": "1"} if worker else e
@@ -73,6 +75,9 @@ class ApplyPlan(Case):
         self.assertEqual(self.fresh(), "TST1234"); self.assertEqual(self.js("state/sel_TST1234_mine.json"), SEL); self.assertEqual(self.js("state/rows_TST1234_now.json"), ROW)
         self.assertEqual(self.js("state/fresh_TST1234.json")["priceOff"], ["Bumper Front"])   # finish.py: nothing off = no listprice.mjs
         self.assertIn("applyall done in", out)   # the worker's landing check looks for "applyall done"
+        self.assertNotIn("PRICE NOT SET", out)
+    def test_a_row_without_a_catalogue_price_that_lost_its_own_is_said(self):
+        _, _, out = self.go({"ok": True, "naOff": ["Fender Liner 88.00 (page 172.80)"]}); self.assertIn('\nTST1234 MANUAL PRICE NOT SET: ["Fender Liner 88.00 (page 172.80)"]\n', out)
     def test_off_by_default_is_the_old_chain_only(self):
         n, _, out = self.go({"ok": True}, env={"APPLYALL": ""}); self.assertEqual(n, CHAIN, out); self.assertEqual(self.fresh(), "")
     def test_a_select_parts_save_not_confirmed_stops_the_case(self):
@@ -168,6 +173,31 @@ class ApplyPlan(Case):
         self.assertEqual(self.js("state/rows_TST1234_now.json"), json.loads(there))
         n, _, out = go(json.dumps(ROW)); self.assertEqual(n.count("addparts.mjs"), 2); self.assertEqual(out.count(line), 1)
         n, _, out = go(json.dumps(ROW), ""); self.assertEqual(n.count("addparts.mjs"), 1, "rows that could not be read prove nothing"); self.assertNotIn(line, out)
+    # review 2026-12-23: a page Merimen was slow to answer left the script without its result line, and one start was all it got
+    def test_a_script_that_came_to_no_result_is_started_once_more(self):
+        old = {"env": {"APPLYALL": ""}}
+        for s, slow, good in (("setqty.mjs", "page did not load", "set Bumper Clips=15"), ("setcmt.mjs", "page did not load", ""), ("fillempty.mjs", "Error: page.goto: Timeout 30000ms exceeded.", "empty left 0")):
+            with self.subTest(s=s):
+                n, _, out = self.go({"ok": True}, answers={s: [slow, good]}, **old); self.assertEqual(n.count(s), 2, out); self.assertNotIn("NOT SET", out); self.assertNotIn("not checked", out)
+                n, _, out = self.go({"ok": True}, answers={s: slow}, **old); self.assertEqual(n.count(s), 2, "never a third time")
+                self.assertEqual("(set" in out, s != "fillempty.mjs", out)   # QTY NOT SET Bumper Clips (setqty did not run) / APPLY comment NOT SET Headlamp (setcmt did not run)
+    def test_estimate_details_without_a_result_are_said_with_the_cause(self):
+        n, _, out = self.go({"ok": True}, env={"APPLYALL": ""}, answers={"estfill.mjs": "page.goto: Timeout 30000ms exceeded."}); self.assertEqual(n.count("estfill.mjs"), 2)
+        self.assertIn("\nTST1234 ESTIMATE DETAILS NOT SET: estfill.mjs gave no result (page.goto: Timeout 30000ms exceeded.)\n", out)
+        _, _, out = self.go({"ok": True}, env={"APPLYALL": ""}, answers={"estfill.mjs": ""}); self.assertIn("ESTIMATE DETAILS NOT SET: estfill.mjs gave no result (printed nothing)", out)
+    MAN = {"manual": [["40", "Bumper Clips", "2.50", "15", ""]], "cmt": {}, "qty": {}}
+    def test_what_adding_a_manual_row_did_to_the_prices_is_said(self):   # playbook 08: new rows move the price boxes of the rows below them
+        go = lambda *answers: self.go({"ok": True}, self.MAN, env={"APPLYALL": ""}, answers={"addparts.mjs": list(answers)})
+        ok = "added 1 of 1 (existing 0)\nVERIFY 2 rows: x"; note = "NOTE TST1234 PRICES NOT CHECKED after the manual rows were added (addparts.mjs did not finish)"
+        n, _, out = go(ok); self.assertEqual(n.count("addparts.mjs"), 1); self.assertNotIn("PRICE", out); self.assertNotIn("prices put back", out)
+        _, _, out = go('added 1 of 1 (existing 0)\nprices put back ["Grille Net 120.00 (page 55.00)"]\nVERIFY 2 rows: x'); self.assertIn('TST1234 prices put back ["Grille Net 120.00 (page 55.00)"]', out); self.assertNotIn("NOT", out)
+        _, _, out = go('added 1 of 1 (existing 0)\nPRICE NOT PUT BACK ["Grille Net 120.00"]\nVERIFY 2 rows: x'); self.assertIn('\nTST1234 MANUAL PRICE NOT SET: ["Grille Net 120.00"]\n', out)
+        n, _, out = go("added 1 of 1 (existing 0)\nError: the price boxes did not fill"); self.assertEqual(n.count("addparts.mjs"), 1, "it saved: never a second row"); self.assertIn(note, out)
+        n, _, out = go("", ok); self.assertEqual(n.count("addparts.mjs"), 2, "its tab was closed before it did anything"); self.assertNotIn(note, out)
+    def test_the_owners_own_second_run_adds_the_row_that_is_missing(self):   # addparts.mjs takes the first of a name in its list for the one that stands
+        two = [["100", "Door Striker", "8.80", "1", c] for c in ("Front RH", "Rear RH")]; page = lambda *cmts: json.dumps(ROW + [["Door Striker", "1", "8.80", "Bent", "Door Striker", "manual", c] for c in cmts])
+        n, _, out = self.go({"ok": True}, {**self.MAN, "manual": two}, env={"APPLYALL": "", "MANUAL_PRICES": "on"}, answers={"rows.mjs": [page("Rear RH"), page("Rear RH", "Front RH")]})
+        self.assertEqual(n.count("addparts.mjs"), 1, out); self.assertEqual([m[4] for m in self.js("s2/man_TST1234.json")], ["Rear RH", "Front RH"])
     # review 2026-12-22 (finding B1): a delete done by its exact row is kept for every later run of the same plan
     def test_exact_deletes_are_kept_for_the_next_run(self):
         self.go({"ok": True, "deleted": ["Door Regulator Motor"]}, {"delete": ["Door Regulator Motor", "Roof Rack"]})
@@ -307,7 +337,33 @@ class ChangedNames(Case):
         n, calls, out = self.then(P, {**now, "rows.mjs": json.dumps(mine)}); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (1, 1), out); self.assertNotIn("a person typed", out)
         typed = [row("Bumper Front", cmt="Lower, cracked"), row("Headlamp Assembly LH", qty="5"), *ALL[2:]]
         n, _, out = self.then(P, {**now, "rows.mjs": json.dumps(typed)}); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (0, 0), out)
-        self.assertIn('TST1234 kept the quantity a person typed: ["Headlamp Assembly LH 5"]', out); self.assertIn('TST1234 kept the comment a person typed: ["Bumper Front Lower, cracked"]', out)
+        said = ('TST1234 kept the quantity a person typed: ["Headlamp Assembly LH 5"]', 'TST1234 kept the comment a person typed: ["Bumper Front Lower, cracked"]')
+        for l in said: self.assertIn(l, out)
+        self.assertEqual(self.js("state/rows_TST1234_now.json"), typed, "and that is how the worker read the rows at the end")
+        for _ in range(2):   # review 2026-12-23: the run after that one took them for its own and wrote its values
+            n, _, out = self.again(); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (0, 0), out)
+            for l in said: self.assertIn(l, out)
+
+    # review 2026-12-23: "NOT TAKEN OFF" left both plans in the record, and the same plan once more took off what Thatcham had added for it
+    def test_a_row_a_person_changed_is_left_in_every_later_run_and_nothing_else_comes_off(self):
+        self.first(); mine = row("Bumper Clips", "manual", "20"); left = CLEAN[:1] + [mine] + CLEAN[1:]
+        named = 'TST1234 NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting): ["Bumper Clips"]'
+        n, _, out = self.second([ALL[1:2] + [mine] + ALL[3:], CLEAN[:1] + [mine] + ALL[3:], left], **{"selcheck.mjs": ticked([LAMP], ["Headlamp Assembly LH", "Fender Front LH"])["selcheck.mjs"]})
+        self.assertNotIn("delrow.mjs", n, out); self.assertIn(named, out)
+        r = self.rec(); self.assertEqual((r["plan"]["CP"], r["added"]["N"], r["manual"]), ([LAMP], ["Fender Front LH"], OLD["manual"] + NEW["manual"]))
+        now = ticked([LAMP], ["Headlamp Assembly LH", "Fender Front LH"], [LAMP], ["Headlamp Assembly LH", "Fender Front LH"])
+        for _ in range(2):
+            n, _, out = self.then(NEW, {**now, "rows.mjs": json.dumps(left)}); self.assertNotIn("delrow.mjs", n, out); self.assertIn(named, out)
+            self.assertNotIn("OFF", self.js("s2/apply_TST1234.json")); self.assertEqual(self.rec(), r)
+
+    def test_the_row_of_a_part_thatcham_added_goes_with_it(self):   # review 2026-12-23: N on "Door Mirror RH (tts)" ticks the mirror itself
+        MIR = "50@33333CCC"; cat = CATALOGUE + [[MIR, "LT0001 [All] Door Mirror RH (33333CCC)", ""]]; mir = row("Door Mirror RH")
+        go = lambda *rows, **k: (self.first(answers={**ticked([BUM, LAMP, MIR], ["Bumper Front"]), "rows.mjs": json.dumps(ALL + [mir])}), json.dump({"cat": cat}, open(f"{self.t}/mrm-bot/s2/cat_TST1234.json", "w")),
+                                 self.then(NEW, {**ticked(k.get("on", [LAMP]), NEW["N"], [BUM, LAMP, MIR], ["Bumper Front"]), "rows.mjs": [json.dumps(r) for r in rows]}))[-1]
+        n, calls, out = go(ALL[1:] + [mir], CLEAN[:1] + ALL[2:] + [mir], CLEAN)
+        self.assertEqual({c[0]: c for c in calls}["delrow.mjs"][4], "=Bumper Clips#1|=Door Mirror RH#1", out); self.assertIn("TAKEN OFF (only the earlier photo names needed it): Bumper Front, Door Mirror RH, Bumper Clips\n", out)
+        n, calls, out = go(ALL[1:] + [mir], CLEAN[:1] + ALL[2:] + [mir], CLEAN + [mir], on=[LAMP, MIR]); self.assertEqual({c[0]: c for c in calls}["delrow.mjs"][4], "=Bumper Clips#1", "it ticked the mirror again for the new parts: " + out); self.assertNotIn("NOT TAKEN OFF", out)
+        _, _, out = go(ALL[1:] + [mir], CLEAN[:1] + ALL[2:] + [mir], CLEAN + [mir]); self.assertIn('check before submitting): ["Door Mirror RH"]', out)
 
     def test_a_row_that_stood_for_both_sides_is_one_again_when_the_other_side_has_its_own(self):   # review 2026-12-22 (M11)
         A = {**NEW, "manual": [], "qty": {}, "cmt": {}}; B = {**A, "CP": [BUM, LAMP]}
@@ -348,6 +404,10 @@ class ChangedNames(Case):
     def test_with_applyall_on_the_changed_names_go_the_way_of_the_old_chain(self):
         self.first(env={"APPLYALL": "1"}); self.assertEqual(self.rec()["plan"]["CP"], [BUM, LAMP])
         n, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN]); self.assertNotIn("applyall.mjs", n); self.assertIn("delrow.mjs", n); self.assertIn("TAKEN OFF", out)
+
+    def test_with_applyall_on_a_pair_stands_until_the_parts_change(self):   # review 2026-12-23: the same plan again took the whole old chain and set the pair anew
+        self.first(env={"APPLYALL": "1"}); replan.note_pairs(f"{self.t}/batch/ticked_TST1234.json", {"Headlamp Assembly LH#1": "2"}, {})
+        n, _, out = self.again(); self.assertEqual(n, TWO, out); self.assertEqual(self.rec()["pairs"]["qty"], {"Headlamp Assembly LH#1": "2"})
 
     def test_the_price_record_follows_the_new_plan(self):   # else finish.py takes the worker's own delete for a person's, and the row is never added again
         env = {"APPLYALL": "", "MANUAL_PRICES": "on"}; self.first(env=env); prices = lambda: list(json.load(open(f"{self.t}/batch/manual_prices_TST1234.json"))["rows"])

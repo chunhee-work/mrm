@@ -332,7 +332,10 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     copy row is known: the row is priced by the other steps, is one to check, and is priced again by the next apply that adds it.
     A row that stands on the page keeps its recorded price and check: nobody writes another price on it (addparts.mjs only adds). The price
     a person typed on it since the last look is the row's price from now on, also when this run takes the row off and adds it again.
-    `replaced`: the names of the rows this run takes off itself (replan.rows_gone: another quantity or comment in this plan)."""
+    `replaced`: the names of the rows this run takes off itself (replan.rows_gone: another quantity or comment in this plan).
+    A plan made again may put a row in another group: the one record of that name no row of the plan has is its record (not that of a row a
+    person took off: the other group can be another part). "stood": the row was there before the worker had a record of it, its price is a
+    person's; "unread" of the file: this run did not see the page before it added rows."""
     manual = plan.get("manual") or []
     if not manual:
         old = load(batch, plate)
@@ -354,8 +357,10 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     here = _shares(known, page)
     for k, got in here.items():
         _take_typed(known[k], got)
+    asked = {key("manual", m[1], m[0]) for m in manual if isinstance(m, list) and len(m) > 1}
+    free = [k for k in here if k not in asked]
     keep = old if old.get("case_id") in (str(case_id), None) else {}   # r11: the person's hinge comments survive a rules change
-    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": keep.get("hinge", {}), "filled": keep.get("filled", {})}
+    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": keep.get("hinge", {}), "filled": keep.get("filled", {}), **({"unread": True} if unread else {})}
     for m in list(manual):
         if not isinstance(m, list) or len(m) < 2:
             continue
@@ -363,14 +368,19 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             m.append("" if len(m) != 3 else "1")
         k, off = key("manual", m[1], m[0]), norm(m[1]).lower() in anew
         agent = money(m[2])
-        prev = known.get(k)
+        moved = [x for x in free if _name(x) == _name(k)] if k not in known else []
+        at = moved[0] if len(moved) == 1 else k
+        if at in free:
+            free.remove(at)
+        prev = known.get(at)
         if prev and prev.get("settled") and not prev.get("applied") and prev.get("source") == "removed in Merimen" and norm(m[1]) not in nop:
             # a person took the row off: it is not added again on a later apply
             manual.remove(m)
             data["rows"].setdefault(k, prev)
             out(f"PRICE {plate} {m[1]}: removed by the person in Merimen, not added again")
             continue
-        stands = (unread or here.get(k)) and not off
+        stands = (unread or here.get(at)) and not off
+        stood = not off and bool(stands and prev.get("stood") if prev else _unclaimed(_name(k), here, page))
         if prev and not prev.get("applied") and (not prev.get("written") or (not stands and (not reuse or prev.get("unread")))):
             prev = None  # other rules now (review r10), or priced without the page's rows: priced again when this run adds the row
         if norm(m[1]) in nop:
@@ -399,6 +409,8 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             ent["unread"] = True
         if prev and prev.get("seen") and not off:   # a row the worker takes off itself is a new row next: not seen yet
             ent["seen"] = prev["seen"]
+        if stood:
+            ent["stood"] = True
         if prev and prev.get("settled") and prev.get("applied"):
             ent["applied"], ent["settled"] = res["price"], True
             if prev.get("twin_forced"):  # a full apply keeps the mark: the settled twin price is never forced a second time (r6)
@@ -423,13 +435,26 @@ def _name(k):
     return norm((k.split("|", 2) + [""])[1]).lower()
 
 
+def _prices(d, page) -> list:
+    """The prices of the manual rows of this name; same tolerance as missing_after_apply: case, spaces, Merimen's 45-character cut."""
+    return sorted(money(r["price"]) or "0.00" for r in page if (norm(r["full"]).lower() == d or r["name"].lower() == d[:45].strip())
+                  and r["kind"] in ("manual", None))
+
+
+def _unclaimed(d, here, page) -> list:
+    """The prices of the rows of this name that no recorded row has (here = _shares())."""
+    got = _prices(d, page)
+    for p in [p for k, ps in here.items() if _name(k) == d for p in ps]:
+        got.remove(p)
+    return got
+
+
 def _shares(rows, page) -> dict:
     """{key: the prices on the page of this recorded row}. Rows of one name (two groups, two copies) cannot be told apart on the page:
     first each takes its own price, then what is left; a row more than recorded is somebody else's."""
     out = {}
-    for d in dict.fromkeys(_name(k) for k in sorted(rows)):   # same tolerance as missing_after_apply: case, spaces, Merimen's 45-character cut
-        got = sorted(money(r["price"]) or "0.00" for r in page if (norm(r["full"]).lower() == d or r["name"].lower() == d[:45].strip())
-                     and r["kind"] in ("manual", None))
+    for d in dict.fromkeys(_name(k) for k in sorted(rows)):
+        got = _prices(d, page)
         mine = [k for k in sorted(rows) if _name(k) == d and not (rows[k].get("settled") and not rows[k].get("applied"))]   # a row a person took off has none
         out.update({k: [] for k in mine})
         for own in (True, False):
@@ -497,16 +522,20 @@ def not_landed(plan, rows, had=()):
     return off
 
 
-def settle(batch, plate, rows, *, out=print):
+def settle(batch, plate, rows, *, out=print, from_apply=False):
     """finish.py, at the end of every run: each recorded row against the page (any page order). A price a person typed over it settles it for
-    good, and so does a person who took a row off that needs a look; every other row that needs one is said (again). Returns their keys."""
+    good, and so does a person who took a row off that needs a look; every other row that needs one is said (again), and so is a row that
+    shows another price than the worker gave it. Returns their keys.
+    `from_apply`: apply() looked at the page earlier in this same run and took what a person had typed; another price now is one that moved when
+    the manual rows were added (playbook 08), never a person's (review 2026-12-23). Not when it could not read the page ("unread")."""
     data = load(batch, plate)
     page = page_rows(rows)
-    left = []
+    left, looked = [], from_apply and not data.get("unread")
+    stood = {_name(k) for k, e in (data.get("rows") or {}).items() if e.get("stood")}
     for k, got in sorted(_shares(data.get("rows") or {}, page).items()):
         ent = data["rows"][k]
         desc, written, was = k.split("|", 2)[1], ent.get("written") or "0.00", ent.get("settled")
-        new = _take_typed(ent, got)
+        new, own = not looked and _take_typed(ent, got), ent.get("applied") or written
         if not new and _why(ent) and not was:
             if page and not got and _seen(ent):
                 new = True
@@ -518,6 +547,9 @@ def settle(batch, plate, rows, *, out=print):
                 left.append(k)
                 price = next((p for p in got if p in ("0.00", written)), next(iter(got), written))
                 _say(plate, desc, f"{_why(ent)}, {price} on the estimate: {'type its price' if price == '0.00' else 'check it'}", out)
+        elif not new and got and own not in got and _name(k) not in stood:
+            left.append(k)
+            _say(plate, desc, f"not the price it was given ({own}), {got[0]} on the estimate: {'type its price' if got[0] == '0.00' else 'check it'}", out)
         if new:
             out(f"PRICE SETTLE {plate} {desc}: {ent['source']}, written {written}, page {got or 'none'}")
         if got:

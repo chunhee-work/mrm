@@ -120,7 +120,7 @@ def one(p):
         # plan #246 A: the manual prices a person should look at, against the page: said once per run (never a stop, owner 2026-12-22).
         # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price a person typed on the copy row
         R = R or rows(c, e)
-        manual_prices.settle(B, p, R, out=lambda l: print(l, flush=True))
+        manual_prices.settle(B, p, R, out=lambda l: print(l, flush=True), from_apply=os.environ.get("FINISH_FROM_APPLY") == "1")
     # R is what the page shows now (read above, or applyall's read-back with nothing changed since): fillprices takes the rows file
     # (ROWS_STATE) instead of a second read. A failed read is never written (the file is removed): fillprices then reads the page
     side_guard.save_rows(rf, R)
@@ -232,7 +232,7 @@ def one(p):
             if _key(x) in rq: x[1] = pair_q[at[id(x)]] = "2"
     if Q:
         DIRTY.add(p); replan.note_pairs(rec_f, pair_q, {})
-        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(Q)).strip(); out.append("; ".join(said) + ": " + (o[-240:] or json.dumps(Q)))
+        o = side_guard.until(lambda: safe("setqty.mjs", c, e, "session_base.txt", json.dumps(Q)), r"^set\b").strip(); out.append("; ".join(said) + ": " + (o[-240:] or json.dumps(Q)))
         ran = re.search(r"^set\b", o, re.M)   # as apply_plan.set_qty: without that line no quantity was set
         for k in (re.findall(r"^NOT SET (.+)$", o, re.M) if ran else Q):
             print(f"{p} quantity NOT SET {k.strip()}" + ("" if ran else " (setqty did not run)"), flush=True)
@@ -295,11 +295,21 @@ def one(p):
     rfix, rlines = regulator_rule(R)
     for l in rlines: print(f"{p} {l}", flush=True)
     fix.update(rfix)
+    # setcmt.mjs writes a row by the most exact of its keys ("=full#n", "=full", "name#n", "name") and says NOT SET for a key no row was written by.
+    # Review 2026-12-23: a manual qty-2 row whose own comment is written again has two, and the case said NOT SET for a comment that was there
+    for k in hk: fix.pop(k + "#1", None)   # the one row of that text: its comment is the hinge rule's, never the plan's
+    both, nf, nk, used, less = {**fpu, **fix}, {}, {}, {}, set()
+    for x in R:
+        ff, k = fk(x), _key(x); nf[ff] = nf.get(ff, 0) + 1; nk[k] = nk.get(k, 0) + 1
+        ks = [y for y in (f"{ff}#{nf[ff]}", ff, f"{k}#{nk[k]}", k) if y in both]; less.update(ks[1:])
+        if ks: used[at[id(x)]] = ks[0]
+    for k in less - set(used.values()): fix.pop(k, None)
+    pair_c = {a: v for a, v in pair_c.items() if both.get(used.get(a)) == v}   # only what is written: the plan's own comment is no pair's
     if fpu or fix:   # one save for all comments (2026-12-22: the side comments of Front Panel Upper had their own save)
         both = {**fpu, **fix}
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(both, open(f, "w"))
         DIRTY.add(p); replan.note_pairs(rec_f, {}, pair_c)
-        o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""
+        o = side_guard.until(lambda: safe("setcmt.mjs", c, e, "session_base.txt", f), r"^VERIFY")
         if fix: out.append("comments: " + json.dumps(fix, ensure_ascii=False))
         told = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o, re.M))
         unread = cmt_verify.unread(o)

@@ -39,10 +39,10 @@ def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", en
     return plan, [e["check"] for e in st.get("rows", {}).values() if e.get("check") and not e.get("settled")], lines, st
 
 
-def _settle(tmp_path, rows, plate="TST1"):
+def _settle(tmp_path, rows, plate="TST1", **kw):
     """-> (keys still to check, the PRICE CHECK lines, the rows of the batch file)"""
     lines = []
-    left = mp.settle(str(tmp_path), plate, rows, out=lines.append)
+    left = mp.settle(str(tmp_path), plate, rows, out=lines.append, **kw)
     return left, [x for x in lines if x.startswith("PRICE CHECK")], mp.load(str(tmp_path), plate).get("rows", {})
 
 
@@ -463,6 +463,75 @@ def test_a_price_that_stood_there_at_the_last_look_is_not_typed(tmp_path):
     _settle(tmp_path, [_row("Wiper Cowl", "17.00", "manual")])
     plan, _, _, st = _apply(tmp_path, COWL, [_row("Wiper Cowl", "17.00", "manual")], replaced=["Wiper Cowl"])
     assert plan["manual"][0][2] == "88.00" and not st["rows"]["manual|Wiper Cowl|10"].get("settled")
+
+
+def test_a_price_that_moved_while_the_worker_added_rows_is_not_a_persons(tmp_path):
+    """review 2026-12-23: a new manual row moves the price boxes of the rows below it (playbook 08). The look at the end of that run took the
+    neighbour's price for one a person had typed, settled it for good and lost a price a person really had typed."""
+    line = "PRICE CHECK TST1 Wiper Cowl: not the price it was given ({}), 1510.00 on the estimate: check it before submitting"
+    row, moved = lambda p: [_row("Wiper Cowl", p, "manual")], [_row("Wiper Cowl", "1510.00", "manual")]
+    _made(tmp_path)
+    _apply(tmp_path, COWL, row("88.00"))
+    for kw in ({"from_apply": True}, {}):   # said again by the finish-only run: that price stood there at its last look
+        left, said, st = _settle(tmp_path, moved, **kw)
+        assert left == ["manual|Wiper Cowl|10"] and said == [line.format("88.00")] and not st["manual|Wiper Cowl|10"].get("settled")
+    assert _settle(tmp_path, row("88.00"))[:2] == ([], [])   # put right by hand
+    left, said, st = _settle(tmp_path, row("95.00"))
+    assert said == [] and st["manual|Wiper Cowl|10"]["applied"] == "95.00"
+    _apply(tmp_path, COWL, row("95.00"))
+    left, said, st = _settle(tmp_path, moved, from_apply=True)
+    assert said == [line.format("95.00")] and st["manual|Wiper Cowl|10"]["applied"] == "95.00"
+    # apply() could not read the page: what a person typed before that run is found here, as before
+    _apply(tmp_path, COWL, row("95.00")); _settle(tmp_path, row("95.00"), from_apply=True)
+    _apply(tmp_path, COWL, [], unread=True)
+    left, said, st = _settle(tmp_path, row("91.00"), from_apply=True)
+    assert said == [] and st["manual|Wiper Cowl|10"]["applied"] == "91.00"
+
+
+def test_a_price_that_did_not_land_is_said_until_it_is_right(tmp_path):
+    """review 2026-12-23: apply_plan.py says it in the run that adds the row only; a run cut off there, or a later one, said nothing."""
+    _apply(tmp_path, COWL, [], lookup=_cowl("88.00"))
+    for _ in range(2):
+        left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual")])
+        assert said == ["PRICE CHECK TST1 Wiper Cowl: not the price it was given (88.00), 0.00 on the estimate: type its price before submitting"]
+    assert _settle(tmp_path, [_row("Wiper Cowl", "88.00", "manual")])[:2] == ([], [])
+    # two copies of one row, one still with the price of the worker: a person's change on one of them
+    two = [["10", "Wiper Cowl", "", "1", c] for c in ("LH", "RH")]
+    _apply(tmp_path / "b", two, [], lookup=_cowl("88.00"))
+    assert _settle(tmp_path / "b", [_row("Wiper Cowl", p, "manual") for p in ("95.00", "88.00")])[1] == []
+
+
+def test_a_row_that_stood_there_before_the_worker_is_not_said(tmp_path):
+    """A person had added the part by hand: addparts.mjs leaves it, its price is theirs."""
+    mine = [_row("Wiper Cowl", "95.00", "manual")]
+    for _ in range(2):   # the same plan again: still theirs
+        plan, _, _, st = _apply(tmp_path, COWL, mine, lookup=_cowl("88.00"))
+        assert st["rows"]["manual|Wiper Cowl|10"]["stood"] and _settle(tmp_path, mine, from_apply=True)[1] == []
+    # a second row of the name, added by the worker: which of the two is which the page does not say
+    two = [["10", "Wiper Cowl", "", "1", ""], ["50", "Wiper Cowl", "", "1", ""]]
+    _apply(tmp_path / "b", two, mine, lookup=_cowl("88.00"))
+    assert _settle(tmp_path / "b", mine + [_row("Wiper Cowl", "88.00", "manual")], from_apply=True)[1] == []
+    # taken off and added again by the worker: from then on it is the worker's row
+    _, _, _, st = _apply(tmp_path, COWL, mine, lookup=_cowl("88.00"), replaced=["Wiper Cowl"])
+    assert "stood" not in st["rows"]["manual|Wiper Cowl|10"]
+
+
+def test_a_row_the_new_plan_puts_in_another_group_keeps_its_record(tmp_path):
+    """review 2026-12-23: the record is kept by name and group; the photo names changed and the plan has the same row in another group."""
+    other = [["130", "Wiper Cowl", "", "1", ""]]
+    left, said, _ = _made(tmp_path, rows=3)
+    assert said and _settle(tmp_path, [_row("Wiper Cowl", "95.00", "manual")])[:2] == ([], [])
+    plan, checks, _, st = _apply(tmp_path, other, [_row("Wiper Cowl", "95.00", "manual")], lookup=_cowl("88.00", 3), replaced=["Wiper Cowl"])
+    assert plan["manual"][0][2] == "95.00" and checks == [] and list(st["rows"]) == ["manual|Wiper Cowl|130"] and st["rows"]["manual|Wiper Cowl|130"]["settled"]
+    # two rows of the name in the record: not known which one it is. One that the plan still has in its group is never taken
+    b, ent = str(tmp_path), {"written": "88.00", "applied": "95.00", "settled": True, "count": 1}
+    for rows, plan in (({"manual|Wiper Cowl|10": ent, "manual|Wiper Cowl|50": ent}, other), ({"manual|Wiper Cowl|10": ent}, COWL + other)):
+        mp.save(b, "TST1", {"case_id": "999", "rules_hash": mp.rules_hash(), "rows": rows})
+        plan, _, _, st = _apply(tmp_path, plan, [], lookup=_cowl("70.00"))
+        assert plan["manual"][-1][2] == "70.00" and not st["rows"]["manual|Wiper Cowl|130"].get("settled")
+    # a row a person took off says nothing about another group: it can be another part (front / rear)
+    mp.save(b, "TST1", {"case_id": "999", "rules_hash": mp.rules_hash(), "rows": {"manual|Wiper Cowl|10": {**ent, "applied": None, "source": "removed in Merimen"}}})
+    assert len(_apply(tmp_path, other, [], lookup=_cowl("70.00"))[0]["manual"]) == 1
 
 
 def test_the_last_price_a_person_typed_counts(tmp_path):

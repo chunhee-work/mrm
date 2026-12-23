@@ -231,7 +231,7 @@ def price_manual(p,c,e,P,C,rows=None):
         pn=side_guard.names_for(B,p,H)
         known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
         R0=_rows(c,e) if rows is None else rows   # no page rows = no copy-row prices: priced without them, one to check, and priced again by the next apply
-        P['_had']=_manual_names(R0)
+        P['_had'],P['_rows']=_manual_names(R0),R0
         manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,unread=not R0,replaced=P.get('_replaced') or ())
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
         if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
@@ -302,6 +302,7 @@ def det_lines(p,R):
     printed when the old chain runs after it: its own scripts set all of it again and say what is left."""
     for k in R.get('noRow') or []: print(p,'no row for:',k,flush=True)
     if R.get('miscOff'): print(p,'MISC PRICE NOT SET:',json.dumps(R['miscOff']),flush=True)
+    if R.get('naOff'): print(p,'MANUAL PRICE NOT SET:',json.dumps(R['naOff']),flush=True)   # a row with no catalogue price that a new row moved, as add_rows() says it
 def price_note(p,P,rows):
     """A manual row added in this run whose price on the page is not the one the code set: a note (both ways, applyall and the old chain)."""
     off=manual_prices.not_landed(P,rows,P['_had']) if '_had' in P else []
@@ -319,7 +320,7 @@ def sel_lines(p,R):
     if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
 def set_qty(p,c,e,Q):
-    o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(Q)); print('  qty',o.strip()[-120:])
+    o=side_guard.until(lambda: run('setqty.mjs',c,e,'session_base.txt',json.dumps(Q)),r'^set '); print('  qty',o.strip()[-120:])
     if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
         for k in Q: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
     for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
@@ -343,7 +344,7 @@ def copy_keys(C,manual,rows):
 def typed_stays(p,rows,want,f,was,P,seen):
     """Playbook 07: a quantity (f 'qty') or comment ('cmt') a person typed since the worker last read the rows (seen) is not written over."""
     if not (was and rows): return want
-    out,typed=replan.keep_typed(rows,want,f,was,P,seen)
+    found={}; out,typed=replan.keep_typed(rows,want,f,was,P,seen,found); replan.note_typed(P.get('_rec'),was,found)
     if typed: print(p,'kept the '+{'qty':'quantity','cmt':'comment'}[f]+' a person typed:',json.dumps(typed),flush=True)
     return out
 def set_cmt(p,c,e,P,only=None,rows=None,keep=None):
@@ -354,7 +355,7 @@ def set_cmt(p,c,e,P,only=None,rows=None,keep=None):
     C=copy_keys(C,P.get('manual') or [],lambda: rows or _rows(c,e))
     if keep: C=keep(C)
     if not C: return
-    json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
+    json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=side_guard.until(lambda: run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'),r'^VERIFY'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
     for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
     told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
     if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
@@ -366,9 +367,21 @@ def set_cmt(p,c,e,P,only=None,rows=None,keep=None):
     else:   # review r20: a comment the page does not show after the Save did not land
         for k in cmt_verify.missing(C,o):
             if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
+def add_rows(p,c,e,M):
+    """addparts.mjs: the manual rows the page does not have yet. Started once more when it printed nothing (2026-11-12 batch 11: TCH1133/VGL7278 came
+    back 'manual []', the tab closed by another run). It puts back the prices the new rows moved (review 2026-12-22); a price that did not go back,
+    or a run that broke after its Save, is a note: finish.py looks only at the rows with a catalogue price. -> its "added" line"""
+    json.dump(M,open(f'{H}/s2/man_{p}.json','w'))
+    o=side_guard.until(lambda: run('addparts.mjs',c,e,'session_base.txt',f'{H}/s2/man_{p}.json','save'),r'^added \d'); L=o.splitlines()
+    for l in L:
+        if l.startswith('prices put back '): print(p,l[:300],flush=True)
+        if l.startswith('PRICE NOT PUT BACK '): print(p,'MANUAL PRICE NOT SET:',l.split(' BACK ',1)[1],flush=True)
+    ok=[l for l in L if l.startswith('added ')][:1]
+    if ok and not any(l.startswith('VERIFY') for l in L): print('NOTE',p,'PRICES NOT CHECKED after the manual rows were added (addparts.mjs did not finish)',flush=True)
+    return ok
 def fill_and_read(p,c,e,P,fill=True):
     def fillempty():
-        o=run('fillempty.mjs',c,e,'session_base.txt')
+        o=side_guard.until(lambda: run('fillempty.mjs',c,e,'session_base.txt'),r'empty left \d')
         if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     if fill: fillempty()
     R=_rows(c,e)
@@ -377,8 +390,7 @@ def fill_and_read(p,c,e,P,fill=True):
         # Only when the page has fewer manual rows than the plan: a row Merimen stores in other words would be billed twice
         on_page=sum(1 for r in manual_prices.page_rows(R) if r['kind']=='manual')
         if on_page<len(P['manual']) and manual_prices.missing_after_apply(P,R,plate=p,out=lambda l: None):
-            json.dump(replan.standing_first(R,P),open(f'{H}/s2/man_{p}.json','w'))
-            run('addparts.mjs',c,e,'session_base.txt',f'{H}/s2/man_{p}.json','save'); fillempty(); R=_rows(c,e) or R
+            add_rows(p,c,e,replan.standing_first(R,P)); fillempty(); R=_rows(c,e) or R
         manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
     side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
     price_note(p,P,R)
@@ -395,29 +407,33 @@ def take_off(p,c,e,P,was,R,lab,seen,b4):
     estimate follows (replan.py): the quantities and comments only the earlier plan gave (or finish.py, for a row that stood for both sides),
     then its rows. Deleted once more by itself. A note
     on the case: what is still there or still ticked then, and a row of the earlier plan that a person changed (it is left alone).
-    -> (nothing of the earlier plan is left, the rows as they are now)"""
+    -> (the earlier plan's manual rows that are left, [] = nothing is; None = the record must keep all of the earlier plan, the rows as they are now)"""
     U=replan.undo(R,was,P)
     if U['qty']: set_qty(p,c,e,U['qty'])
     if U['cmt']: set_cmt(p,c,e,{'cmt':U['cmt']})
     if U['qty'] or U['cmt']: R=_rows(c,e)
-    now,name=P['_now'],lambda k: k[1:].rpartition('#')[0]
-    first,of,typed=replan.leftover(R,was,P,now,lab,seen); keys=first
+    now,name=P['_now'],lambda k: k[1:].rpartition('#')[0]; parts=replan.parts_off(was,P); mans=replan.rows_gone(was,P); found={}
+    first,of,typed=replan.leftover(R,was,P,now,lab,seen,found); keys=first; replan.note_typed(P.get('_rec'),was,found)
     for _ in range(2):
         if not keys: break
         o=run('delrow.mjs',c,e,'session_base.txt','|'.join(keys)); print('  delrow',[l[:300] for l in o.splitlines() if l.startswith('deleted rows')][-1:])
         R=_rows(c,e); keys=replan.surplus(R,of)
     left=[name(k) for k in keys]
     if not R:   # nothing is known to be gone: every row the earlier plan had
-        left=[lab.get(v,v) for v in replan.minus(P['_gone'],now)['CP']]+[m[1] for m in replan.rows_gone(was,P)]
+        left=[lab.get(v,v) for v in parts if v not in now['CP']]+[m[1] for m in mans]
         if left: left.append('(rows unreadable after the delete)')
-    came=replan.minus(replan.common(P['_gone'],b4),now)['CP']   # the ticks that were there and are off now; a row Merimen took away with them needs no delete
+    came=[v for v in parts if v in (b4.get('CP') or []) and v not in now['CP']]   # the ticks that were there and are off now; a row Merimen took away with them needs no delete
     off=[n for n in dict.fromkeys([lab.get(v,v) for v in came]+[name(k) for k in first]) if n not in left]
     if off: print(p,'TAKEN OFF (only the earlier photo names needed it):',', '.join(off),flush=True)
     still=replan.common(P['_gone'],now)
     left+=typed+[lab.get(v,v) for v in still['CP']]+['N '+l for l in still['N']]+['R '+l for l in still['R']]+still['CM']
     if left: print(p,'NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting):',json.dumps(left),flush=True)
     if '_had' in P: P['_had']=_manual_names(R)
-    return bool(R) and not left,R
+    # review 2026-12-23: only manual rows are left (Merimen kept them, or a person changed them): the record keeps just those. With both plans in
+    # it the same plan once more took off what Thatcham had added for it and a part a person had ticked again
+    kind={r.key:r.kind for r in replan.page(R)}; same=lambda n: ' '.join(str(n).split()).lower(); rest=[m for m in mans if same(m[1]) in {same(n) for n in left}]
+    only=R and not any(still.values()) and all(kind.get(k)!='catalogue' for k in keys) and {same(n) for n in left}<={same(m[1]) for m in rest}
+    return (rest if only else None),R
 SMALL=('empty conditions: ','qty not saved: ','comment not saved: ')   # each is put right by one script on the details page
 def short_repair(p,c,e,P,R):
     """2026-12-22: parts, labour, manual rows and paint are saved and read back; only conditions / quantities / comments did not stick ->
@@ -478,7 +494,7 @@ def one(p):
     if lost: auto_manual(p,P,C,['CP '+v for v in lost],[])   # no name in the catalogue: a printed note, the photo stays an ADD? line of the final checks
     # the photo names changed after the parts were ticked (replan.py): what only the earlier plan needed is taken off. The worker only: the
     # owner's own runs keep no record, so nothing is taken off there
-    rec=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P) or replan.pairs_old(was,P)
+    rec=P['_rec']=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P) or replan.pairs_old(was,P)
     seen=replan.last_read(f'{H}/state/rows_{p}_now.json',was)   # before this run writes the file
     P['_gone'],P['_off']=replan.gone(was,P),replan.off(was,P); P['_replaced']=[m[1] for m in replan.rows_gone(was,P)]   # manual rows this run takes off
     if more and not (P['CP'] or P.get('manual')):   # the record keeps both plans, so a later plan with parts takes this one's leftovers off
@@ -486,7 +502,9 @@ def one(p):
     replan.save(rec,replan.both(was,P))
     def ticks(): json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),**off_of(P)},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     ticks(); one_tab=applyall_on() and not more   # applyall.mjs takes nothing off
-    if one_tab and applyall(p,c,e,P,C): return
+    if one_tab and applyall(p,c,e,P,C):
+        if (r:=replan.load(rec)): replan.save(rec,{**r,'pairs_for':replan._parts(P)})   # what finish.py sets for both sides on one row belongs to these parts
+        return
     if (P.get('_auto') or {}).get('items'):
         # review round 11: applyall's sel stage made manual rows of some parts and its det stage failed: the old chain must not tick
         # those parts again (Merimen may keep the tick this time: catalogue row + manual row = billed twice)
@@ -509,15 +527,13 @@ def one(p):
         if not gonext(p,c,e): return
         R=_rows(c,e)
     price_manual(p,c,e,P,C,R)
-    done,R=take_off(p,c,e,P,was,R,lab,seen,b4) if more else (not P.get('_empty'),R)
-    replan.save(rec,replan.after(was,P,b4,P['_now']) if done else replan.both(was,P,b4,P['_now']))   # not all of it is off: the record keeps both plans, so a later run (other names, or put back) tries again
+    rest,R=take_off(p,c,e,P,was,R,lab,seen,b4) if more else (None if P.get('_empty') else [],R)
+    new=replan.both(was,P,b4,P['_now']) if rest is None else replan.after(was,P,b4,P['_now'])   # not all of it is off: the record keeps both plans, so a later run (other names, or put back) tries again
+    if rest: new['manual']=rest+new['manual']
+    replan.save(rec,new)
+    if R is None: R=P.get('_rows')   # no record (the first run, or the owner's own): the rows price_manual() read just now
     if R: P['manual']=replan.standing_first(R,P)
-    if P.get('manual'):
-        json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
-        for _try in range(2):   # 2026-11-12 batch 11: TCH1133/VGL7278 came back 'manual []' (tab closed by another run) -> retry once
-            o=run('addparts.mjs',c,e,'session_base.txt',f'{H}/s2/man_{p}.json','save'); ok=[l for l in o.splitlines() if 'added' in l][:1]
-            if ok: break
-        print('  manual',ok)
+    if P.get('manual'): print('  manual',add_rows(p,c,e,P['manual']))
     for _try in range(2):   # 2026-11-12: 'est []' = estfill died (page closed) -> PDC/misc/paint not set and the total is too low; retry once
         o=run('estfill.mjs',p,'session_base.txt','extmap_b4.json','v'); est=[l[:120] for l in o.splitlines() if 'set PDC' in l or 'PDC filled' in l][:2]
         if any('PDC filled' in l for l in est) and not (_try==0 and 'MISC PRICE NOT SET' in o): break   # review 2026-12-22: a misc price that did not stick is set once more
@@ -525,8 +541,9 @@ def one(p):
     for l in o.splitlines():
         if 'PAINT NOT SET' in l or 'MISC PRICE NOT SET' in l: print(l.strip()[:300],flush=True)   # review r14: a note on the ready event (mac_run)
     if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
-        for l in o.splitlines():
-            if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
+        bad=next((l.strip() for l in o.splitlines() if 'estimate details page did not load' in l),None)   # r18: not the after-Save check
+        if not bad and not est: bad='estfill.mjs gave no result ('+next((l.strip() for l in o.splitlines() if l.strip()),'printed nothing')+')'   # review 2026-12-22: a page without an answer (goto over 30 s) printed only its error
+        if bad: print(p,'ESTIMATE DETAILS NOT SET:',bad[:160],flush=True)
     T=_rows(c,e) if was and (P.get('qty') or P.get('cmt')) else None
     Q=typed_stays(p,T,P.get('qty') or {},'qty',was,P,seen)
     if Q: set_qty(p,c,e,Q)

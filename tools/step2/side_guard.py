@@ -112,7 +112,8 @@ def label(l):
 
 
 def guard(P, cat, names):
-    """Take out of plan P every CP / N / R / CM / manual line with no photo behind it. cat = {"cat": [[v, label, _]]}.
+    """Take out of plan P every CP / N / R / CM / manual line with no photo behind it, and the quantity and comment of a part that goes (else
+    the case says "NOT SET" for a part left out on purpose; review 2026-12-23). cat = {"cat": [[v, label, _]]}.
     Returns [(kind, label, reason)]. No names (files missing) -> nothing is taken out."""
     if not names:
         return []
@@ -138,6 +139,11 @@ def guard(P, cat, names):
         (out.append(("manual", m[1], r)) if r else keep.append(m))
     if "manual" in P:
         P["manual"] = keep
+    name = lambda n: base_name(re.sub(r"#\d+$", "", str(n))).lower()  # noqa: E731
+    gone = {name(l) for kind, l, _ in out if kind in ("part", "manual")} - {name(lab[v]) for v in P["CP"] if v in lab} - {name(m[1]) for m in keep if len(m) > 1}
+    for f in ("qty", "cmt"):
+        if gone and P.get(f):
+            P[f] = {k: v for k, v in P[f].items() if name(k) not in gone}
     return out
 
 
@@ -375,6 +381,16 @@ def plan_deletes(deletes, rows, done=(), keep=()):
     for d in deletes:
         out += [d] if d in exact else [] if d in done else [f for f in full if base_name(f) == base_name(d) and f.lower() not in kept]
     return list(dict.fromkeys(out))
+
+
+def until(go, mark, tries=2):
+    """What a script prints that only sets what it is told (quantities, comments, empty conditions: a second run adds nothing). Without its
+    result line (`mark`) it broke on the way, by a page that did not load or a closed tab: started once more (review 2026-12-22)."""
+    for _ in range(tries):
+        o = go() or ""
+        if re.search(mark, o, re.M):
+            break
+    return o
 
 
 # ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----

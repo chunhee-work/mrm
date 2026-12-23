@@ -65,6 +65,22 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.deepEqual(r.c.rows.filter((x) => x.list && Number(x.price) !== Number(x.list)), [], r.note);
     assert.deepEqual(r.c.rows.filter((x) => x.manual).map((x) => x.price), ['10.00', '10.00'], r.note);
   });
+  // review 2026-12-22: only rows with a catalogue price were put back; a row without one (N/A), or a manual row of a person, kept its neighbour's price
+  const NA = (name, price, o = {}) => ({ v: null, g: 50, name, bracket: '', list: null, price, qty: '1', cond: 'Bent', cmt: '', manual: false, part: '59', ...o });
+  const STOOD = () => [NA('Fender Liner', '88.00'), NA('Mirror Cover', '12.00'), NA('Mirror Cover', '14.00'), NA('Roof Moulding', ''), NA('Own Bracket', '33.00', { g: 60, manual: true, part: '' })];
+  test('a standing row without a catalogue price gets its own price back, or none', async () => {
+    const r = await apply({ manual: CLIPS }, { rows: STOOD() });
+    const price = (n) => r.c.rows.filter((x) => x.name === n).map((x) => Number(x.price || 0));
+    assert.equal(r.result?.ok, true, r.note);
+    assert.deepEqual(['Fender Liner', 'Mirror Cover', 'Roof Moulding', 'Own Bracket', 'Bumper Clips'].map(price), [[88], [12, 14], [0], [33], [10, 10]], r.note);
+    assert.deepEqual([r.result.priceOff, r.result.naOff, r.c.saves.det], [[], [], 2], r.note);
+  });
+  test('a price of such a row that does not go back is said; nothing is touched when no row is added', async () => {
+    const [a, b2] = await Promise.all([apply({ manual: CLIPS }, { rows: STOOD(), dropPrice: 99 }), apply({}, { rows: STOOD() })]);
+    assert.deepEqual([a.result?.naOff.length, a.result?.naOff[0]], [5, 'Fender Liner 88.00 (page 172.80)'], a.note);
+    assert.ok(a.result.priceOff.length > 5, a.note);
+    assert.deepEqual([b2.c.rows.filter((x) => !x.list).map((x) => x.price), b2.result?.naOff], [['88.00', '12.00', '14.00', '', '33.00'], []], b2.note);
+  });
   test('RESULT.rows is what rows.mjs reads (7 fields, after the last save)', async () => {
     const r = await apply({ manual: [CLIPS[0]], cmt: { 'Badge Bumper Front': '(TOYOTA)' } });
     const badge = r.result.rows.find((x) => x[0].startsWith('Badge')), clips = r.result.rows.find((x) => x[0] === 'Bumper Clips');
@@ -167,7 +183,13 @@ describe('applyall', { concurrency: 8 }, () => {
     const left = (c) => c.rows.filter((x) => x.name === 'Door Regulator Motor').map((x) => x.bracket);
     assert.deepEqual([left(r.c), r.result?.ok, r.result?.notDeleted, r.result?.deleted], [['LHF & RHR same'], true, [], ['Door Regulator Motor']], r.note);
     const r2 = await apply({ ...plan, deleted: r.result.deleted }, {}, r.id);
-    assert.deepEqual([left(r2.c), r2.result?.ok, r2.result?.notDeleted], [['LHF & RHR same'], true, []], r2.note);
+    assert.deepEqual([left(r2.c), r2.result?.ok, r2.result?.notDeleted, r2.result?.deleted], [['LHF & RHR same'], true, [], []], r2.note);
+  });
+  // review 2026-12-22: such a name came back as deleted, and finish.py then never took the row of another bracket away
+  test('a name only an exact row may answer to is not reported as deleted when no row had it', async () => {
+    const MOTOR = ['60@61', 'Door Regulator Motor', 'LHF & RHR same', '120.00'], old = { v: '60@62', g: 60, name: 'Door Regulator Motor', bracket: 'RHF & LHR same', list: '130.00', price: '130.00', qty: '1', cond: 'Bent', cmt: '', manual: false, part: '62' };
+    const r = await apply({ CP: [...ALL, MOTOR[0]], delete: ['Door Regulator Motor'], deleted: ['Door Regulator Motor'] }, { cat: [...CAT, MOTOR], rows: [old] });
+    assert.deepEqual([r.c.rows.filter((x) => x.name === 'Door Regulator Motor').length, r.result?.ok, r.result?.deleted], [2, true, []], r.note);
   });
   test('a delete with no row of exactly that name takes the bracketed row', async () => {
     const r = await apply({ delete: ['Badge Bumper Front'] });

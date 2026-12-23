@@ -203,6 +203,20 @@ class Finish(unittest.TestCase):
     def test_the_comment_of_a_manual_copy_never_goes_to_the_catalogue_row(self):
         R = [BUMPER, row("Grille Front [Upper]"), row("Grille Front", src="manual")]
         _, _, out = self.go(R, {"manual": [["40", "Grille Front", "8.80", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Grille Front#1": "Lower"}, out)
+    # review 2026-12-23: a manual row with quantity 2 whose own comment is written again also had a key of the pair rule: setcmt.mjs takes the exact
+    # one and says NOT SET for the other, so the case said a comment was missing that was there
+    def test_a_row_has_one_comment_key(self):
+        B = "Bumper Front Bracket"; W = {"MRM_WORKER": "1"}; man = lambda *c: {"manual": [["40", B, "8.80", "2", x] for x in c]}; cmts = lambda: self.js(f"s2/autocmt_{P1}.json")
+        pairs = lambda: (json.load(open(f"{self.t}/batch/ticked_{P1}.json")).get("pairs") or {}).get("cmt")
+        self.go([BUMPER, row(B, "2", src="manual")], man("Front LH & Front RH (Upper)"), env=W, ticked={"plan": {}}); self.assertEqual(cmts(), {f"={B}#1": "Front LH & Front RH (Upper)"}); self.assertFalse(pairs(), "the plan's comment is no pair's")
+        self.go([BUMPER, row(f"{B} [Outer]", "2"), row(B, "2", src="manual")], man("Front LH & Front RH (Upper)"), env=W, ticked={"plan": {}})
+        self.assertEqual(cmts(), {B: "Front LH & Front RH", f"={B}#1": "Front LH & Front RH (Upper)"}, "the catalogue row still needs the plain one"); self.assertEqual(pairs(), {f"{B}#1": "Front LH & Front RH"})
+        S = "Bumper Rear Sensor"; pos = {f"{S}#1": "Rear LH & Rear RH (Inner)", f"{S}#2": "Rear LH & Rear RH (Outer)"}
+        self.go([BUMPER, row(S, "2"), row(S, "2")], {"cmt": pos}); self.assertEqual(cmts(), pos)
+        H = "Door Front Hinge LH"; self.go([BUMPER, row(H, "2", src="manual")], {"manual": [["40", H, "8.80", "2", "both"]]}); self.assertEqual(cmts(), {f"={H}": "Upper LH & Lower LH"}, "the hinge rule's own")
+    def test_quantities_that_were_not_set_are_tried_once_more(self):   # its page had not loaded: one start was all it got
+        n, _, out = self.go([BUMPER, row("Bumper Clips")], answers={"setqty.mjs": ["page did not load", "set Bumper Clips=15"]}); self.assertEqual(n.count("setqty.mjs"), 2, out); self.assertNotIn("NOT SET", out)
+        n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": ["page did not load", 'VERIFYK {"=Front Panel Upper#1": [""]}']}); self.assertEqual(n.count("setcmt.mjs"), 2, out); self.assertNotIn("NOT SET", out); self.assertNotIn("not checked", out)
     # (D-N4) what could not be set or read is said with the plate: only then the worker shows it on the case
     def test_what_could_not_be_done_names_the_case(self):
         _, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]], answers={"cmtread.mjs": "NOTLOADED"}); self.assertIn(f"\n{P1} comment not checked", "\n" + out)
@@ -229,6 +243,12 @@ class Finish(unittest.TestCase):
         json.dump({**json.load(open(f"{self.t}/answers.json")), "rows.mjs": json.dumps([BUMPER, row("Grille Net", price="66.00", src="manual")])}, open(f"{self.t}/answers.json", "w"))
         _, _, out = self.again(); self.assertNotIn("PRICE CHECK", out)
         self.assertEqual(json.load(open(f"{self.t}/batch/manual_prices_{P1}.json"))["rows"]["manual|Grille Net|10"]["applied"], "66.00")
+    # review 2026-12-23: a price that moved while this run added rows was taken for one a person had typed
+    def test_another_price_at_the_end_of_an_apply_is_not_a_persons(self):
+        rec = {"manual|Grille Net|10": {"written": "66.00", "count": 1, "check": None, "seen": ["66.00"]}}; R = [BUMPER, row("Grille Net", price="1510.00", src="manual")]
+        got = lambda: json.load(open(f"{self.t}/batch/manual_prices_{P1}.json"))["rows"]["manual|Grille Net|10"].get("applied")
+        _, _, out = self.go(R, record=rec, env={"FINISH_FROM_APPLY": "1"}); self.assertIn(f"PRICE CHECK {P1} Grille Net: not the price it was given (66.00), 1510.00 on the estimate: check it before submitting", out); self.assertIsNone(got())
+        _, _, out = self.go(R, record=rec); self.assertNotIn("PRICE CHECK", out); self.assertEqual(got(), "1510.00", "a finish-only run: typed since the last look")
     def test_an_unclear_hinge_side_is_a_line_to_check(self):
         n, _, out = self.go([BUMPER, row("Door Front Hinge [RH Upper,LH Lower]")])
         self.assertIn(f"HINGE CHECK {P1} Door Front Hinge [RH Upper,LH Lower]: the door's side is unclear: write Upper / Lower and the side in its comment before submitting", out)

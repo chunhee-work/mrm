@@ -12,6 +12,8 @@ apply_plan.py takes it off, so the estimate ends as if the new plan had been the
   pairs    {"qty": {"Name#n": ...}, "cmt": {...}}: what finish.py set because ONE row stood for both sides (note_pairs), and pairs_for =
            the parts of the plan it was set for. A plan with other parts (also with only one more: the other side's own row) takes it
            back, and finish.py sets it again where it still fits
+  typed    {"qty": {name: [values]}, "cmt": {name: [values]}, "rows": [[name, quantity, comment], ...]}: what a person typed on a row
+           (note_typed). Every run ends with a read of the rows, so the last read tells a person's value from the worker's only once
   since    when the record was begun
 plan / added / others = {"CP": [catalogue values], "N": [labels], "R": [labels], "CM": [labels]}.
 While a run is under way it holds the earlier plan and the new one (a run cut off half way must still know both); the new one alone once
@@ -86,11 +88,15 @@ def _manual(d):
 
 
 # ---- the plan against the record ----
+def _auto(P):
+    """The parts of this plan that are manual rows by now (apply_plan.py auto_manual took them out of the ticks)."""
+    return [str(i)[3:] for i in _list(P.get("_auto"), "items") if str(i).startswith("CP ")]
+
+
 def gone(was, P):
     """The earlier plan's own ticks this plan does not have. Not one of them: what was ticked before the worker came, and a part of this
-    plan that is a manual row by now (apply_plan.py auto_manual took it out of the ticks)."""
-    auto = [str(i)[3:] for i in _list(P.get("_auto"), "items") if str(i).startswith("CP ")]
-    return minus(minus(was.get("plan"), was.get("others")), {**P, "CP": _list(P, "CP") + auto})
+    plan that is a manual row by now."""
+    return minus(minus(was.get("plan"), was.get("others")), {**P, "CP": _list(P, "CP") + _auto(P)})
 
 
 def off(was, P):
@@ -99,6 +105,12 @@ def off(was, P):
     if not any(gone(was, P).values()):
         return {}
     return minus(minus(plus(was.get("plan"), was.get("added")), was.get("others")), P)
+
+
+def parts_off(was, P):
+    """The parts whose estimate row goes with the tick: the earlier plan's own and what Thatcham added for them (review 2026-12-23: the row of a
+    door mirror it had ticked itself stayed on the claim, and nobody said so). Not a part that is a manual row by now."""
+    return [v for v in _list(off(was, P), "CP") if v not in _auto(P)]
 
 
 def rows_gone(was, P):
@@ -120,7 +132,10 @@ def changed(was, P):
 
 
 def _parts(P):
-    return hashlib.sha1(json.dumps([sorted(_list(P, "CP")), sorted(_row(m) for m in _manual(P))]).encode()).hexdigest()[:16]
+    """Which parts the plan has, for pairs_for. The same plan gives the same answer in every run: without the parts that are manual rows by now
+    (the next run does not tick them) and without the quantities of the manual rows (manual_prices.py can set them)."""
+    auto = _auto(P)
+    return hashlib.sha1(json.dumps([sorted(v for v in _list(P, "CP") if v not in auto), sorted(_row(m)[::2] for m in _manual(P))]).encode()).hexdigest()[:16]
 
 
 def pairs_old(was, P):
@@ -134,7 +149,7 @@ def both(was, P, before=None, now=None):
     plan, others = plus(was.get("plan"), P), plus(was.get("others"), minus(minus(before, was.get("plan")), was.get("added")))
     return {"plan": plan, "added": plus(was.get("added"), minus(minus(now, plan), others)), "others": others, "manual": rows_gone(was, P) + _manual(P),
             "qty": {**(was.get("qty") or {}), **(P.get("qty") or {})}, "cmt": {**(was.get("cmt") or {}), **(P.get("cmt") or {})},
-            "pairs": was.get("pairs") or {}, "pairs_for": was.get("pairs_for"), "since": was.get("since") or time.time()}
+            "pairs": was.get("pairs") or {}, "pairs_for": was.get("pairs_for"), "typed": was.get("typed") or {}, "since": was.get("since") or time.time()}
 
 
 def after(was, P, before, now):
@@ -142,7 +157,7 @@ def after(was, P, before, now):
     others = both(was, P, before)["others"]
     return {"plan": common(P, now), "added": minus(minus(now, P), others), "others": others, "manual": _manual(P),
             "qty": dict(P.get("qty") or {}), "cmt": dict(P.get("cmt") or {}), "pairs": {} if pairs_old(was, P) else was.get("pairs") or {},
-            "pairs_for": _parts(P), "since": was.get("since") or time.time()}
+            "pairs_for": _parts(P), "typed": was.get("typed") or {}, "since": was.get("since") or time.time()}
 
 
 def note_pairs(path, qty, cmt):
@@ -151,6 +166,25 @@ def note_pairs(path, qty, cmt):
     if rec and (qty or cmt):   # no record = the owner's own run, nothing is taken off there
         old = rec.get("pairs") or {}
         save(path, {**rec, "pairs": {"qty": {**(old.get("qty") or {}), **qty}, "cmt": {**(old.get("cmt") or {}), **cmt}}})
+
+
+def note_typed(path, was, found):
+    """What keep_typed() and leftover() found a person typed ({"qty": {name: [values]}, "cmt": ..., "rows": [...]}) goes into the record in use and
+    its file. Review 2026-12-23: at the end of the run the worker reads the rows again, so the run after it took the person's value for its own
+    and wrote over it."""
+    if not any((found or {}).values()):
+        return
+    old = was.get("typed") or {}
+    typed = {f: dict(old.get(f) or {}) for f in FIELDS}
+    for f in FIELDS:
+        for name, values in (found.get(f) or {}).items():
+            typed[f][name] = list(dict.fromkeys((typed[f].get(name) or []) + values))
+    had = [list(r) for r in old.get("rows") or []]
+    typed["rows"] = had + [r for r in found.get("rows") or [] if r not in had]
+    was["typed"] = typed
+    rec = load(path)
+    if rec:
+        save(path, {**rec, "typed": typed})
 
 
 def before(out):
@@ -212,15 +246,16 @@ def _pair(want, have):
     return hit
 
 
-def leftover(rows, was, P, now, lab, seen=()):
+def leftover(rows, was, P, now, lab, seen=(), found=None):
     """The rows only the earlier plan needed -> (delrow.mjs keys, {(name, kind): [(quantity, comment, goes)] of all rows of a name that loses
     one}, names of rows a person changed: they are left). lab = {catalogue value: full name}, now = what is ticked, seen = the rows as the
-    worker last read them.
+    worker last read them, found = filled with these rows for note_typed().
     A catalogue row goes with its part, never one of a part that is still ticked. A manual row goes when it stands as the plan had it (its
-    comment may be missing) or as the worker last read it; a row of that name that is neither is somebody else's."""
+    comment may be missing) or as the worker last read it; a row of that name that is neither is somebody else's, and stays that."""
     pg, go, left = page(rows), [], []
+    theirs = {(_same(n), _norm(q), _norm(c)) for n, q, c in (was.get("typed") or {}).get("rows") or []}
     on = [v for v in _list(now, "CP") if v in lab]
-    out = [v for v in gone(was, P)["CP"] if v in lab and v not in on]
+    out = [v for v in parts_off(was, P) if v in lab and v not in on]
     unknown, last = {r.name for r in pg if r.kind is None}, {(r.name, r.qty, r.cmt) for r in page(seen)}
     # rows.mjs calls a row manual when it has no part number, so a catalogue part without one is looked for there (not verified live)
     as_manual = lambda v: not str(v).partition("@")[2].strip() or _same(lab[v]) in unknown
@@ -241,10 +276,13 @@ def leftover(rows, was, P, now, lab, seen=()):
             r = mine[j]
             if i < len(keep):
                 continue
-            if (r.qty, r.cmt) in (want[i], (want[i][0], "")) or (r.name, r.qty, r.cmt) in last:
+            as_it_stands = (r.name, r.qty, r.cmt)
+            if as_it_stands[1:] in (want[i], (want[i][0], "")) or (as_it_stands in last and as_it_stands not in theirs):
                 go.append(r)
             else:
                 left.append(name_of(r))
+                if found is not None:
+                    found.setdefault("rows", []).append([name_of(r), r.qty, r.cmt])
     of = {(r.name, r.kind): [] for r in go}
     for r in pg:
         if (r.name, r.kind) in of:
@@ -321,26 +359,30 @@ def _pairs(was, f, name):
     return {_norm(v) for k, v in ((was.get("pairs") or {}).get(f) or {}).items() if re.sub(r"#\d+$", "", k) == name}
 
 
-def keep_typed(rows, want, f, was, P, seen):
+def keep_typed(rows, want, f, was, P, seen, found=None):
     """want = the quantities (f "qty") or comments ("cmt") to write -> (those without the rows a person typed another value on, names of these
-    rows). A person's value = the worker last read the row (seen) with another one, and it is neither the default nor one a plan of the
-    worker gives that row."""
+    rows). A person's value = the worker last read the row (seen) with another one, or an earlier run noted it (`typed` in the record); and it
+    is neither the default nor one a plan of the worker gives that row. found = filled with them for note_typed()."""
     pg, last, out, typed = page(rows), {}, {}, []
-    names = {r.first for r in pg}
+    names, theirs = {r.first for r in pg}, (was.get("typed") or {}).get(f) or {}
     for r in page(seen):
         last.setdefault(r.first, set()).add(getattr(r, f))
 
     def mine(r, v):
         ours = {_row(m)[1 if f == "qty" else 2] for m in _manual(was) + _manual(P) if _row(m)[0] == r.name}
         ours |= {_norm(x) for d in (was, P) for k, x in (d.get(f) or {}).items() if _hits(k, r, names, f == "qty")} | _pairs(was, f, r.first)
-        return r.first not in last or getattr(r, f) in {FIELDS[f], _norm(v)} | ours | last[r.first]
+        here = getattr(r, f)
+        return here in {FIELDS[f], _norm(v)} | ours or (here not in (theirs.get(r.first) or []) and (r.first not in last or here in last[r.first]))
 
     for k, v in want.items():
         hit = [r for r in pg if _hits(k, r, names, f == "qty")]
         if all(mine(r, v) for r in hit):
             out[k] = v
             continue
-        typed += [f"{r.first} {getattr(r, f)}" for r in hit if not mine(r, v)]
+        other = [r for r in hit if not mine(r, v)]
+        typed += [f"{r.first} {getattr(r, f)}" for r in other]
+        for r in other if found is not None else ():
+            found.setdefault(f, {}).setdefault(r.first, []).append(getattr(r, f))
         for r in hit:
             if mine(r, v) and f"{r.first}#{r.nth}" not in want:
                 out[f"{r.first}#{r.nth}"] = v
