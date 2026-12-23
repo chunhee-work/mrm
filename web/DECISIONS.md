@@ -48,6 +48,7 @@
 - The hairline round each part comes from a `<part>_line` node when the car file has one; if not, it is worked out once at load (edges that belong to one triangle only, chains shorter than 25 cm dropped).
 - The black flash seen on real graphics cards: every shader of ours ends in `capped( … )`, and the guards in `hdr.ts` stay. `reflections.ts` makes the reflections again when the browser took the graphics card away for a while; without it the car came back black.
 - Every shader and photo is made ready before the scene replaces the still picture. Made at the moment a thing first shows, they held the page up in the middle of a scroll (0.2 s on the test machine).
+- Nothing may lie on the car. On a phone held sideways (a wide window under 470 px high) the words reach further down, so there the car stands further off and lower at the hero, the form and the end (`render` in `index.ts`).
 - To check where things stand in another window size: open `/?still=1`, set `window.__setT(t, 0)` and read `window.__bayBoxes()` (car, form, ball and machine in fractions of the stage).
 
 ## Admin backoffice (plan: issue #4)
