@@ -106,8 +106,8 @@ def purge(case: dict, env=None) -> list[str]:
             pass
         except OSError:
             left.append(f)
-    for x in ("cases", "report", "uploads"):
-        f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
+    for x in ("cases.json", "report.json", "uploads.json", "report.json.tmp"):  # .tmp: phase_a.py was killed while it wrote the report
+        f = os.path.join(mac_plan.MRM_BOT, x.replace(".", f"_{cid}.", 1))
         try:
             os.remove(f)
             gone.append(f)

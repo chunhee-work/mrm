@@ -2,7 +2,7 @@
 // RED today: the timing asserts (fixed waits: 8 s first read of an empty list, 2.5 + 2 + 2.5 + 3 s per file). The others pin what must not change.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake, soon } from './fake.mjs';
+import { startFake, soon, sleep } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}; let f, seq = 100;
@@ -10,7 +10,7 @@ before(async () => { f = await startFake(docRoutes(cases)); });
 after(async () => { await f?.close(); });
 
 // one call = one json for the script: {PLATE: {cid, ext, files: [{path, fdesc}]}}; every plate gets its own case
-async function upload(specs, env = {}) {
+async function upload(specs, env = {}, started = null) {
   const job = {}, made = {};
   for (const [plate, fdescs, o = {}] of specs) {
     const cid = String(++seq);
@@ -18,11 +18,12 @@ async function upload(specs, env = {}) {
     job[plate] = { cid, ext: cid, files: fdescs.map((d, i) => ({ path: f.file(`${plate}_${i}.pdf`, '%PDF-1.4 fake'), fdesc: d })) };
   }
   const jf = f.file(`docs_${seq}.json`, job);
-  const r = await f.run('uploadpar.mjs', [specs.map((s) => s[0]).join(','), 'sess.txt', jf], env);
+  const r = await f.run('uploadpar.mjs', [specs.map((s) => s[0]).join(','), 'sess.txt', jf], env, started);
   const line = (p) => (r.out.split('\n').find((l) => l.startsWith(p + ':')) || '').trim();
   return { ...r, c: made, line, note: `\n${r.out}${r.err}` };
 }
 const plate = () => 'UP' + String(seq + 1);
+const popups = async (cid) => (await fetch(`${f.cdp}/json/list`).then((x) => x.json())).map((t) => t.url).filter((u) => u.includes('dsp_docupload') && u.includes(cid));
 
 describe('uploadpar', { concurrency: 4 }, () => {
   test('one file for a case without documents: confirmed by the row count, no 8 s wait for an empty list', async () => {
@@ -129,8 +130,20 @@ describe('uploadpar', { concurrency: 4 }, () => {
   });
   test('the upload popup of a confirmed file is closed', async () => {
     const p = plate(), cid = String(seq + 1), r = await upload([[p, ['DOC', 'RC']]]);
-    const open = (await fetch(`${f.cdp}/json/list`).then((x) => x.json())).map((t) => t.url).filter((u) => u.includes('dsp_docupload') && u.includes(cid));
-    assert.deepEqual(open, [], r.note);
+    assert.deepEqual(await popups(cid), [], r.note);
+  });
+  // review 2026-12-23: a popup that is left in the shared Chrome goes on with its file while the next run counts the documents
+  test('SIGTERM (the worker ends the run): the upload popup is closed first, the next file is not sent', async () => {
+    const p = plate(), cid = String(seq + 1); let child, open = [];
+    const under = (async () => {
+      for (let i = 0; i < 300 && !cases[cid]?.posts.length; i++) await sleep(100);
+      open = await popups(cid); child.kill('SIGTERM');
+    })();
+    const r = await upload([[p, ['DOC', 'RC'], { landMs: 3000 }]], {}, (x) => { child = x; }); await under;
+    assert.equal(open.length, 1, 'the popup was not open when the run was ended' + r.note);
+    assert.deepEqual(await popups(cid), [], 'the popup is still open' + r.note);
+    assert.equal(r.c[p].posts.length, 1, r.note);
+    assert.equal(r.code, 143, r.note);
   });
   test('two cases at once keep their own files and lines', async () => {
     const a = plate(), b = 'UP' + String(seq + 2), r = await upload([[a, ['DOC']], [b, ['DOC', 'RC']]]);

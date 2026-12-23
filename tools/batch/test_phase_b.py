@@ -189,10 +189,16 @@ class SeveralPlates(unittest.TestCase):
         json.dump(json.load(open(os.path.join(c.b, "data", P + ".json"))), open(os.path.join(c.b, "data", Q + ".json"), "w")); open(os.path.join(c.b, "ids.txt"), "a").write(f"{Q} 21 22\n")
         write(os.path.join(phase_b.H, "photoplan.json"), {x: [[os.path.join(c.b, x, n + ".jpg"), "T", n] for n in NAMES] for x in (P, Q)})
         for x in (P, Q): write(os.path.join(c.b, "report", f"final_{x}.json"), [{"src": n + ".jpg", "name": n} for n in NAMES])
+        if bad == "data": os.remove(os.path.join(c.b, "data", P + ".json"))
+        if bad == "half data": open(os.path.join(c.b, "data", P + ".json"), "w").write('{"case": {')
         def safe(script, *a, **k):
             x = a[0] if a[0] in self.did else next(p for p, i in ((P, "11"), (Q, "21")) if i == a[0]); self.did[x].append(script)
             if script != "chkorder.mjs": return "saved\n"
             if x == P and bad == "list": return "Error: net::ERR\n"
+            if x == P and bad == "late list": raise TimeoutError("900 s")
+            if x == P and bad == "after the upload":
+                if "3 photos: start" in c.out.getvalue(): raise TimeoutError("900 s")
+                return f"{x} photos 0 plan 5 mismatch 5 \n"
             if x == P and bad == "photos" and "3 photos: start" in c.out.getvalue(): raise TimeoutError("900 s")
             return f"{x} photos 5 plan 5 mismatch 0 \n"
         def sub(args, **kw):
@@ -207,10 +213,10 @@ class SeveralPlates(unittest.TestCase):
         self.assertEqual(x.exception.code, 1); self.out = c.out.getvalue(); return Q
 
     def test_one_that_cannot_go_on_does_not_take_the_other_with_it(self):
-        for bad in ("list", "final", "plan", "photos"):
+        for bad in ("data", "half data", "list", "late list", "final", "plan", "photos", "after the upload"):      # the 1st, 2nd, 4th and last: review round 4 (2026-12-23)
             Q = self.go(bad); self.assertRegex(self.out, rf"STOP: {P}.*", bad); self.assertNotRegex(self.out, rf"STOP: {Q}", bad)
             self.assertIn(f"4 {Q}: new names - | removed -", self.out, bad); self.assertIn(f"{Q} photos 5 plan 5 mismatch 0", self.out, bad)
-            if bad != "photos": self.assertNotIn(f"4 {P}:", self.out, bad)
+            if bad not in ("photos", "after the upload"): self.assertNotIn(f"4 {P}:", self.out, bad)
 
 
 class Merimen:
@@ -229,6 +235,7 @@ class Merimen:
         self.blank = 0          # so many reads draw the page without its photos
         self.late = False       # an upload runs over its time limit: nothing of it is seen yet
         self.over = None        # photos.py's own upload runs over its time limit after so many photos
+        self.closed = None      # an upload of Phase B reaches its limit after so many photos and closes its page
         self.sleeps = []
 
     def path(self, f): return os.path.join(self.b, P, f)
@@ -266,8 +273,12 @@ class Merimen:
             if not bad: self.list = [r for _, r in sorted(zip([J[str(i + 1)][1] for i in range(len(L))], self.list), key=lambda x: x[0])]
         self.write_(script, do=do); return f"rows {len(L)} bad {json.dumps(bad)}\n" + ("" if bad else "saved\n")
 
-    def run_(self, script, p, cid, ext, frm, to, win, timeout=0):
+    def run_(self, script, p, cid, ext, frm, to, win, timeout=0, env=None):
         assert (script, p, cid, ext) == ("uploadphotos.mjs", P, "11", "12")
+        assert int(env["MAX_S"]) == timeout - 60   # the script ends itself (and closes its page) before it would be killed
+        if self.closed is not None:   # so it did, after so many photos: the rest is not on its way
+            self.log.append(script); self.list += [[os.path.basename(f), n] for f, t, n in self.plan()[int(frm):int(frm) + self.closed]]
+            return "uploadphotos: its page is closed and nothing more is sent\nABORT batch (time limit reached, page closed)\n"
         if self.late: self.log.append(script); raise TimeoutError
         self.write_(script, [[os.path.basename(f), n] for f, t, n in self.plan()[int(frm):int(to)]]); return f"docs now {len(self.list)}\n"
 
@@ -353,6 +364,16 @@ class PhotoWork(unittest.TestCase):
         self.assertEqual(revise(m), {"new": ["A"], "removed": ["a"]})            # the second run is not told that no name changed (round 3: it was)
         m.run(); self.assertEqual(revise(m), {"new": [], "removed": []})
 
+    def test_a_name_that_changed_again_before_a_run_reached_its_end_is_told_both_times(self):
+        """review round 4 (2026-12-23), the owner's Mac: "removed a" only, and nothing at all when the first name came back, although the plan of the name
+        in between was on the estimate by then"""
+        revise = lambda m: json.load(open(os.path.join(m.b, f"revise_{P}.json")))
+        for last, want in (("B", {"new": ["B"], "removed": ["A", "a"]}), ("a", {"new": ["a"], "removed": ["A"]}), ("A", {"new": ["A"], "removed": ["a"]})):
+            m = Merimen(self.ABC); m.desk[0][1] = "A"; m.saved = False; m.run(); self.assertEqual(revise(m), {"new": ["A"], "removed": ["a"]})
+            m.desk[0][1] = last; m.saved = True; m.run(); self.assertEqual(revise(m), want); self.check(m)
+            m.run(); self.assertEqual(revise(m), {"new": [], "removed": []})      # that run reached its end
+            m.desk[0][1] = "C"; m.run(); self.assertEqual(revise(m), {"new": ["C"], "removed": [last]})
+
     def test_done_again_with_other_names(self):
         m = Merimen(self.ABC); m.desk[0][1] = "x"; m.run(); m.desk[0][1] = "y"; m.desk[1:3] = [["c.jpg", "c2"], ["b.jpg", "b"]]; m.run(); self.check(m)
 
@@ -392,6 +413,12 @@ class PhotoWork(unittest.TestCase):
         self.assertEqual(m.log.count("uploadphotos.mjs"), 1); self.check(m, [["a.jpg", "A"], ["c.jpg", "c"], ["d.jpg", "d"], ["e.jpg", "e"]], "photos 4 plan 5")
         m.list.append(["b.jpg", "b"]); m.run()                                                   # it lands after all: with its final name, and it stays at the end
         self.check(m, [["a.jpg", "A"], ["c.jpg", "c"], ["d.jpg", "d"], ["e.jpg", "e"], ["b.jpg", "b"]], "photos 5 plan 5"); self.assertIn("cannot be told by name, left as they are: ['b']", m.out.getvalue())
+
+    def test_an_upload_that_closed_its_page_at_its_limit_is_finished_by_the_next_run(self):
+        """review round 4 (2026-12-23): nothing of it is on its way any more, so the rest is sent by the run after it, each photo once"""
+        m = Merimen(self.ABC + ["f"], held=["a.jpg", "e.jpg", "f.jpg"]); m.desk[0][1] = "A"; m.closed = 1; m.run(); self.assertIn("time limit reached, page closed", m.out.getvalue())
+        self.check(m, [["a.jpg", "A"], ["b.jpg", "b"], ["e.jpg", "e"], ["f.jpg", "f"]], "photos 4 plan 6")
+        m.closed = None; m.run(); self.check(m); self.assertEqual(m.log.count("uploadphotos.mjs"), 2)
 
     def test_an_upload_of_photos_py_that_ran_over_its_time_is_never_sent_again_either(self):
         m = Merimen(self.ABC, held=[]); m.desk[0][1] = "A"; m.desk.append(["new.jpg", "n"]); m.over = 2; m.run(); self.assertNotIn("uploadphotos.mjs", m.log)

@@ -245,6 +245,27 @@ def _past_create(line: str) -> bool:
     return bool(m) and int(m.group(1)) >= 5
 
 
+TERM_WAIT = 3.0  # seconds a script has to end by itself after SIGTERM
+
+
+def _end_group(p: subprocess.Popen) -> None:
+    """Ends a script and all it started: SIGTERM, then SIGKILL for what is still there. A script that uploads closes its page in between
+    (closeOnTerm in tools/mrm-bot/waitready.mjs): a page left in the shared Chrome goes on sending, and the next run would send some of
+    its files a second time (review 2026-12-23)."""
+    import time as _t
+
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        until = _t.monotonic() + TERM_WAIT
+        while _t.monotonic() < until:
+            p.poll()
+            os.killpg(p.pid, 0)  # OSError: nothing of the group is left
+            _t.sleep(0.05)
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
@@ -275,17 +296,11 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
         if p.returncode < 0 or p.returncode in (LOGGED_OUT, CHROME_CHANGED):
             # killed from outside, or it stopped itself half way (a logout, or its Chrome went away while other threads of the batch
             # ran node scripts): nothing it started may go on without it (the job runs again beside them otherwise)
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except OSError:
-                pass
+            _end_group(p)
         t.join(30)
         return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        _end_group(p)
         p.wait()
         t.join(30)
         return 124, "".join(out) + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"

@@ -1,9 +1,15 @@
-import { chromium } from 'playwright-core'; import { readFileSync, statSync } from 'fs'; import { pollUntil } from './waitready.mjs';
+import { chromium } from 'playwright-core'; import { readFileSync, statSync } from 'fs'; import { pollUntil, closeAll, closeOnTerm } from './waitready.mjs';
 // WHY = the ABORT line of a stop whose reason is known; without one the line below tells whether any Start upload was pressed.
-const OPEN=new Set();let STARTED=false,WHY='';process.on('uncaughtException',async e=>{console.error('uploadphotos: '+String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log(WHY||(STARTED?'ABORT batch (crashed)':'ABORT batch (nothing sent)'));/* review r11/r12: photos.py reads the list again and resumes; registered first so a CDP connect or photoplan failure is caught too, and "nothing sent" only before any Start upload */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
+const OPEN=new Set();let STARTED=false,WHY='',SAID=false;closeOnTerm(OPEN);
+const stop=()=>{if(!SAID)console.log(WHY||(STARTED?'ABORT batch (crashed)':'ABORT batch (nothing sent)'));SAID=true;};
+process.on('uncaughtException',async e=>{console.error('uploadphotos: '+String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));stop();/* review r11/r12: photos.py reads the list again and resumes; registered first so a CDP connect or photoplan failure is caught too, and "nothing sent" only before any Start upload */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 // WIN (2026-12-22, optional): photos per upload window. The run then sends the plan in windows of WIN, one after the other, and reads the list once before and
 // once after (photos.py started this script anew for every 30 photos before). Without WIN: one window of up to 250, as before.
 const [,,PLATE,CID,EXT,FROM,TO,WIN]=process.argv;const LIM=+WIN>0?Math.min(+WIN,250):250;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
+// MAX_S (photos.py, phase_b.py) = the run's own time limit, a minute before the one its caller would kill it at: it says how far it got and closes its page
+let NOW=null,AT=0;   // the window that is sending: [page, first photo, photos], and how many photos of the plan are in before it
+if(+process.env.MAX_S>0)setTimeout(async()=>{WHY='ABORT batch (time limit reached, page closed)';console.error(`uploadphotos: ${PLATE} not done after ${process.env.MAX_S} s, its page is closed and nothing more is sent`);
+ if(NOW)await Promise.race([inOrder(...NOW),new Promise(r=>{setTimeout(r,3000);})]);else upTo(AT);await closeAll(OPEN,10000);stop();process.exit(1);},1000*process.env.MAX_S).unref();
 const ALL=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].slice(+FROM,+TO);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];
 const DV=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`;
@@ -67,7 +73,7 @@ const inOrder=async(page,s,B)=>{
 // said once: every photo before `at` is in, in the plan's order. FROM itself is such a count: photos.py starts only behind photos Merimen holds
 const upTo=(at)=>{if(order&&at)console.error(`uploadphotos: ${PLATE} finished in order: ${at}`);order=false;};
 for(const [s,B] of GROUPS){
- const at=FROM*1+s,tw=Date.now();let page,r;
+ const at=FROM*1+s,tw=Date.now();let page,r;AT=at;
  for(let first=true;;first=false){
   page=await ctx.newPage();OPEN.add(page);
   try{r=await prepare(page,s,B);break;}
@@ -79,12 +85,12 @@ for(const [s,B] of GROUPS){
  // review r12: only a form closed before any Start upload of this call sent nothing
  if(r.rows!==B.length||r.bad.length){upTo(at);console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close().catch(()=>{});await b.close();process.exit(0);}
  try{
-  STARTED=true;
+  STARTED=true;NOW=[page,s,B];
   await page.locator('button.start,button:has-text("Start upload")').first().click({force:true});
   // 900 s without one more finished photo (before: 900 s per window, then the run went on as if every photo were in)
   for(let left=-1,t=Date.now(),idle=0;;await page.waitForTimeout(300)){
    const st=await page.evaluate(()=>{const w=[...document.querySelectorAll('.template-upload')];return [w.length,w.filter(x=>{const b=x.querySelector('.start');return b&&!b.disabled;}).length];}).catch(()=>null);
-   if(!st){WHY='ABORT batch (upload state not read)';throw new Error(`window ${at}: the upload page could not be read`);}   // review r13: never taken for finished
+   if(!st){WHY||='ABORT batch (upload state not read)';throw new Error(`window ${at}: the upload page could not be read`);}   // review r13: never taken for finished
    const [n,unsent]=st;if(!n)break;
    // every row still here has a working Start button = none of them is being sent: end the run, photos.py goes on from Merimen's count
    if(unsent<n)idle=0;else if(!idle)idle=Date.now();else if(Date.now()-idle>=IDLE){WHY='ABORT batch (upload not finished)';throw new Error(`window ${at}: ${n} of ${B.length} photos were never sent (nothing under way for ${IDLE/1000} s)`);}
@@ -103,7 +109,7 @@ for(const [s,B] of GROUPS){
    if(!await gone(page)){WHY='ABORT batch (upload not finished)';throw new Error(`window ${at}: ${B.length-ok} of ${B.length} photos were refused`);}
   }
  }catch(e){await inOrder(page,s,B);throw e;}
- finally{await page.close().catch(()=>{});}
+ finally{NOW=null;AT=at+B.length;await page.close().catch(()=>{});}
  console.error(`uploadphotos: ${PLATE} window ${at}: ${B.length} photos in ${((Date.now()-tw)/1000).toFixed(1)} s`);
 }
 const p2=await ctx.newPage();OPEN.add(p2);

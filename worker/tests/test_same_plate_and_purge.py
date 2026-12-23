@@ -217,6 +217,7 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (b / "data" / "ABC1.json").write_text("{}")
     for x in ("cases", "report", "uploads"):
         (home / f"{x}_case1.json").write_text("{}")
+    (home / "report_case1.json.tmp").write_text('{"ABC1": {"dname": "A PERS')   # phase_a.py was killed while it wrote the report
     (home / "s2").mkdir()
     (home / "s2" / "cat_ABC1.json").write_text("{}")
     (home / "worker_batches" / "case2").mkdir()
@@ -230,7 +231,7 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (home / "creg_ABC1.png").write_bytes(b"png")
     (home / "rep_OTHER1.png").write_bytes(b"png")
     gone = mac_phase.purge({"id": "case1", "plate": "ABC1"}, env)
-    assert len(gone) == 8
+    assert len(gone) == 9 and not (home / "report_case1.json.tmp").exists()
     assert not (home / "rep_ABC1.png").exists() and not (home / "creg_ABC1.png").exists() and (home / "rep_OTHER1.png").exists()
     # only the duplicate guard's marks and the Step 2 plan guards stay (no customer details)
     assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "final_plan_ABC1.json", "ids.txt", "plan_applied_ABC1.txt", "ticked_ABC1.json"]

@@ -55,6 +55,15 @@ class NewIdsMac(unittest.TestCase):
     def test_no_record_and_a_second_accident_is_never_guessed(self):
         self.assertEqual(self.go(["AAA1"], ["AAA1 11 e1"], never={"AAA1"}), {})
 
+    def test_the_case_the_create_named_is_taken_and_no_other(self):
+        """review round 4 (2026-12-23): a colleague's new case of the same car was taken when it showed first, and two new ones were a STOP although the create had said which one is ours"""
+        self.before("AAA1", [])
+        with mock.patch.object(A, "MADE", {"AAA1": ("12", "e2")}):
+            self.assertEqual(self.go(["AAA1"], ["AAA1 14 e4", "AAA1 14 e4\nAAA1 12 e2"]), {"AAA1": ("12", "e2")}); self.assertEqual(self.reads, 1)      # 14 shows first: waited for
+            self.assertNotIn("STOP", self.out); self.assertIn("AAA1: case 12 is this batch's (the create named it); also new in the worklist: 14", self.out)
+            self.reads = 0; self.assertEqual(self.go(["AAA1"], ["AAA1 14 e4"]), {}); self.assertNotIn("STOP", self.out)      # it never shows: main() goes on with the numbers the create gave
+            self.assertEqual(self.go(["AAA1"], ["AAA1 14 e4\nZZZ9 12 e2"]), {"AAA1": ("14", "e4")})      # a number that is another plate's says nothing
+
 
 class Unsure(unittest.TestCase):
     """A plate whose Next may have gone out but whose result nobody knows: phase_a must say "a case may exist" (a case without an Adjuster
@@ -138,6 +147,17 @@ class CreateGo(unittest.TestCase):
             self.calls = []
             self.assertEqual(self.go(out), "STOP", out); self.assertEqual(len(self.calls), 1); self.assertIn("sync.sh install", self.out)
 
+    def test_a_copy_that_leaves_no_mark_before_next_is_never_started(self):
+        """review round 4 (2026-12-23): it knows the word "go", so nothing noticed it: a run cut off after Next left no trace and the next one made a second case"""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mrm-bot", "createpar2_sinar.mjs")) as f: ours = f.read()
+        self.assertIn(A.GO_MARK, ours)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(A, "H", d):
+            for text, end in ((ours, "ran"), (ours.replace(A.GO_MARK, "WK&&process.env.BATCH_DIR"), "STOP")):
+                with open(os.path.join(d, "createpar2_sinar.mjs"), "w") as f: f.write(text)
+                self.calls = []; r = self.go([self.F1, self.F2, self.S1, self.S2, self.OK1, self.OK2])
+                self.assertEqual(r if r == "STOP" else "ran", end); self.assertEqual(len(self.calls), int(end == "ran"))
+            self.assertIn("nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install", self.out)
+
     def test_a_wrong_workshop_stops_the_batch(self):
         bad = "NOTSENT workshop not matched: BBB2 rep=88888"
         self.assertEqual(self.go(["AAA1: " + bad, "BBB2: " + bad]), "STOP"); self.assertEqual(len(self.calls), 1); self.assertIn("STOP: workshop not matched", self.out)
@@ -177,17 +197,19 @@ class Step3(unittest.TestCase):
     class Reached(Exception):
         """step 5 was reached: the test ends here"""
 
-    def main(self, creates, lists, plates=("AAA1", "BBB2"), worker=False, marks=None, cut=0, cut_read=0):
-        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats); marks = files an earlier run left in the batch folder;
-        cut / cut_read = the whole run is killed in that create run / that worklist read"""
+    def main(self, creates, lists, plates=("AAA1", "BBB2"), worker=False, marks=None, cut=0, cut_read=0, beside=None):
+        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats); marks = files an earlier run left in the batch folder
+        (None = an empty file, a text = as it is); beside = the same for another website case's batch (folder web_other); cut / cut_read = the whole run is killed in that create run / that worklist read"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); runs, reads, sleeps = [], [], []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(H, "s2")): os.makedirs(x)
         with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump({"TOYOTA": [{"v": "1", "t": "VIOS"}]}, f)
         for p in plates:
             with open(os.path.join(b, "data", p + ".json"), "w") as f: json.dump({"case": {"veh": {"make": "TOYOTA"}, "workshopMatch": "Sinar"}, "report": {"veh": {}}}, f)
             open(os.path.join(b, "report", f"rows_{p}.json"), "w").close()
-        for name, what in (marks or {}).items():
-            with open(os.path.join(b, name), "w") as f: json.dump(what, f)
+        if beside: os.makedirs(os.path.join(d, "web_other"))
+        for folder, files in ((b, marks), (os.path.join(d, "web_other"), beside)):
+            for name, what in (files or {}).items():
+                with open(os.path.join(folder, name), "w") as f: f.write("" if what is None else what if isinstance(what, str) else json.dumps(what))
         def safe(name, *a, **k):
             if name == "createpar2_sinar.mjs": return run(name, *a)
             if name != "wl.mjs": raise self.Reached(name)
@@ -214,6 +236,7 @@ class Step3(unittest.TestCase):
             except self.Reached as e: end = "step 5"
             except KeyboardInterrupt: end = "killed"
             except SystemExit as e: end = f"exit {e.code}"
+            except OSError as e: end = e.strerror
         self.runs, self.reads, self.sleeps, self.out = runs, len(reads), sleeps, out.getvalue()
         self.marks = sorted(x for x in os.listdir(b) if x.startswith(("create_next_", "create_unsure_")))
         self.ids = None
@@ -265,6 +288,49 @@ class Step3(unittest.TestCase):
                                  (self.NOADJ + " extid=88", [[self.OTHER], [self.OTHER, "YYY8 7000001 88"]], "case 7000001, which is the one of YYY8")):
             self.assertEqual(self.main([S + [said]], lists, ("AAA1",)), "exit 1", self.out); self.assertEqual(self.ids, []); self.assertIn("STOP: AAA1 a case may exist", self.out); self.assertIn(why, self.out)
             self.assertTrue(os.path.exists(os.path.join(self.b, "create_unsure_AAA1")))
+
+    CUT = {"create_submitted_AAA1": None, "create_next_AAA1": 1}      # Next was pressed, then the disk was full: the mark is there and empty
+
+    def test_website_worker_a_mark_nobody_can_read_never_leads_to_a_second_submit(self):
+        """review round 4 (2026-12-23): the next run read it as "nothing was ever submitted", wrote a new mark whose list "before" held the new
+        case already, and sent the form again: two cases of one claim"""
+        for marks, size in ((self.CUT, 0), ({**self.CUT, "create_submitted_AAA1": '{"before": ["6'}, 14), ({**self.CUT, "create_submitted_AAA1": '"x"'}, 3), ({"create_next_AAA1": 1}, None)):
+            for lists in ([[self.OTHER]], [[self.OTHER, self.W1]]):      # its case shows or not: nobody knows which rows were there before
+                self.assertEqual(self.main([[self.DRY], [self.G.OK1]], lists, ("AAA1",), worker=True, marks=marks), "exit 1", self.out); self.assertEqual((self.runs, self.ids or []), ([], []))
+                self.assertIn("STOP: AAA1 not created again: an earlier submit of this batch did not report its result and the record of it cannot be read: a case may exist (playbook 02)", self.out)
+                self.assertEqual(self.marks, ["create_next_AAA1"]); f = os.path.join(self.b, "create_submitted_AAA1")
+                self.assertEqual(os.path.getsize(f) if os.path.exists(f) else None, size)      # and it is not written anew
+
+    def test_website_worker_a_mark_of_another_case_nobody_can_read_holds_the_plate(self):
+        go = lambda beside, lists=([self.OTHER], [self.OTHER, self.W1]): self.main([[self.DRY], [self.G.OK1]], lists, ("AAA1",), worker=True, beside=beside)
+        self.assertEqual(go(self.CUT), "exit 1"); self.assertEqual(self.runs, []); self.assertIn("STOP: AAA1 not created: another website case (web_other) pressed Create for this plate and its result is not known", self.out)
+        self.assertEqual(go({**self.CUT, "ids.txt": "AAA1 6500000 e9\n"}), "step 5", self.out); self.assertEqual((len(self.runs), self.ids), (2, [self.W1]))      # that batch has its case, and it is not open any more
+        self.assertEqual(go({**self.CUT, "ids.txt": "AAA1 6500000 e9\n"}, [["AAA1 6500000 e9"]]), "exit 1"); self.assertIn("another website case already made open case 6500000 (web_other)", self.out)
+        self.assertEqual(go({"create_submitted_AAA1": None}), "step 5", self.out); self.assertEqual((len(self.runs), self.ids), (2, [self.W1]))      # it never pressed Next
+
+    def test_website_worker_a_disk_too_full_for_the_mark_sends_nothing(self):
+        with mock.patch.object(A.os, "fsync", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.main([[self.DRY], [self.G.OK1]], [[self.OTHER]], ("AAA1",), worker=True), "No space left on device")
+        self.assertEqual([r for r in self.runs if "submit" in r], []); self.assertEqual([x for x in os.listdir(self.b) if "create_" in x], [])
+
+    def test_a_file_is_written_whole_or_stays_as_it_was(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "x"); A.put(f, "one"); A.put(f, "two")
+            for broken in ("fsync", "replace"):
+                with mock.patch.object(A.os, broken, side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError): A.put(f, "three")
+                with open(f) as g: self.assertEqual((g.read(), os.listdir(d)), ("two", ["x"]))
+
+    def test_marks_go_in_the_order_that_says_nothing_wrong_when_it_is_cut_off(self):
+        """create_next_ alone means "a case may exist, nobody can say": a refused form that takes both away takes that one first"""
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "argv", ["phase_a.py", d]):
+            for x in ("create_submitted_AAA1", "create_next_AAA1"):
+                with open(os.path.join(d, x), "w") as f: f.write('{"before": []}')
+            real, gone = os.remove, []
+            def remove(p):
+                if gone: raise KeyboardInterrupt      # killed between the two
+                gone.append(p); real(p)
+            with mock.patch.object(A.os, "remove", remove), self.assertRaises(KeyboardInterrupt): A.submit_result("AAA1", ['AAA1: mgr=? adj=? MSG=["bad date"] HINT=[] => dsp_clmreg caseid=?'])
+            self.assertEqual(os.listdir(d), ["create_submitted_AAA1"])
 
     def test_website_worker_the_worklists_own_numbers_come_first(self):
         self.assertEqual(self.main([[self.DRY], [self.NOADJ + " extid=88"]], [[self.OTHER], [self.OTHER, self.W1]], ("AAA1",), worker=True), "step 5")
@@ -412,26 +478,28 @@ class Redo(unittest.TestCase):
     """The website worker's second try (REDO=5,6,7 ...): steps 1-4 find the case and make none, then only the steps named run."""
     GOOD = "AAA1: PD=10.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%"
 
-    def main(self, redo, out=None, lanes=True, safe=None, files=(), made=True, before=None, plan=None, typed=lambda b: b, python=None):
+    def main(self, redo, out=None, lanes=True, safe=None, files=(), made=True, before=None, plan=None, typed=lambda b: b, python=None, report='{"AAA1": {"veh": {}}}', plates=("AAA1",)):
         """out = {script: its output}; safe(name, ...) answers before it (None = it does not); files = PDFs in the case folder; made = an earlier
         run made the case (its ids.txt line is there from the start); before = {name: text} of files an earlier run left in the batch folder;
-        plan = the photo plan of the case [[file, type, name]]; typed(b) = the batch folder as it stands on the command line -> how main() ended"""
+        plan = the photo plan of the case [[file, type, name]]; typed(b) = the batch folder as it stands on the command line; report = the report
+        file step 5 of the first run wrote; python = stand-in for the Python programs it starts -> how main() ended"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); self.ran = ran = []
-        for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(b, "AAA1"), os.path.join(H, "s2")): os.makedirs(x)
-        for path, what in ((os.path.join(H, "model_opts_sinar.json"), {"TOYOTA": [{"v": "1", "t": "VIOS"}]}), (os.path.join(b, "report", "rows_AAA1.json"), []),
-                           (os.path.join(H, "report_batch.json"), {"AAA1": {"veh": {}}}),      # step 5 of the first run wrote it
-                           (os.path.join(b, "data", "AAA1.json"), {"case": {"veh": {"make": "TOYOTA", "modelValue": "1"}, "acc": {}}, "report": {"veh": {}}})):
+        for x in (os.path.join(b, "data"), os.path.join(b, "report"), *(os.path.join(b, p) for p in plates), os.path.join(H, "s2")): os.makedirs(x)
+        for path, what in ((os.path.join(H, "model_opts_sinar.json"), {"TOYOTA": [{"v": "1", "t": "VIOS"}]}), *((os.path.join(b, "report", f"rows_{p}.json"), []) for p in plates),
+                           *((os.path.join(b, "data", p + ".json"), {"case": {"veh": {"make": "TOYOTA", "modelValue": "1"}, "acc": {}}, "report": {"veh": {}}}) for p in plates)):
             with open(path, "w") as f: json.dump(what, f)
+        with open(os.path.join(H, "report_batch.json"), "w") as f: f.write(report)
+        rows = "".join(f"{p} 700000{n} e{n}\n" for n, p in enumerate(plates, 1))
         def write(name, text):
             with open(os.path.join(b, name), "w") as f: f.write(text)
         def pick(*a):      # step 1: after main() has read which cases an earlier run made
-            write("ids.txt", "AAA1 7000001 e1\n"); return {"pick": "1", "status": "OK", "text": "VIOS", "top": []}
+            write("ids.txt", rows); return {"pick": "1", "status": "OK", "text": "VIOS", "top": []}
         if made: pick()
         for x in files: write(os.path.join("AAA1", x), "%PDF-1.4")
         for x, text in (before or {}).items(): write(x, text)
         if plan:
-            with open(os.path.join(H, "photoplan.json"), "w") as f: json.dump({"AAA1": plan}, f)
-        said = {"wl.mjs": "AAA1 7000001 e1\n", "disclabourpar.mjs": self.GOOD, "reportpar.mjs": "AAA1: dsp_selection ✅\nAAA1: names mgr=1 adj=1", **(out or {})}
+            with open(os.path.join(H, "photoplan.json"), "w") as f: json.dump({p: plan for p in plates}, f)
+        said = {"wl.mjs": rows, "disclabourpar.mjs": self.GOOD, "reportpar.mjs": "AAA1: dsp_selection ✅\nAAA1: names mgr=1 adj=1", **(out or {})}
         first = safe
         def safe(name, *a, **k):
             ran.append(name); r = first and first(name, *a, **k); return said.get(name, "") if r is None else r
@@ -443,7 +511,7 @@ class Redo(unittest.TestCase):
             for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
             st.enter_context(mock.patch.object(A.subprocess, "run", python or (lambda *a, **k: ran.append("python") or done)))
             st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
-            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", typed(b), "AAA1"])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
+            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", typed(b), *plates])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
             try: A.main(); end = "ended"
             except SystemExit as e: end = f"exit {e.code}"
         self.out = o.getvalue(); return end
@@ -471,6 +539,35 @@ class Redo(unittest.TestCase):
         self.assertEqual(self.main([], lanes=False, before={os.path.join("report", "before_AAA1.json"): "[]"}), "ended", self.out)
         self.assertFalse(os.path.exists(os.path.join(self.b, "report", "before_AAA1.json")))
         self.main(["10"], before={os.path.join("report", "before_AAA1.json"): "[]"}); self.assertTrue(os.path.exists(os.path.join(self.b, "report", "before_AAA1.json")))      # step 9 did not run
+
+    def test_a_report_file_a_full_disk_left_empty_is_written_anew(self):
+        """review round 4 (2026-12-23): every later run of the case crashed on it"""
+        for text in ("", '{"AAA1": {"ve'):
+            self.assertEqual(self.main(["5"], report=text), "ended", self.out); self.assertIn("reportpar.mjs", self.ran)
+
+    def test_one_plate_without_names_does_not_take_the_others_with_it(self):
+        """review round 4 (2026-12-23), the owner's batches: naming.py was asked for all plates at once, and one it could not do ended the run for all"""
+        for what in ("final", "plan"):
+            asked, sent = [], []
+            def run(cmd, *a, **k):
+                cmd = [str(x) for x in cmd]; asked.append(cmd); bad = "naming.py" in cmd[1] and cmd[2] == what and "BBB2" in cmd
+                if "photos.py" in cmd[1]: sent.extend(cmd[4:])
+                return types.SimpleNamespace(returncode=int(bad), stdout="", stderr="Traceback\nKeyError: 'BBB2'" if bad else "")
+            class Popen:      # photos.py in a lane
+                def __init__(self, cmd, **k): run(cmd); self.stdout = []
+                def wait(self): pass
+            looked = []
+            def safe(name, *a, **k):
+                if name in ("chkorder.mjs", "selcat2.mjs"): looked.append((name, a[0]))
+            for lanes in (False, True):
+                asked.clear(); sent.clear(); looked.clear()
+                with mock.patch.dict(os.environ, {"MRM_WORKER": "", "DONE_PLATES": ""}), mock.patch.object(A.subprocess, "Popen", Popen):
+                    self.assertEqual(self.main([], lanes=lanes, safe=safe, python=run, plates=("AAA1", "BBB2"), plan=[["/x/1.jpg", "T", "Hood"]]), "exit 1", self.out)
+                self.assertIn(f"STOP: BBB2 naming.py {what} failed (exit 1): KeyError: 'BBB2'", self.out); self.assertNotIn("STOP: AAA1", self.out)
+                self.assertIn("BBB2: no head start and no photo upload in this run, the other plates go on", self.out)
+                self.assertEqual(sent, ["AAA1"]); self.assertEqual(sorted(looked), [("chkorder.mjs", "AAA1"), ("selcat2.mjs", "7000001")]); self.assertIn("TIMING", self.out)
+        with mock.patch.dict(os.environ, {"MRM_WORKER": "", "DONE_PLATES": ""}):      # one plate: the run ends there, as before
+            self.assertEqual(self.main([], lanes=False, plates=("BBB2",), python=run), "exit 1"); self.assertNotIn("TIMING", self.out)
 
     def test_a_batch_folder_typed_as_a_relative_path_is_given_whole_to_the_page_scripts(self):
         """they run in ~/mrm-bot: photos, PDFs and lists under a relative path are not found there"""

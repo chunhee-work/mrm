@@ -1,7 +1,8 @@
 import { chromium } from 'playwright-core';
 const RUN_T0=Date.now();   // review r8: the start of this run (the popup drains share one budget)
 import { readFileSync } from 'fs';
-import { pollUntil, closeWindows } from './waitready.mjs';
+import { pollUntil, closeWindows, closeOnTerm } from './waitready.mjs';
+const OPEN=new Set(); closeOnTerm(OPEN);   // the upload pages and their popups
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const U=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -40,8 +41,8 @@ async function uploadOne(ctx,PLATE){
     // left unconfirmed and RANOVER tells phase_a not to send any of them a second time
     if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)){ unconf.push(f.fdesc); lost.push(f.path.split('/').pop()); } console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
     if(before<0) before=await pdfRows(chk,D,8000,1000);   // the first read did not load: read again before every file, never guess
-    const page=await ctx.newPage();
-    let pop=null, counted=false, sent=false; page.on('popup',p=>{pop=p;});   // sent: Start upload was pressed
+    const page=await ctx.newPage(); OPEN.add(page);
+    let pop=null, counted=false, sent=false; page.on('popup',p=>{pop=p; OPEN.add(p);});   // sent: Start upload was pressed
     const note=()=>{counted=true; unconf.push(file.fdesc); lost.push(file.path.split('/').pop());};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
     try{
       await page.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'});

@@ -91,7 +91,7 @@ class Checkall(unittest.TestCase):
     def test_a_page_that_did_not_load_twice_is_said_and_nothing_is_not_clean(self):
         for slow in (self.SLOW, {k: "" for k in self.SLOW}, {k: "page.goto: Timeout 30000ms exceeded." for k in self.SLOW}):
             n, out = self.go(answers=slow); self.assertEqual(len(n), 7, out)
-            for x in ("EMPTY COND NOT READ", "SELECT PARTS NOT READ", "TOTAL RM?  < 6000 !"): self.assertIn(x, out)
+            for x in ("EMPTY COND NOT READ", "SELECT PARTS NOT READ", "TOTAL RM?  NOT READ !"): self.assertIn(x, out)
             self.assertRaises(ValueError, self.saved, "sel")   # the ticks of an earlier run are not left behind as if they were these
     def test_a_line_of_an_error_beside_the_answer_changes_nothing(self):
         n, out = self.go(answers={k: "(node:12) Warning: x\n" + v + "\nWarning: y" for k, v in self.GOOD.items()}); self.assertEqual(len(n), 4, out)

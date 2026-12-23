@@ -104,6 +104,11 @@ def new_ids_mac(plates, b, I, wl, read, never=()):
                 if R.get(p) and p not in never: I[p] = list(R[p].items())[-1]
                 continue
             new = [c for c in R.get(p, {}) if c not in before]
+            mine = (MADE.get(p) or ("",))[0]   # the number the create named: that case and no other, however many are new
+            if mine and not foreign(p, mine, R):
+                if mine not in new: wait.append(p); continue
+                more = [c for c in new if c != mine]; new = [mine]
+                if more: print(f"   {p}: case {mine} is this batch's (the create named it); also new in the worklist: {', '.join(more)}")
             if len(new) == 1:
                 I[p] = (new[0], R[p][new[0]])
             elif new:
@@ -148,6 +153,9 @@ def mac_known(p):
         except OSError: pass
 
 
+GO_MARK = "(WK||GO)&&process.env.BATCH_DIR"   # in createpar2_sinar.mjs since 2026-12-23: it writes create_next_<P> on the Mac too
+
+
 def create_go(todo, cf, want, started=False):
     """Step 3 on the Mac: ONE run of createpar2_sinar.mjs (word "go") fills every form, compares every workshop with the COID asked for
     (`want`) and only then sends them. -> (result lines, {plate: why} for a form that went out and has no result line, [plates never sent]).
@@ -157,6 +165,11 @@ def create_go(todo, cf, want, started=False):
       <P>: NOTSENT = nothing of it was sent. Only such a plate, or one with no line at all, is tried again, once.
     A wrong workshop stops the whole batch as long as no form went out (`started` = cases of this batch are made already)."""
     left, res, uns, stop = list(todo), [], {}, {}
+    try:
+        with open(os.path.join(H, "createpar2_sinar.mjs"), encoding="utf-8") as f: marks = GO_MARK in f.read()
+    except OSError: marks = True   # not there: node says so below
+    if not marks:   # it knows "go", so nothing below would notice: a run cut off after Next would leave no trace and be sent again
+        print("   STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it leaves no mark before it presses Next), nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install"); sys.exit(1)
     for n in (1, 2):
         cut = False
         try:
@@ -196,6 +209,27 @@ def _next(p):
     return os.path.join(sys.argv[1], f"create_next_{p}")
 
 
+def put(path, text):
+    """The file whole or not at all. On a full disk this raises and what was there stays: open(path, "w") empties the file first, and an empty
+    create mark read as "nothing was ever submitted" (review 2026-12-23)."""
+    try:
+        with open(path + ".tmp", "w") as f:
+            f.write(text); f.flush(); os.fsync(f.fileno())
+        os.replace(path + ".tmp", path)
+    except OSError:
+        try: os.remove(path + ".tmp")   # half a report holds a customer's details: never left behind
+        except OSError: pass
+        raise
+
+
+def read_mark(path):
+    """create_submitted_<P> as a dict. {} = there is none, or nobody can read it. (An old one is only the list "before".)"""
+    try:
+        with open(path) as f: m = json.load(f)
+    except (OSError, ValueError): return {}
+    return m if isinstance(m, dict) else {"before": m} if isinstance(m, list) else {}
+
+
 def next_pressed(p):
     """createpar2_sinar.mjs leaves this file the moment before it presses Next on the create form. With it and no known result, the
     case may exist in Merimen. Without it the run was cut off while the form was being filled: nothing was sent, so submitting
@@ -208,16 +242,13 @@ OPEN_DAYS = 3   # how long another batch's submit with no known result and no vi
 
 
 def _others(p):
-    """(folder, its create_submitted_<P> or None, Next was pressed there) of every other website case's batch in the same root
-    folder that works for this Merimen account (a mark that names another account is another worklist: never looked at)."""
+    """(folder, its create_submitted_<P> as read_mark gives it, seconds since Next was pressed there or None) of every other website case's
+    batch in the same root folder that works for this Merimen account (a mark that names another account is another worklist: never looked at)."""
     root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1]))
     for d in os.listdir(root):
         if d == own or not os.path.isdir(os.path.join(root, d)): continue
-        try:
-            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
-            o = o if isinstance(o, dict) else {"before": o}
-        except (OSError, ValueError): o = None
-        if o and o.get("acc") and ACCOUNT and o["acc"] != ACCOUNT: continue
+        o = read_mark(os.path.join(root, d, f"create_submitted_{p}"))
+        if o.get("acc") and ACCOUNT and o["acc"] != ACCOUNT: continue
         try: age = time.time() - os.path.getmtime(os.path.join(root, d, f"create_next_{p}"))
         except OSError: age = None
         yield d, o, age
@@ -229,16 +260,17 @@ def sibling_cases(p, rows):
     for d, o, age in _others(p):
         try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
         except (OSError, ValueError): got = set()
-        if o and o.get("made"):
+        if o.get("made"):
             # made, but the worklist does not show it, and it never did (its second number was not known: no ids.txt line; or it had no
             # Adjuster yet when its batch went on: "hidden"): held like an unknown result
             if age is not None and age < OPEN_DAYS * 86400 and (not got or o.get("hidden")) and o["made"] not in rows.get(p, {}): out["?"] = d
             got.add(o["made"])
-        elif o and age is not None:
+        elif age is not None and (o or not got):
             # that batch pressed Next and its result is not known: a row new since its submit is its case. With no such row its
             # case may still be on the way, or sit in Merimen without an adjuster ("?"): the plate is held back for OPEN_DAYS,
-            # not for ever (a case that was dealt with by hand or deleted must not block the car's next claim)
-            fresh = {c for c in rows.get(p, {}) if c not in set(o.get("before") or [])}
+            # not for ever (a case that was dealt with by hand or deleted must not block the car's next claim). A mark nobody can
+            # read does not say which rows are new, so it is "?" too, unless ids.txt has that batch's case
+            fresh = {c for c in rows.get(p, {}) if c not in set(o.get("before") or [])} if o else set()
             out.update({c: d for c in (fresh or ({"?"} if age < OPEN_DAYS * 86400 else set()))})
         out.update({c: d for c in got if c in rows.get(p, {})})
     return out
@@ -252,20 +284,21 @@ def creates_now(p, new):
 
 def new_rows(p, rows):
     """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
-    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one."""
-    try: m = json.load(open(_mark(p)))
-    except (OSError, ValueError): return None
-    if isinstance(m, list): m = {"before": m}
+    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one. Next was pressed and the
+    mark is gone or cannot be read: [], for nobody knows which rows are new. The plate is not submitted again (creates_now) and not guessed."""
+    m = read_mark(_mark(p))
     if m.get("made"): return [m["made"]]
-    before = set(m.get("before") or [])
+    if not isinstance(m.get("before"), list): return [] if next_pressed(p) else None
+    before = set(m["before"])
     # another website case's batch (same root folder) owns its case ids: never one of ours. A batch there that also submitted this
     # plate with no known result makes a new row ambiguous ("?" -> two rows -> a person checks)
     root = os.path.dirname(os.path.abspath(sys.argv[1])); others, open_ = set(), False
     for d, o, age in _others(p):
-        try: others |= {c for c, _ in ids(os.path.join(root, d, "ids.txt")).values()}
-        except (OSError, ValueError): pass
-        if o and o.get("made"): others.add(o["made"])
-        elif o and age is not None: open_ = True   # it pressed Next: without that nothing of it went out, no case of it can show
+        try: theirs = ids(os.path.join(root, d, "ids.txt"))
+        except (OSError, ValueError): theirs = {}
+        others |= {c for c, _ in theirs.values()}
+        if o.get("made"): others.add(o["made"])
+        elif age is not None and (o or p not in theirs): open_ = True   # it pressed Next: without that nothing of it went out, no case of it can show
     new = [c for c in rows.get(p, {}) if c not in before and c not in others]
     return new + ["?"] if new and open_ else new
 
@@ -279,10 +312,8 @@ def foreign(p, made, rows):
 
 def forget(p, made, whose):
     """the mark drops a number that is not this case's: the result counts as not known (only a new row of the plate settles it) and s4 says why"""
-    try: m = json.load(open(_mark(p)))
-    except (OSError, ValueError): m = []
-    m = m if isinstance(m, dict) else {"before": m}
-    m.pop("made", None); m.pop("ext", None); json.dump(m, open(_mark(p), "w"))
+    m = read_mark(_mark(p))
+    if m: put(_mark(p), json.dumps({k: v for k, v in m.items() if k not in ("made", "ext")}))
     CREATE_NOTE[p] = f"the page after Next named case {made}, which is {whose}"
 
 
@@ -294,19 +325,16 @@ def submit_result(p, lines, rows=None):
     if made and any(made[0] in r for r in (rows or {}).values()):
         forget(p, made[0], "an older one of this plate" if made[0] in rows.get(p, {}) else f"the one of {foreign(p, made[0], rows) or 'another plate'}")
     elif made:
-        try: m = json.load(open(_mark(p)))
-        except (OSError, ValueError): m = []
-        m = m if isinstance(m, dict) else {"before": m}
-        m["made"], m["ext"] = made; json.dump(m, open(_mark(p), "w"))
+        put(_mark(p), json.dumps({**read_mark(_mark(p)), "made": made[0], "ext": made[1]}))
     elif not_pressed(p, lines) and not os.path.exists(_next(p)):
         # review r26: refused before Next on its last try, so nothing went out: the marks go, and a case of the plate made later
-        # (by hand, or the car's next claim) is never taken as this batch's
-        for f in (_mark(p), _next(p)):
+        # (by hand, or the car's next claim) is never taken as this batch's. create_next_ first: alone it says "a case may exist"
+        for f in (_next(p), _mark(p)):
             try: os.remove(f)
             except OSError: pass
     elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l for l in mine) \
             and not err_maybe_sent(p, lines):   # a try that ended in ERR may have saved
-        for f in (_mark(p), _next(p)):
+        for f in (_next(p), _mark(p)):
             try: os.remove(f)
             except OSError: pass
 NOT_SENT = set()   # Mac: plates whose form never went out in this run (create_go): s4 does not wait for them in the worklist
@@ -710,7 +738,8 @@ def main():
                     # after Next), and no new row shows. The case may still exist: it is in the personal worklist only once its
                     # adjuster is saved, a few seconds after Next. Submitting again would make a second case (createpar2 clicks
                     # through Merimen's "already an active claim"), so a person looks first (playbook 00: stop at an unclear create).
-                    print(f"   STOP: {p} not created again: an earlier submit of this batch did not report its result and the worklist shows no new case of this plate: a case without an Adjuster may exist (playbook 02)")
+                    why = "the worklist shows no new case of this plate: a case without an Adjuster may exist" if read_mark(_mark(p)) else "the record of it cannot be read: a case may exist"
+                    print(f"   STOP: {p} not created again: an earlier submit of this batch did not report its result and {why} (playbook 02)")
                     todo.remove(p); plates.remove(p)
                 elif len(new) > 1:
                     print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}) (playbook 02)")
@@ -761,7 +790,7 @@ def main():
         if WORKER:
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
-                    json.dump({"before": list(rows.get(p, {})), "acc": ACCOUNT}, open(_mark(p), "w"))
+                    put(_mark(p), json.dumps({"before": list(rows.get(p, {})), "acc": ACCOUNT}))   # not written (a full disk): the run ends here, nothing was sent
                 try: os.remove(_next(p))   # this submit has not pressed Next yet
                 except OSError: pass
         uns, want = {}, {}
@@ -847,24 +876,21 @@ def main():
             for again in (False, True):
                 for p in plates:
                     if p not in I and not TEST:
-                        try: made = json.load(open(_mark(p))).get("made")
-                        except (OSError, ValueError, AttributeError): made = None
+                        made = read_mark(_mark(p)).get("made")
                         if made and (whose := foreign(p, made, wl_rows(wl))): forget(p, made, f"the one of {whose}")
                     new = None if p in I or TEST else new_rows(p, wl_rows(wl))
                     if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
                         I[p] = (new[0], wl_rows(wl)[p][new[0]])
-                        m = json.load(open(_mark(p))); m = m if isinstance(m, dict) else {"before": m}
-                        m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
+                        put(_mark(p), json.dumps({**read_mark(_mark(p)), "made": new[0]}))   # settled: other batches of the plate now see it as ours
                 if again or TEST or all(p in I for p in plates): break
                 time.sleep(8); wl = safe("wl.mjs")   # a case just made shows in the worklist a few seconds late (or one read came back empty): read once more
             for p in [p for p in plates if p not in I and not TEST]:
                 # made, but not in the worklist: Merimen shows a case there only once its Adjuster is set, and the create form's list had no such
                 # name. The create printed both numbers of the case: step 5 sets the names on it, or says which one Merimen does not have
-                try: m = json.load(open(_mark(p)))
-                except (OSError, ValueError): continue
-                if isinstance(m, dict) and m.get("made") and m.get("ext"):
+                m = read_mark(_mark(p))
+                if m.get("made") and m.get("ext"):
                     I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} does not show in the worklist yet, going on with the numbers the create gave")
-                    m["hidden"] = 1; json.dump(m, open(_mark(p), "w"))   # another website case of this car cannot see it there (sibling_cases)
+                    put(_mark(p), json.dumps({**m, "hidden": 1}))   # another website case of this car cannot see it there (sibling_cases)
         else:
             new_ids_mac([p for p in plates if p not in NOT_SENT], b, I, wl, lambda: safe("wl.mjs"))
             late = [p for p in plates if p not in I and p in MADE]; now = wl_rows(safe("wl.mjs")) if late else {}
@@ -874,7 +900,7 @@ def main():
                     I[p] = (c, x); print(f"   {p}: case {c} does not show in the worklist yet, going on with the numbers the create gave")
                 else: UNSURE[p] = f"the page after Next named case {c}, which is the one of {whose}" if whose else f"case {c} was made, its second number was not on the page"
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
-            open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
+            put(os.path.join(b, "ids.txt"), "".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         if not WORKER and not TEST:
             for p in I: mac_known(p)
         miss = [p for p in plates if p not in I]
@@ -901,7 +927,9 @@ def main():
 
     @step("5 Adjuster Report")
     def s5():
-        rep = json.load(open(rf)) if os.path.exists(rf) else {}
+        try:
+            with open(rf) as f: rep = json.load(f)
+        except (OSError, ValueError): rep = {}   # none yet, or one a full disk left empty (it stopped every later run of the case)
         # Mac 2026-12-10 (user "do 2 & 3"): the create may start before the whole field check is done, so the report takes
         # data/<P>.json as it is NOW, not as it was when phase_a started
         for p in ok:
@@ -918,7 +946,7 @@ def main():
             if not str((r.get("veh") or {}).get("jpjLogbook") or "").strip():
                 r["veh"] = {**(r.get("veh") or {}), "jpjLogbook": "-"}; print(f"   {p}: no JPJ log book no. read from the RC -> '-' (check the RC)", flush=True)
             r.update({k: v for k, v in rep.get(p, {}).items() if k == "betterment"}); rep[p] = r
-        json.dump(rep, open(rf, "w"), indent=1)
+        put(rf, json.dumps(rep, indent=1))
         out = safe("reportpar.mjs", ",".join(ok), "session_base.txt", rf, *([] if TEST else ["save"]), timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l) or "REPORT FIELD GUESSED" in l))  # review r17: a note
         # Mac b19 2026-12-16: a save that did not reach the next page -> show Merimen's own message (was hidden: "JPJ Log Book No should be specified.")
@@ -957,8 +985,9 @@ def main():
                 rep[m.group(1)]["betterment"] = m.group(2).strip(); print("   " + l.strip())
             elif ": ERR " in l or ": WAIT TIMEOUT " in l or "rates not kept" in l:
                 print("   " + l.strip())
-        json.dump(rep, open(rf, "w"), indent=1)
+        put(rf, json.dumps(rep, indent=1))
 
+    unnamed = set()   # several plates (the owner's batches): no final names or no photo plan. Steps 12 and 10 leave them out, the run ends with exit 1
     # 2026-12-11 (web WUH1984 speed): naming page + catalogue right after the rates (step 6), so the Step 2 head start runs beside
     # steps 7-11. Never before step 6: the catalogue page (dsp_selection) is opened only after the rates are saved (Mac lanes, 2026-12-06)
     @step("9 naming page (wait for photo model)")
@@ -979,11 +1008,14 @@ def main():
             for p in ok:   # what phase_b.py kept of the names of an earlier Phase A
                 try: os.remove(os.path.join(b, "report", f"before_{p}.json"))
                 except OSError: pass
-            for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
-                o = subprocess.run([sys.executable, nd, what, *args, *ok], capture_output=True, text=True)
-                if o.returncode != 0:   # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
-                    print(f"STOP: {' '.join(ok)} naming.py {what} failed (exit {o.returncode}): {((o.stderr or o.stdout or '').strip().splitlines() or ['no output'])[-1]}", flush=True)
-                    sys.exit(1)
+            for p in ok:   # one plate at a time (as phase_b.py): naming.py ends at the first plate it cannot do
+                for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
+                    o = subprocess.run([sys.executable, nd, what, *args, p], capture_output=True, text=True)
+                    if o.returncode == 0: continue
+                    # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
+                    print(f"STOP: {p} naming.py {what} failed (exit {o.returncode}): {((o.stderr or o.stdout or '').strip().splitlines() or ['no output'])[-1]}", flush=True)
+                    if len(ok) == 1: sys.exit(1)
+                    unnamed.add(p); print(f"   {p}: no head start and no photo upload in this run, the other plates go on", flush=True); break
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
 
     @step("12 Step 2 head start (read-only)")
@@ -1021,7 +1053,7 @@ def main():
                         pass
                 return f"{p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
-        for l in par(cat, ok):
+        for l in par(cat, [p for p in ok if p not in unnamed]):
             print("   " + l)
         print("   -> Claude starts the planning agents now (tools/step2/brief.md, model names); after the user's done: REVISE mode")
     def headstart_early():
@@ -1164,7 +1196,7 @@ def main():
         except (OSError, ValueError): plan = {}
         # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
         # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
-        for p in [x for x in ok if worker or x not in done]:
+        for p in [x for x in ok if x not in unnamed and (worker or x not in done)]:
             bare = sum(1 for x in plan.get(p) or [] if not str(x[2] or "").strip())
             if bare and not TEST:   # 2026-12-22: a photo goes up with a name or not at all: Phase B tells the photos in Merimen apart by their names
                 print(f"   {p}: {bare} photo(s) have no name yet — left for phase_b.py (all go up with the final names)"); continue
@@ -1227,6 +1259,7 @@ def main():
     T["TOTAL"] = round(time.time() - t_all, 1)   # wall time (with two lanes: less than the sum of the steps)
     json.dump(T, open(os.path.join(b, "phase_a_timing.json"), "w"), indent=1)
     print("\nTIMING (s):", json.dumps(T))
+    if unnamed: sys.exit(1)   # said in step 9
 
 
 if __name__ == "__main__":

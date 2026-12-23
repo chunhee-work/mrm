@@ -518,6 +518,41 @@ def test_a_run_over_its_time_is_stopped_with_its_children(tmp_path):
     assert code == 124 and "ran over 1 s" in out
 
 
+# what the page scripts do on SIGTERM: they close the page they upload with (closeOnTerm in tools/mrm-bot/waitready.mjs)
+_CLOSES = ("import signal, sys, time\n"
+           "def end(*_):\n    time.sleep(float(sys.argv[2])); open(sys.argv[1], 'w').close(); sys.exit(1)\n"
+           "signal.signal(signal.SIGTERM, end)\nprint('ready', flush=True)\ntime.sleep(30)\n")
+# the batch script beside it: it starts the page script and is gone at once when the group gets SIGTERM
+_BATCH = ("import subprocess, sys, time\n"
+          "c = subprocess.Popen([sys.executable, '-c', sys.argv[1], *sys.argv[2:4]])\ntime.sleep(float(sys.argv[4]))\nsys.exit(int(sys.argv[5]))\n")
+
+
+def _batch_with_a_page(tmp_path, takes, lasts=30, code=0, timeout=2):
+    import sys
+    closed = tmp_path / "page closed"
+    t0 = time.monotonic()
+    r = mac_run._run([sys.executable, "-c", _BATCH, _CLOSES, str(closed), str(takes), str(lasts), str(code)], dict(os.environ), timeout)
+    return r[0], closed, time.monotonic() - t0
+
+
+def test_a_page_script_may_close_its_page_before_it_is_killed(tmp_path):
+    """Review 2026-12-23: its page is a tab of the shared Chrome. Killed at once, it left the page there, which went on uploading while the
+    next run counted the photos."""
+    code, closed, _ = _batch_with_a_page(tmp_path, 0.5)  # over its time
+    assert code == 124 and closed.exists()
+    closed.unlink()
+    code, closed, _ = _batch_with_a_page(tmp_path, 0.5, lasts=1.5, code=mac_run.LOGGED_OUT, timeout=20)  # another plate's thread met a logout
+    assert code == mac_run.LOGGED_OUT and closed.exists()
+
+
+def test_a_script_that_does_not_end_is_killed_after_a_few_seconds(tmp_path, monkeypatch):
+    monkeypatch.setattr(mac_run, "TERM_WAIT", 0.5)
+    code, closed, took = _batch_with_a_page(tmp_path, 25, timeout=1)
+    assert code == 124 and took < 10
+    time.sleep(0.2)
+    assert not closed.exists()
+
+
 def test_an_org_without_a_known_chrome_is_never_run_in_another_account(tmp_path):
     drv = FakeDriver()
     drv.cdp_port_for = lambda org: None

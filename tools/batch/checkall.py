@@ -203,10 +203,10 @@ def main():
                          + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
         t = str(F["total"]) if "total" not in got else (answer(got["total"], p, r"\d").split() or ["?"])[0]
         try:
-            low = float(t.replace(",", "")) < 6000
+            say = "  < 6000 !" if float(t.replace(",", "")) < 6000 else ""
         except ValueError:
-            low = True
-        probs.append(f"TOTAL RM{t}" + ("  < 6000 !" if low else ""))
+            say = "  NOT READ !"
+        probs.append(f"TOTAL RM{t}{say}")
         return p, probs
 
     broke = []

@@ -186,7 +186,8 @@ class Photos:
 
     def send(self, frm, to):
         """photoplan.json [frm, to) = photos of the final plan with their final names, in windows of 30. "" when the script says it ended, else why not."""
-        try: o = run("uploadphotos.mjs", self.p, *self.ids, str(frm), str(to), "30", timeout=3600 * -(-(to - frm) // 30))   # as photos.py: the script gives up 900 s after the LAST photo that landed
+        most = 3600 * -(-(to - frm) // 30)   # as photos.py: the script gives up 900 s after the LAST photo that landed, and a minute before this limit it closes its page and ends
+        try: o = run("uploadphotos.mjs", self.p, *self.ids, str(frm), str(to), "30", timeout=most, env={"MAX_S": str(most - 60)})
         except subprocess.TimeoutExpired: o = RAN_OVER   # review r14: a run over its limit is a cut upload, never a crash of Phase B
         if any(x in o for x in LOGOUT): wait_login(); return "Merimen logged out"   # the worker's run ends here (exit 75): the next one goes on from the list
         why = [l for l in o.splitlines() if "ABORT batch" in l or "reading 'value'" in l] or ([] if "docs now" in o else ["it did not end"])
@@ -255,13 +256,22 @@ def main():
         with exit 1. With one plate (the worker) the error is the run's own."""
         if not many: raise RuntimeError(why)
         plates.remove(p); left.append(p); print(f"STOP: {why}. {p} is left out, the other plates go on", flush=True)
-    data = {p: json.load(open(os.path.join(b, "data", p + ".json"))) for p in plates}
+    data = {}
+    for p in list(plates):
+        try:
+            with open(os.path.join(b, "data", p + ".json")) as f: data[p] = json.load(f)
+        except (OSError, ValueError) as e: leave(p, f"{p}: data/{p}.json could not be read ({e})")
     # the names the head start was made with (Phase A = the model's names). naming.py final writes over final_<P>.json at once, so they are kept
     # beside it until a run of this plate reaches its end: a run that broke and is started again, or a TEST, still finds what changed since
-    bef = {p: os.path.join(rep, f"before_{p}.json") for p in plates}
+    bef = {p: os.path.join(rep, f"before_{p}.json") for p in plates}; told = {p: set() for p in plates}
     for p in plates:
         fin = os.path.join(rep, f"final_{p}.json")
-        if not os.path.exists(bef[p]) and os.path.exists(fin): shutil.copyfile(fin, bef[p] + ".tmp"); os.replace(bef[p] + ".tmp", bef[p])
+        if os.path.exists(bef[p]):   # what the run before this one said had changed: it may be on the estimate by now, so a name that changed twice is told again
+            try:
+                with open(os.path.join(b, f"revise_{p}.json")) as f: r = json.load(f)
+                told[p] = {*r["new"], *r["removed"]}
+            except (OSError, ValueError, KeyError, TypeError): pass
+        elif os.path.exists(fin): shutil.copyfile(fin, bef[p] + ".tmp"); os.replace(bef[p] + ".tmp", bef[p])
     before = {p: names(bef[p]) for p in plates}
     PPF = os.environ.get("PHOTOPLAN") or os.path.join(H, "photoplan.json")
     I = ids(os.path.join(b, "ids.txt"))
@@ -275,10 +285,12 @@ def main():
         for p in list(plates):   # what Merimen holds, before anything changes
             for again in range(2):   # 2026-11-12: a flaky page load reads 0 photos -> read once more, 10 s later (playbook 06), before deciding "upload"
                 if again: time.sleep(10)
-                if C[p].look() is None:   # no count line (a logged-out or broken page): unreadable, never "0 photos" (a second upload, review r4).
+                try: n = C[p].look()
+                except subprocess.TimeoutExpired: n = None
+                if n is None:   # no count line (a logged-out or broken page): unreadable, never "0 photos" (a second upload, review r4).
                     # Raised with a clear reason: the worker puts a crashed run back by itself, nothing was changed yet
                     leave(p, f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)"); break
-                if C[p].count[0]: break
+                if n[0]: break
             else:
                 zero.append(p)
     for p in list(plates):   # one plate at a time: naming.py ends at the first plate it cannot do
@@ -303,8 +315,8 @@ def main():
     # Nothing the planner or apply_plan reads is written after this point (photo work only talks to Merimen and writes relabel_/reorder_/oldplan_ files).
     for p in plates:
         fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
-        changed = sorted({n for n in after if n} - {n for n in before[p] if n})
-        gone = sorted({n for n in before[p] if n} - {n for n in after if n})
+        old, new = {n for n in before[p] if n}, {n for n in after if n}
+        changed = sorted(new - (old - told[p])); gone = sorted((old | told[p]) - new)
         cat = os.path.join(H, "s2", f"cat_{p}.json")
         if not os.path.exists(cat) and not TEST:   # Phase A's head start left none: read it here, once (reads only)
             os.makedirs(os.path.dirname(cat), exist_ok=True); safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
@@ -336,9 +348,10 @@ def main():
     for p in list(plates):
         if TEST:
             lab, ordm, *_ = moves(C[p].plans[0], newplan[p]); print(f"3 {p}: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"); continue
-        if p in zero: print(f"3 {p}: upload with final names"); C[p].look()
-        else: C[p].now = False   # read against the plan file before this run changed it: the check line is read again
-        try: C[p].finish(newplan[p])
+        try:
+            if p in zero: print(f"3 {p}: upload with final names"); C[p].look()
+            else: C[p].now = False   # read against the plan file before this run changed it: the check line is read again
+            C[p].finish(newplan[p])
         except Exception as e:   # e.g. a relabel over its time limit
             if not many: raise
             leave(p, f"{p}: the photo work broke ({type(e).__name__}: {str(e)[:120]})"); continue

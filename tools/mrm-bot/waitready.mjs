@@ -175,3 +175,10 @@ export async function saveDetails(page, { quiet = 1500, nonav = 6500, max = 4000
     console.log(`WAIT save: ceiling ${max / 1000} s`); return false;
   } finally { w.off(); }
 }
+
+// A page that sends files goes on with it when its script is gone: it is a tab of the shared Chrome. The next run would then count too early and send some
+// of them a second time. So a script that uploads closes its pages itself before it ends, and what Merimen holds after that is final (review 2026-12-23):
+// at its own time limit, and when it is told to end (SIGTERM from the worker: a restart, or a run that is over its time; SIGKILL follows 2 s later).
+// `pages` = a Set of the pages it opened.
+export const closeAll = (pages, ms) => Promise.race([Promise.all([...pages].map((p) => p.close().catch(() => {}))), new Promise((r) => { setTimeout(r, ms); })]);
+export const closeOnTerm = (pages) => { process.on('SIGTERM', () => { closeAll(pages, 1500).then(() => process.exit(143)); }); };

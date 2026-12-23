@@ -67,11 +67,12 @@ export async function startFake(routes) {
   writeFileSync(path.join(bot, 'sess.txt'), 'sid=fake');
 
   // `seconds` = on the clock, longer on a busy machine. `slept` = what the script chose to wait, `fixed` = its waits longer than half a second
-  // (slept.mjs): the speed tests judge by these two
+  // (slept.mjs): the speed tests judge by these two. `started` gets the child process: for a test that ends a script with a signal
   let runs = 0;
-  const run = (script, args = [], env = {}) => new Promise((res) => {
+  const run = (script, args = [], env = {}, started = null) => new Promise((res) => {
     const t0 = Date.now(), sf = path.join(dir, `slept_${++runs}`);
     const p = spawn(process.execPath, ['--import', SLEPT, script, ...args.map(String)], { cwd: bot, env: { ...process.env, HOME: dir, CDP: cdp, SLEPT_FILE: sf, ...env } });
+    started?.(p);
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => {

@@ -2,7 +2,7 @@
 // RED today: the timing asserts (3 s + 3 s + 80 ms per photo + 2 s + 3 s of fixed waiting around a 30-photo window). The others pin what must not change.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake, quick, soon } from './fake.mjs';
+import { startFake, quick, soon, sleep } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}, PLAN = {}; let f, seq = 500;
@@ -18,10 +18,13 @@ function mk(n, o = {}, badType = -1) {
   f.file('photoplan.json', PLAN);
   return { cid, plate, c: cases[cid], names: PLAN[plate].map((x) => x[2]) };
 }
-const go = async (k, from = 0, to = 999, win = '', env = {}) => {
-  const r = await f.run('uploadphotos.mjs', [k.plate, k.cid, k.cid, from, to, ...(win ? [win] : [])], { SESSF: 'sess.txt', ...env });
+const go = async (k, from = 0, to = 999, win = '', env = {}, started = null) => {
+  const r = await f.run('uploadphotos.mjs', [k.plate, k.cid, k.cid, from, to, ...(win ? [win] : [])], { SESSF: 'sess.txt', ...env }, started);
   return { ...r, note: `\n${r.out}${r.err}` };
 };
+// the script has ended: how many photos Merimen holds in the end. The one under way when its page was closed may still be stored; if the page were still
+// there, it would go on with all the others
+const landed = async (k) => { await sleep(1000); const n = k.c.photos.length; await sleep(2000); assert.equal(k.c.photos.length, n, 'photos still land after the script has ended'); return n; };
 
 describe('uploadphotos', { concurrency: 4 }, () => {
   test('one window of 30: all land in plan order, none twice, the list is read', async () => {
@@ -176,6 +179,34 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     assert.ok(!/docs now/.test(r.out), r.note);
     assert.equal(k.c.posts.length, 5, r.note);
     soon(r, 12, r.note);
+  });
+  // review 2026-12-23: the upload page is a tab of the shared Chrome. When its script was ended from outside the page went on with its photos, the next run
+  // counted too early and sent some of them a second time
+  test('MAX_S: at its own time limit the run says how many photos are in, closes its page, and nothing more is sent', async () => {
+    const k = mk(45, { rowMs: 250 }), r = await go(k, 0, 999, 30, { MAX_S: '8' });
+    assert.equal(r.code, 1, r.note);
+    assert.equal(r.out.match(/^ABORT batch/gm)?.length, 1, r.note);
+    assert.match(r.out, /^ABORT batch \(time limit reached, page closed\)$/m, r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    const said = +(r.err.match(/^uploadphotos: \S+ finished in order: (\d+)$/m)?.[1] ?? 0), n = await landed(k);
+    assert.ok(n > 0 && n < 45, `${n} photos in Merimen` + r.note);
+    assert.ok(said === n || said === n - 1, `${said} said, ${n} in Merimen` + r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, n), r.note);
+  });
+  test('MAX_S while Merimen does not answer: the photos before it are counted over all windows', async () => {
+    const k = mk(70, { stallAfterPosts: 40 }), r = await go(k, 0, 999, 30, { MAX_S: '13', UPLOAD_STALL_S: '40' });
+    assert.equal(r.code, 1, r.note);
+    assert.match(r.out, /^ABORT batch \(time limit reached, page closed\)$/m, r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 40$/m, r.note);
+    assert.equal(await landed(k), 40, r.note);
+  });
+  test('SIGTERM (the worker ends the run): the upload page is closed first, nothing more is sent', async () => {
+    const k = mk(30, { rowMs: 200 }); let p;
+    const under = (async () => { for (let i = 0; i < 300 && k.c.photos.length < 3; i++) await sleep(100); p.kill('SIGTERM'); })();
+    const r = await go(k, 0, 999, 30, {}, (x) => { p = x; }); await under;
+    const n = await landed(k);
+    assert.ok(n >= 3 && n < 30, `${n} photos in Merimen` + r.note);
+    assert.equal(r.code, 143, r.note);
   });
   test('WIN 30 says how long each window took (photos.py prints it)', async () => {
     const k = mk(45), r = await go(k, 0, 999, 30);

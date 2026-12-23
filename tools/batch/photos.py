@@ -17,6 +17,7 @@ PT = os.path.join(REPO, "typesafe", "photo_train")
 # whole plan is there, see settled()); 0 = off = the old fixed waits
 try: POLL = 0.0 if switched_off("SETTLE_POLL") else float(os.environ.get("SETTLE_POLL", "3"))
 except ValueError: POLL = 3.0
+CLOSED = "time limit reached, page closed"   # uploadphotos.mjs ended by itself a minute before our limit (MAX_S): nothing is on its way any more
 
 
 def model(b, plates=None):
@@ -158,10 +159,10 @@ def upload(b, plates):
             ch = int(os.environ.get("UPLOAD_CHUNK", "30")); end = min(to, len(names)); at = frm; resumed = False; mark("plan", plan)
             while True:
                 win = [str(ch)] if 0 < ch < end - at else []
-                t0 = time.time(); keep_own(None)
+                t0 = time.time(); keep_own(None); most = 3600 * (-(-(end - at) // ch) if win else 1)
                 try:
-                    o = run("uploadphotos.mjs", p, c, e, str(at), str(to), *win, timeout=3600 * (-(-(end - at) // ch) if win else 1))
-                except subprocess.TimeoutExpired:  # review r15: the killed script's popup may still be sending: never resumed (round 9 rule)
+                    o = run("uploadphotos.mjs", p, c, e, str(at), str(to), *win, timeout=most, env={"MAX_S": str(most - 60)})
+                except subprocess.TimeoutExpired:  # review r15: it did not even end itself, and its popup may still be sending: never resumed (round 9 rule)
                     seen["cut"] = True; mark("over", [x[0] for x in plan[at:to]])
                     print(p, "the upload ran over its time limit: unconfirmed, NOT re-sent (playbook 06)", flush=True); return False
                 for l in o.splitlines():   # why a window failed, was left out or waited to its limit (the times go into the line below)
@@ -179,6 +180,8 @@ def upload(b, plates):
                 if out_:
                     wait_login()   # the website worker's run ends here (exit 75)
                 seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
+                if CLOSED in o:   # an hour for every 30 photos is over: no more in this run. The next one, or phase_b.py, goes on from Merimen's list
+                    print(p, "the upload reached its time limit and closed its page: the rest is NOT re-sent in this run (playbook 06)", flush=True); return False
                 # after an upload ran, a 0 read is the page blip, never "upload from 0". r11/r12: only an upload from 0
                 # that says "nothing sent" (closed or crashed before any Start upload) trusts two agreeing reads of 0, as on the first read
                 k = resume_point(at == 0 and not out_ and "ABORT batch (nothing sent)" in o and "reading 'value'" not in o, int(own.group(1)) if own else None)
@@ -202,6 +205,11 @@ def upload(b, plates):
             return
         if start and not resume_ok():  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
             print(p, "already has", start, "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
+        try:   # the photos of an upload that was killed over its time limit (mark "over"): its tab may go on sending them
+            with open(os.path.join(b, f"photos_over_{p}.json")) as f: late = json.load(f)
+        except (OSError, ValueError): late = []
+        if any(x[0] in late for x in plan[start:]):
+            print(p, "an earlier upload ran over its time limit and may still be sending: the rest is NOT re-sent (playbook 06)", flush=True); return
         if start < len(names) and not send(start, 999):
             return
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
@@ -229,7 +237,7 @@ def upload(b, plates):
                 # review r13: above the script's own 900 s wait (a kill at 600 s left its tab open and crashed this run), and
                 # done only with the closing line, as in send()
                 try:
-                    o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200)
+                    o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200, env={"MAX_S": "1140"})
                 except subprocess.TimeoutExpired:
                     o = "ABORT batch (ran over)"; mark("over", [plan[int(i)][0]])
                 if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:  # never sent again blind: the check below says what is short

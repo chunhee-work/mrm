@@ -28,6 +28,7 @@ class World:
         self.cut = {}              # {n-th upload call: (photos that landed, output text)}
         self.slow = {}             # {plate: (photos visible at the first read after an upload, more per read)}
         self.wins = []; self.timeouts = []      # window size and time limit of every upload call
+        self.max_s = []            # the time limit the script itself was told (MAX_S)
         self.show = {}; self.step = {}; self.nup = 0; self.active = {}; self.maxactive = {}; self.logins = 0
 
     # --- replacements for photos.time / run / safe / wait_login
@@ -40,7 +41,7 @@ class World:
         assert script == "uploadphotos.mjs", script
         with self.lock:
             i = self.nup; self.nup += 1
-            self.events.append((self.t, "up", p, (int(frm), int(to)))); self.wins.append(win); self.timeouts.append(timeout)
+            self.events.append((self.t, "up", p, (int(frm), int(to)))); self.wins.append(win); self.timeouts.append(timeout); self.max_s.append(int((env or {}).get("MAX_S", 0)))
             self.active[p] = self.active.get(p, 0) + 1; self.maxactive[p] = max(self.maxactive.get(p, 0), self.active[p])
         _real.sleep(0.01)          # let a second plate's thread overlap, if the code ever allowed it
         names = self.plans[p][int(frm):int(to)]; land, out = names, None
@@ -161,6 +162,25 @@ class Upload(unittest.TestCase):
         self.assertEqual([x[2] for x in read(b, "plan")], N); self.assertEqual(read(b, "over"), [f"/x/{n}.jpg" for n in N]); self.assertEqual(w.ups("P1"), [(0, 999)])
         b = tempfile.mkdtemp(dir=TMP); w = World({"P1": names(5)}); w.drop = {"Photo 3"}; w.cut = {1: (0, "OVER")}; go(w, b=b)      # the second send of a dropped photo
         self.assertEqual((w.ups("P1"), read(b, "over")), ([(0, 999), (3, 4)], ["/x/Photo 3.jpg"]))
+
+    def test_the_script_is_told_to_end_a_minute_before_it_would_be_killed(self):
+        """review round 4 (2026-12-23): a killed run left its page open, and that page went on sending"""
+        w = World({"P1": names(65)}); w.drop = {"Photo 3"}; go(w)
+        self.assertEqual(w.ups("P1"), [(0, 999), (3, 4)]); self.assertEqual(w.max_s, [t - 60 for t in w.timeouts])
+
+    def test_an_upload_that_closed_its_page_at_the_limit_is_finished_by_the_next_run(self):
+        """nothing of it is on its way any more, so nothing has to be left out for good. This run sends no more: its hours are used up"""
+        b = tempfile.mkdtemp(dir=TMP); N = ["Tailgate"] * 20 + names(20) + ["Tailgate"] * 5; w = World({"P1": N})
+        w.cut = {0: (12, "uploadphotos: P1 not done after 7140 s, its page is closed and nothing more is sent\nuploadphotos: P1 finished in order: 12\nABORT batch (time limit reached, page closed)\n")}
+        out = go(w, {"MRM_WORKER": "1"}, b); self.assertEqual((w.ups("P1"), w.lab["P1"]), ([(0, 999)], N[:12]), out)
+        self.assertIn("reached its time limit and closed its page: the rest is NOT re-sent in this run", out); self.assertFalse(os.path.exists(os.path.join(b, "photos_over_P1.json")))
+        out = go(w, {"MRM_WORKER": "1"}, b); self.assertEqual((w.ups("P1"), w.lab["P1"]), ([(0, 999), (12, 999)], N), out); self.assertIn("photos 45 plan 45 mismatch 0", out)
+
+    def test_photos_of_a_killed_run_are_not_sent_by_a_later_run_either(self):
+        """its tab may still be sending them: photos.py wrote the list and only phase_b.py looked at it (playbook 06)"""
+        b = tempfile.mkdtemp(dir=TMP); N = names(40); w = World({"P1": N}); w.cut = {0: (12, "OVER")}; go(w, {"MRM_WORKER": "1"}, b)
+        out = go(w, {"MRM_WORKER": "1"}, b); self.assertEqual((w.ups("P1"), w.lab["P1"]), ([(0, 999)], N[:12]), out); self.assertIn("may still be sending: the rest is NOT re-sent (playbook 06)", out)
+        os.remove(os.path.join(b, "photos_over_P1.json")); go(w, {"FORCE": "1"}, b); self.assertEqual((w.ups("P1")[1:], w.lab["P1"]), ([(12, 999)], N))      # the owner closed that tab
 
     def repeated(self, says, held=None):
         """TBD5045: the names of the photos that landed come again later in the plan; the upload stops after 9 of them."""
