@@ -87,6 +87,8 @@ const SET_OUT = new THREE.Vector3(SCAN_FROM, 1.95, -1.3);
 const DOCK_DEPTH = 2.6;
 /** how much of the top of the frame the page's menu bar covers, in pixels */
 const MENU = 46;
+/** how much of the bottom of the frame is left to the page's round chat button, with a little air over it, in pixels */
+const CORNER = 84;
 /** how far to the right the ball may stand while it scans, in fractions of the frame */
 const EDGE = 0.955;
 
@@ -322,7 +324,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the claim form rises beside the car, turned a little toward it
     const formUp = seg(t, 0.612, 0.658) * (1 - seg(t, 0.855, 0.888));
-    const [x0, y0, x1, y1] = formAt.frame;
+    const [x0, y0, x1, low] = formAt.frame;
+    const y1 = Math.min(low, 1 - CORNER / H);
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
     formMid.addScaledVector(up, (formUp - 1) * 0.07 * formH + Math.sin(wave + 1.1) * 0.008 * idle);

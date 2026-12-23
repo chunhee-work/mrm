@@ -77,12 +77,15 @@ export function viewAt(t: number, narrow: boolean): View {
   const f = smooth(clamp01((t - legs[i][0]) / (legs[i][1] - legs[i][0])));
   const a = keys[i], b = keys[i + 1];
   const mix = (x: number, y: number) => lerp(x, y, f);
-  // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it
+  // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it and
+  // keeps the middle of the pieces in the middle; and the car stays low until the form comes up for the lower half
   const back = narrow ? 1 + 0.25 * pulse(t, 0.47, 0.53, 0.6, 0.65) + 0.05 * pulse(t, 0.82, 0.855, 0.875, 0.93) : 1;
+  const aside = narrow ? 0.025 * pulse(t, 0.5, 0.54, 0.6, 0.65) : 0;
+  const rise = narrow && i === 2 ? seg(t, 0.585, 0.65) : f;
   return viewOf({
     az: mix(a.az, b.az), el: mix(a.el, b.el), dist: mix(a.dist, b.dist) * back, fov: mix(a.fov, b.fov),
     look: [mix(a.look[0], b.look[0]), mix(a.look[1], b.look[1]), mix(a.look[2], b.look[2])],
-    shift: [mix(a.shift[0], b.shift[0]), mix(a.shift[1], b.shift[1])],
+    shift: [mix(a.shift[0], b.shift[0]) - aside, lerp(a.shift[1], b.shift[1], rise)],
   });
 }
 

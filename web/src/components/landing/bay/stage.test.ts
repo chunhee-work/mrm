@@ -34,6 +34,13 @@ for (const narrow of [false, true]) {
   });
 }
 
+test("phone: the car stays in the lower half of the picture until the form comes up there, and is out of its way by then", () => {
+  const low = viewAt(0.45, true).shift[1], high = viewAt(0.7, true).shift[1];
+  assert.ok(low - high > 0.1);
+  for (const t of [0.5, 0.55, 0.585]) assert.ok(Math.abs(viewAt(t, true).shift[1] - low) < 1e-9, `t ${t}`);
+  for (const t of [0.65, 0.66, 0.8]) assert.ok(Math.abs(viewAt(t, true).shift[1] - high) < 1e-9, `t ${t}`);
+});
+
 test("a window narrower than the picture sees the same width of the room, a wider one the same height", () => {
   assert.equal(squeezeFor(16 / 9, false), 1);
   assert.equal(squeezeFor(21 / 9, false), 1);
