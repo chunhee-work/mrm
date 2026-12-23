@@ -3,7 +3,7 @@
 Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR client. [merimen-adjuster-report-fields]
 
 ## Script path (current)
-- Automatic: `phase_a.py` (lane 1) builds the report JSON (`build_report.py`) and runs `reportpar.mjs` (dry, then `save`). Website worker (owner 2026-12-22): a report that did not save, or was saved with empty fields, is filled and saved once more in the same job (`REDO=5` of `phase_a.py`). Fields still empty → a note, the case goes on. Still not saved → Select Parts has no parts, so the job is put back with what Merimen said and tries again by itself. By hand only on the Mac, when it stops. [merimen-batch-workflow]
+- Automatic: `phase_a.py` (lane 1) builds the report JSON (`build_report.py`) and runs `reportpar.mjs … save` (one run, no dry run). Website worker (owner 2026-12-22): a report that did not save, or was saved with empty fields, is filled and saved once more in the same job, together with the steps that come after it (`phase_a.py` with `REDO=5,6,12,7` for a report that did not save, `REDO=5,6,7` for empty fields). Fields still empty → a note, the case goes on. Still not saved → Select Parts has no parts, so the job is put back with what Merimen said and tries again by itself. By hand only on the Mac, when it stops. [merimen-batch-workflow]
 - By hand: build the report JSON (template `~/mrm-bot/report_mdp.json`; `build_report.py` helps). [merimen-batch-workflow]
 - Keys reportpar reads: `cid`, `extid`, `adjFile`, `inspectAt`, `reserve`, `police`, `policeDate`, `policeTimeBand`, `policeStation`, `damType`, `collType`, `lossDescCat`, `lossSelect`, `impact`, `accPlace`, `lossState`, `lossCity`, `lossPostcode`, `TL`, `isCompanyInsured`, `insured{name,nric,idType,dob,gender,addr,state,city,postcode,phone}`, `insDriver{…+exp}`, `claimant{name,nric,dob,gender,addr,state,city,postcode,phone,isCompany}`, `clmDriver{name,nric,idType,dob,gender,exp}`, `veh{eng,jpjLogbook,jpjReg,manYear,cc,colour,odo,body}`. [merimen-batch-workflow]
 - Run `node reportpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` (dry), then again with `save` → must end `dsp_selection ✅`. `MGR`/`ADJ` env default to the fixed Manager/Adjuster. [merimen-batch-workflow]
@@ -12,7 +12,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - After every save, run the pink-box check (below) and fix whatever it returns. [merimen-pink-required-fields]
 
 ## Save rules
-- Fill EVERY required field before "Save & Adjust Estimates": validation is sequential and a failed save reloads and WIPES the form → re-fill everything, not just the flagged field. [merimen-adjuster-report-fields] [merimen-session-timeout-workflow]
+- Fill EVERY required field before "Save & Adjust Estimates": validation is sequential and a failed save reloads and WIPES the form → re-fill everything, not just the flagged field. `reportpar.mjs` does that (2026-12-23): it keeps what every box held right before the first Save, puts back what a refusal has emptied, then fills the red boxes and saves again, at most 7 Saves. [merimen-adjuster-report-fields] [merimen-session-timeout-workflow]
 - Set postcodes AFTER cities (a city change clears the postcode): states → cities → postcodes → save. `reportpar.mjs` looks at the five postcodes last of all and types an empty one again (2026-12-22). [merimen-az-progress]
 - Save & Adjust Estimates = `SaveReport(1)` → dsp_selection. [merimen-az-progress]
 - Any alert modal → OK. [merimen-adjuster-report-fields]

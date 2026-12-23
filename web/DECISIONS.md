@@ -136,7 +136,7 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   that entry.) PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
   planned again once by itself (full plan), the second time for the same names it is a stop; so are a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
-  chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
+  chain is the owner's call after a clean gate run on a case the owner names (design "Rollout"; 22322366 holds a real claim since 2026-11-29). Until then the worker runs only the old chain.
 - **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every
   path** instead of opening the page again seconds later. With `APPLYALL=1` a clean applyall read-back is reused up to 15 min,
   as long as finish writes nothing (`FRESH` / `DIRTY` / `REUSE`).
@@ -166,7 +166,7 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 ## Doorbell: the Mac mini stops keeping Neon awake (2026-12-08, plan #273)
 - Owner 2026-12-08 17:32 MYT chose "门铃" (doorbell) instead of paying for Neon Launch. Neon free compute ran at 24/7 because the worker asked Neon every 2 s.
 - **The bell is an R2 object `doorbell/ring`.** The Neon client of the website (`web/src/db/index.ts`, `withDoorbell`) rings it right after any write that went through (best effort, one ring per 3 s per server instance, 2 s timeout, never fails the write). One choke point instead of a call in every route: every user action that gives the worker work is a database write.
-- **The worker (`WORKER_DOORBELL=on`, `worker/autopilot_worker/doorbell.py`)** HEADs the bell every poll. Full pass (today's loop) when the bell changed, a job runs, 180 s after the last ring / job end, while a queued job waits (up to 30 min), or every `WORKER_IDLE_FULL_SECONDS` (1800). Otherwise a quiet pass: no Neon query. Any R2 error = full pass (fail open). Off = old behaviour exactly.
+- **The worker (`WORKER_DOORBELL=on`, `worker/autopilot_worker/doorbell.py`)** HEADs the bell every poll. Full pass (today's loop) when the bell changed, a job runs, 180 s after the last ring / job end, while a queued job waits (up to 30 min), or every `WORKER_IDLE_FULL_SECONDS` (1800; one day on the Mac mini, owner 2026-12-08). Otherwise a quiet pass: no Neon query. (Since 2026-12-23 work that waits longer than those 30 min is looked for again, see the fourth review round below.) Any R2 error = full pass (fail open). Off = old behaviour exactly.
 - **Heartbeat also lives in R2** (`heartbeat/<id>.json`, every 20 s, with the host numbers). The website takes the fresher of R2 and Neon (`web/src/lib/worker-beat.ts`), age from R2's own Last-Modified. Old worker + new site and new worker + old site both still show online.
 - The Chrome "Continue Session" keepalive runs from its own thread in both slot modes, with or without the doorbell (review r26), so Merimen sessions do not lapse while Neon sleeps. The alerts thread waits during quiet passes and runs in the safety-net sweep.
 - R2 cost: heartbeat PUTs ~130 k/month (free 1 M class A), bell HEADs ~1.3 M/month (free 10 M class B).
@@ -275,7 +275,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **A report, rates or narrative step that did not go through** is done once more at once in the same job (`phase_a.py` `REDO=…`; the rates by
   `disclabourpar.mjs` itself), then a note. The exception is a report that is still not saved: Select Parts has no parts without it, so the job is put back.
 - **Documents Merimen's list does not show after the upload** are sent once more (all of them only when two reads show none), then a note
-  names what is missing. A list nobody could read is a note too, and nothing is sent on it.
+  names what is missing. On a list nobody could read nothing is sent. What happens while none of the documents is there: fourth review
+  round below.
 - **Prices:** `PRICE CHECK` is the note for a price to look at: no exact price for this car, catalogue rows with different prices, fewer than 5
   reference rows, or a manual row that is missing. A page that shows another price than the one just set is `MANUAL PRICE NOT SET`. The planner
   never invents a price, and a price a person typed in Merimen stays the row's price in every later run (`manual_prices_<P>.json`). A plan code
@@ -354,7 +355,7 @@ Added in the third review round (2026-12-23):
   there, the report lost both names. When they never come nothing is saved: the step is done once more, then a note.
 - **One broken Chrome never holds the other firms.** The worker tries to start it as long as cases wait and never closes one that hangs (`CLAUDE.md`,
   "Never"). After 10 minutes the operator gets one mail and the cases say the sentence the page already had, "we are fixing the worker". The website
-  trusts that state for 35 minutes: a quiet worker looks at the database only about every 30.
+  says it for as long as the worker is alive: a quiet worker writes that state again only when it looks at the waiting work again.
 - **A pressed Create holds the plate inside one firm too,** also when no Merimen case is known yet. Before, a second case of the same claim could start
   while the first was still being looked for.
 - **Missing documents are named for what they are:** the at-fault party's police report and the police result have names of their own, one document
@@ -363,6 +364,40 @@ Added in the third review round (2026-12-23):
   made when the run starts; an allow list is planned (`plan.md` N1.1).
 - **The `Rules:` line names the worker's own commit while it is older.** Scripts are new after a pull, the worker only after its restart, and a wrong
   reading in between was hard to explain afterwards. The worker does not restart itself: a commit that cannot start would stop every case with nobody there.
+
+Added in the fourth review round (2026-12-23):
+- **Nothing is created while a case of the plate is open in Merimen, whoever made it** (owner 2026-12-15). Before, the worker saw an older open
+  case and pressed Create all the same. Now the case stops, for somebody on our side: a second case in Merimen cannot be deleted. When it is a
+  new claim for the same car, the file `create_ok_<PLATE>` in the case's batch folder releases it; it holds the numbers of the older cases that
+  somebody has looked at.
+  Merimen's own page "this car has an active claim" is still clicked through with a note (owner 2026-08-10). The "close case" button (owner
+  2026-12-18) is a feature of its own and gets its own plan.
+- **After a fault of ours that stopped many cases, one command starts them again:** `python -m autopilot_worker.again`. Not a page, because
+  this review changes no UI. Not by itself at every restart either: a version that is still broken would use up every try again. It runs the
+  same statement as the website's "Try again"; the statement stands in both programs, and `test_again.py` compares the two.
+- **A login after a logout that has not worked for ten minutes** is mailed to the operator once, and the firm's cases say the sentence the page
+  already had. The tries go on without a limit (owner 2026-12-15).
+- **None of a case's documents in Merimen:** step 8 runs once more at the end of Phase A, then the case is put back twice (30 s, 2 min), then
+  it goes on with a note. Never a stop (owner 2026-12-14). A second run reads the list first and sends only what is missing.
+- **Files of an upload that had to be killed are never sent again.** Measured on fake pages: the page goes on sending when its script is gone,
+  so a second upload could put every photo on the claim twice. The upload scripts end themselves a minute before their limit and close their
+  page, so that this case stays rare.
+- **Step 2 looks at what landed.** The rows of the estimate are read after every Next, and Next is pressed once more when a ticked part has no
+  row. An estimate without any row is our failure and is tried again; it used to end as a finished case. Quantities, comments, paint and
+  prices that the page does not show after the Save are written a second time. A Save that kept nothing is also noticed when something was
+  ticked before: then the whole plan is ticked once more.
+- **The name of an estimate row comes from the Select Parts label through one function** (`side_guard.part_names`), checked against the 217
+  submitted estimates in `labour_all.json`. Before, several places had a rule of their own. Real labels carry a bracket or say "- as above -",
+  and with those a wanted part could be taken for one that Thatcham added.
+- **The switches for an older way of one step** all take `off`, `0` and `no`. Three of them knew only one of these words and ignored the
+  others. The worker prints at its start which older ways are asked for.
+- **A job Phase A had to leave** (report, documents, photos) gets no tick in the step window, and a case that waits says so on its own page too.
+  Both said something untrue before. Only words the site already had.
+- **A quiet worker looks again at work that waits:** 30 minutes after the tries have ended, 1 hour later, then every 2 hours, 3 minutes each
+  time. Before, a case whose firm could not be logged in at night waited for the next visitor of the website or for the daily look. An idle
+  worker still asks the database once a day. While something waits the looks cost at most about 0.4 CU-hours a day.
+- **A ring that R2 did not take** is made up for by the website's next query, a read too. Before, a pressed 「完成」 could wait until somebody
+  changed something else.
 
 ## 2026-12-23: real Neon and Claude numbers on the admin pages
 - **Neon is never estimated any more.** The "0.25 CU × every hour" guess showed 134 of 100 h when Neon's own number was 70 (the database sleeps since the doorbell). No key = a dash with the reason. `NEON_API_KEY` is a project-scoped key (Neon has no read-only kind) in Vercel Production; Neon renews the number about every 15 minutes, we ask at most every 5.

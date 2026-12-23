@@ -23,9 +23,6 @@ Also required on each upload row: **`FTYPE` (Type dropdown) = "Other"** — leav
 
 Related: [[merimen-create-case-procedure]], [[merimen-az-progress]].
 
-## 🔁 Reading a case's documents BACK out of Merimen (verified 2026-09-11)
-When the Desktop source folder is gone, the uploaded PDFs are still the source of truth and can be pulled back:
-1. Case Documents page (`dsp_docview`) → each row's link is `SVCDOCAttView(<docid>,4,'PDF')` — scrape the `docid`.
-2. Navigate a Chrome tab to `index.cfm?fusebox=SVCdoc&fuseaction=dsp_getfile&docid=<docid>&corole=4&<CFID&CFTOKEN&USID>&RID=<RID from the current page URL>` — Chrome downloads it to `~/Downloads` as `<FDESC>.PDF`; move/rename it immediately (the next one reuses the name).
-   ⚠️ `curl` with only CFID/CFTOKEN gets `merimenerror: 1` — the session needs Chrome's HttpOnly cookies, so drive it through the browser, not curl.
-3. The bundles are scans with no text layer — render pages with PyMuPDF into one contact sheet per case to find the right page, then re-render that page at ~230 dpi to read the numbers.
+## Reading a case's documents back out of Merimen: not allowed (2026-11-29)
+The recipe that stood here (2026-09-11: each document's id from the `dsp_docview` page, then a `dsp_getfile` address in a Chrome tab) is taken out: `dsp_getfile` logs the Merimen account out, also for a file of our own case (DCD4004; playbook 00 and 01, `CLAUDE.md` "Never"). When the source folder is gone, the user uploads the files again.
+The bundles are scans with no text layer: render the pages with PyMuPDF into one contact sheet per case to find the right page, then re-render that page at ~230 dpi to read the numbers.

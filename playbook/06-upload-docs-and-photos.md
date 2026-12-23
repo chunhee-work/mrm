@@ -72,4 +72,4 @@ A case is not done until BOTH its documents and its photos are in Merimen; say s
 
 ## Website worker: photos when Phase B ends (2026-12-22, replaces 2026-11-29)
 - Nobody is asked to press 完成 twice or to mend the photo list: `phase_b.py` finishes names, order and missing photos by itself, twice at most, then the case goes on. What is still open is one note: `only 40 of 42 photos are in Merimen`, `44 photos in Merimen for 42 files`, `2 of 42 photos in Merimen differ from the naming page`.
-- Pressing 完成 again later runs the photo work again, from what Merimen then holds. Photos that share one name may end in either order among themselves.
+- Pressing 完成 again runs the photo work again, from what Merimen then holds, as long as Phase B has not ended: it stopped, or the user changed a name before it ended (that takes the 完成 back). Once the case is "Ready to submit" its naming page is locked (2026-12-23): a photo still missing then can only be added in Merimen, by the person who submits. Photos that share one name may end in either order among themselves.

@@ -1,8 +1,12 @@
-# Owner rules that bind the website worker (context for reviewers, 2026-12-05, updated 2026-12-22)
+# Owner rules that bind the website worker (context for reviewers, 2026-12-05, updated 2026-12-23)
 
 **Newest rule first (owner 2026-12-22 19:52 MYT): "It all should be automatic, should never stop and ask user".** It wins over every
 older line below that keeps a stop, in particular "keep the worker's safety-check stops" (2026-12-05). What still waits for the
-user, and why, is the table "What stops a case" in `egm-mac/design.md`.
+user, and why, is the section "What stops a case" in `egm-mac/design.md`.
+
+**Two more (owner 2026-12-23 10:13 MYT):** "never this, when done then it's done": a finished case says Done and nothing else; what the worker
+left open stays in the case's record for us and is not shown. "i dont want u to change any UI, unless it's bug": review and repair work
+changes a page only where the page says something untrue or is broken.
 
 Taken from the project's saved owner decisions. Each line is a rule the design must not break.
 
@@ -22,7 +26,7 @@ Taken from the project's saved owner decisions. Each line is a rule the design m
 - The worker stops a case only for a missing document and the user's 「完成」 on the naming page. An UNSURE car model takes
   the closest option, flagged, and continues (2026-11-29).
 - Anything that stops the worker finishing a case must be shown to the user in the UI, with the reason and how to fix it;
-  never fail or skip silently (2026-11-30).
+  never fail or skip silently (2026-11-30). A step the worker had to leave on a case it did finish is not shown (2026-12-23, see the top).
 - Photo naming is done by the on-site photo model (DINOv2); the UI never mentions Claude or that there are two models (2026-12-01).
 - Concurrency goal: 100 cases at once (2026-12-05). PR #245 / #249 removed the fixed cap of 8, create cases side by side,
   several tabs in one Chrome, one Merimen account.

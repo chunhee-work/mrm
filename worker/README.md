@@ -5,10 +5,10 @@
 - `WORKER_MAC_SCRIPTS=on`：Phase A / Phase B / Step 2 跑 repo 里的 Mac 批次脚本（`tools/batch`、`tools/step2`、`tools/mrm-bot`）。worker 自己的 Merimen 步骤（`merimen_*.py`、`step2*.py`）不在线上跑；已经用批次脚本开始的案子不能靠关掉这个开关回滚。
 - `WORKER_SLOTS=20`：最多 20 个案子同时跑，每个 Merimen 账号一个 Chrome（自动化 Chrome 的端口是 9322 起，9222 是 owner 自己手动用的）。
 - 案件文件在 Cloudflare R2（`R2_*`），不是 Vercel Blob。
-- 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。
+- 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。另有八个「把某一步改回旧做法」的开关，平时都不设：`LANES`、`HEADSTART_EARLY`、`SETTLE_POLL`、`WORKER_SLIM`、`WORKER_PLAN_BESIDE_PHOTOS`、`MANUAL_PRICES`、`HINGE_CMT_RULE`、`UNTICK_THATCHAM`。写 `off`、`0` 或 `no` 就改回旧做法（各自改回什么：`egm-mac/design.md` 的 “Pause and rollback”）；启动时那一行是 `older way of a step asked for: …`，都没设就写 `none`。
 - 合并之后：停掉 worker，在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再启动 worker。同一次合并又改脚本（`tools/`）又改 worker（`worker/`）时，**合并之前**就先停：没停的 worker 会自己拉 `main`，变成新脚本配旧程序，新的提示行它读不懂。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
 - 保存登录时遇到验证码：马上停下（状态写 `unknown`，不会自己再试），等用户重新保存登录（不再有输入验证码这一步）。
-- 主要开关（Mac mini 上的值）：`WORKER_MAC_SCRIPTS=on`；`MERIMEN_WRITES=on` 加 `WORKER_SUBMIT=on`，而且 `MERIMEN_DRYRUN` 关 = 脚本真的保存到 Merimen（只是保存，不会提交给保险公司）；`MERIMEN_LOGIN=on`、`MERIMEN_RELOGIN=on` = 自己登录、被踢出后自己重登；`WORKER_HEADSTART`、`WORKER_SLIM` 默认开，提前规划同时最多 6 个（`WORKER_HEADSTART_MAX`）；`WORKER_CHROME_AUTO` 关（自动给新公司开 Chrome，分阶段上线还没做完）；`APPLYALL` 关（先要在备用案件 22322366 上真跑一次没问题）。
+- 主要开关（Mac mini 上的值）：`WORKER_MAC_SCRIPTS=on`；`MERIMEN_WRITES=on` 加 `WORKER_SUBMIT=on`，而且 `MERIMEN_DRYRUN` 关 = 脚本真的保存到 Merimen（只是保存，不会提交给保险公司）；`MERIMEN_LOGIN=on`、`MERIMEN_RELOGIN=on` = 自己登录、被踢出后自己重登；`WORKER_HEADSTART`、`WORKER_SLIM` 默认开，提前规划同时最多 6 个（`WORKER_HEADSTART_MAX`）；`WORKER_CHROME_AUTO` 关（自动给新公司开 Chrome，分阶段上线还没做完）；`APPLYALL` 关（要先在 owner 指定的一个案子上真跑一次没问题；以前的备用案件 22322366 现在是真的案子，不能拿来试，见 playbook 02）；`WORKER_DOORBELL=on` 加 `WORKER_IDLE_FULL_SECONDS=86400` = 没事时不碰数据库，保底巡检一天一次（owner 选的）。`JEV_PAGES=1` 时 Jev 另外看一眼文件页面（只提醒，不拦；一个案子最多 60 页，一天最多 `JEV_PAGES_DAILY` 600 页；损坏照片不送）；它不在启动时打印，要看这台机器的环境变量。
 - 暂停全部 Merimen 工作：停掉 worker，排队的任务会等。撤回一个坏的脚本或规则：在 `main` 上 revert 那个 commit，再重启 worker，重启后的第一个任务一定先拉 `main`。不重启的话要等下一次拉取：有脚本在跑时不拉，离上次拉取超过 2 小时才会等它们跑完再拉。`case_events` 里的 `Rules: <commit>` 写明那个任务跑的是哪个版本。worker 自己的 Python 代码要重启才换；还没重启时，这一行后面会多一句 `[the worker's own code is still <commit> until the worker is restarted]`。
 - 装一台新机器：
   1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
@@ -16,7 +16,7 @@
   3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `/Users/登录用户名/apc-worker/home`（要写完整路径，launchd 不认识 `~`）。Mac 不能睡眠或登出。`HOME` 没设、或者不是这个文件夹时，worker 拒绝启动（脚本会用错 `~/mrm-bot`）。
   4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一家公司的 Chrome 10 分钟没有回应（worker 不会自己关掉卡住的 Chrome）、一个刚保存的 Merimen 登录等了 10 分钟还核对不了、被登出后 worker 自己重新登录 10 分钟还不成功、一个案子 6 小时内被 Merimen 登出 8 次。邮件服务不收信时，日志里有一行 `mail not sent`。
   5. 看 worker 启动时的头几行：每个开关它读成什么都会打印，写错的会有一行 WARNING。
-  6. 先演练一个案件（`MERIMEN_DRYRUN=on`），再跑备用案件，最后才跑真的案件。
+  6. 先演练一个案件（`MERIMEN_DRYRUN=on`，什么都不保存），再真的跑一个 owner 指定的案件，看过没问题才让全部案件跑。
 
 ### 放行一个停在「等我们看一看」的案子
 
@@ -247,12 +247,13 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
 - Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/slim_brief.py` 的短提示（`WORKER_SLIM=off` 时按 `tools/step2/brief.md`）写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
 - 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
-- 脚本打印的这个案子的行会写进案子时间线（每次最多 36 行）。只有缺文件、名字不在 Merimen 名单里才等用户；可能是同一部车的第二个案子由我们这边的人看，不问用户；其它没成功的步骤 worker 自己再做一次，还不行就留一条提醒（`NOTE …`）继续；我们这边的失败按「稍后再试」自己一直试。完整的表在 `egm-mac/design.md` 的 “What stops a case”。不会提交给保险公司。
-- 同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）；名字改过就重新规划，只拿掉 worker 自己上次放进去的东西；人手加的、人手改过数量或评语的那一行不动（`tools/step2/replan.py`）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）是一条提醒，不会停。
+- 脚本打印的这个案子的行会写进案子时间线（每次最多 36 行）。只有缺文件、名字不在 Merimen 名单里才等用户；可能是同一部车的第二个案子由我们这边的人看，不问用户；其它没成功的步骤 worker 自己再做一次，还不行就留一条提醒（`NOTE …`）继续；我们这边的失败按「稍后再试」自己再试，最多 9 次、前后约 12 小时，还不行才停在「我们这边」，不用用户做什么。完整的表在 `egm-mac/design.md` 的 “What stops a case”。不会提交给保险公司。
+- 同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）；名字改过就重新规划，只拿掉 worker 自己上次放进去的东西；人手加的、人手改过数量或评语的那一行不动（`tools/step2/replan.py`）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）是一条提醒，不会停。例外：Select Parts 页面没打开、Save 什么都没留下、估价单填不了、或者估价单上一行零件都没有。这种估价单不能当作做完，任务放回去再试，9 次都不行才停在「我们这边」。
 - 每次手动 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
-- 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静（登录成功也算）、还有排队的 job（最多 30 分钟）、「稍后再试」的 job 或登录核对到时间了（它自己醒来，再走 180 秒完整的，够重新登录加领案子）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
+- 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静（登录成功也算）、还有排队的 job（最多连续 30 分钟，见下一条）、「稍后再试」的 job 或登录核对到时间了（它自己醒来，再走 180 秒完整的，够重新登录加领案子）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800 秒；Mac mini 上是 86400，一天一次）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
+- 一直没人能接的 job（那家公司登不进 Merimen，或它的 Chrome 没反应）：最后一次有动静之后连续试 30 分钟，之后隔 30 分钟、再隔 1 小时、再来每 2 小时看一次，还在等就再走 3 分钟完整的；中间 Neon 照样休眠。保底巡检也会找这种 job。网站放门铃失败时，它的下一次数据库查询会补放。
 - 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样（只有 keepalive 线程例外：review r26 起一直在跑）。R2 出错一律当作门铃响了（走完整一轮）。
 - Merimen 的「Continue Session」点击一直由独立线程负责（两种槽数、开不开门铃都一样；review r26）。
 - 回滚：去掉 `WORKER_DOORBELL`，重启 worker。

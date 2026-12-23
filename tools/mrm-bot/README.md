@@ -1,7 +1,7 @@
 # mrm-bot — Merimen scripts (reference)
 
 Playwright scripts that drive the **automation Chrome** (port 9322 and up; 9222 is the owner's own Chrome, never the worker's) over CDP. They never log in: they read the
-session from `session_base.txt` (written by the user's `relogin.mjs`).
+session from `session_base.txt` (written by the user's `relogin.mjs`; for the website worker, by the worker).
 
 - **Live copy:** `~/mrm-bot` — always run scripts from there (`cd ~/mrm-bot && node <script> …`). Several scripts
   read `session_base.txt` and `photoplan.json` from the current folder.
@@ -148,13 +148,14 @@ node applyall.mjs <cid> <ext> session_base.txt s2/apply_ABC1234.json ABC1234
 ```bash
 node labourfill.mjs <cid> <ext> session_base.txt AUT apply      # misc/labour from 5 nearest past cases (labour_all.json + labour_predict.py)
 node estfill.mjs ABC1234 session_base.txt extmap.json v          # paint popup (pwset.mjs) + damage conditions + misc prices + paint 500
-node addparts.mjs <cid> <ext> session_base.txt add.json save     # manual rows: [["70","Bumper Clips","10.00","15","Rear LH & Rear RH"], …]
+node addparts.mjs <cid> <ext> session_base.txt add.json save     # manual rows: [["70","Bumper Clips","10.00","15","Rear LH & Rear RH"], …]; adds what is not there yet, then puts back the prices that moved
+node addparts.mjs <cid> <ext> session_base.txt add.json heal     # adds nothing: puts back the prices a run moved that was cut off after its Save
 node fillempty.mjs <cid> <ext> session_base.txt                  # condition on EMPTY rows only
-node setcmt.mjs <cid> <ext> session_base.txt cmt.json            # {"<exact row name>": "Rear LH & Rear RH"}
+node setcmt.mjs <cid> <ext> session_base.txt cmt.json            # {"<row name without its [bracket]>": "Rear LH & Rear RH"}; "<name>#2" = the second row of it; "=<name [bracket]>#1" = by the full text
 node setcond.mjs <cid> <ext> session_base.txt cond.json          # {"<row name prefix>": "Cut"}
-node setqty.mjs <cid> <ext> session_base.txt '{"Bumper Clips":"15","Bumper Rear Sensor":"2"}'   # by row-name prefix
-node rows.mjs <cid> <ext> session_base.txt                       # [[name, qty, price, condition], …] -> check everything
-node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete rows by exact name; a name with no exact row also matches a row name without its [bracket]
+node setqty.mjs <cid> <ext> session_base.txt '{"Bumper Clips":"15","Bumper Rear Sensor":"2"}'   # by row name (a prefix counts only when no row has the name); "<name>#2" = the second row of it
+node rows.mjs <cid> <ext> session_base.txt                       # [[name cut at 45, qty, price, condition, full name, manual|catalogue, comment], …] -> check everything
+node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete rows by exact name; a name with no exact row also matches a row name without its [bracket]; "=<name>#2" = only the second row of it
 node delrow_price.mjs <cid> <ext> session_base.txt "Name@123.45" # delete only the row with that name AND price
 node dedup.mjs <cid> <ext> session_base.txt "<exact name>"       # keep one row of a duplicated name
 ```

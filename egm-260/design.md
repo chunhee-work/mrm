@@ -644,9 +644,9 @@ submits, so a person reads them before submitting.
     note is the first thing on the ready event, the worker never submits, and the person checks the estimate before submitting.
 - **Notes instead of stops (§9).** A case with notes ends "Ready to submit", the same status as a clean one. Mitigation: the
   event says how many notes and lists them (the rest on the timeline); the owner chose this ("if can't then just pass").
-- **The pass's finish.py run.** It runs without `FINISH_FROM_APPLY`, the same way as the finish-only run after a 完成, so
-  `manual_prices.settle` may run with `DONE_PRESSED_AT` unset. No PRICE STOP comes from the same run, so nothing is confirmed by
-  it; accepted.
+- **The pass's finish.py run** (as built since 2026-12-23). `apply_plan.py` gives finish.py in `FINISH_FROM_APPLY` the plates whose
+  manual rows it priced against the page in this run, in a passed run too. For those a price that is not the one just given is one that
+  moved, so it is said and never taken for a price a person typed. The finish-only run after a 完成 comes without it.
 - **A part billed twice after a re-apply.** A part turned into a manual row is ticked again by a later run of the same plan (the
   §9 put-back) or by the old chain after applyall's det stage failed, and Merimen keeps it this time. Mitigation: `prev_auto`
   takes those parts out of the ticks when the earlier `automan_<P>.json` is of the same plan (hash), and `one()` takes
@@ -713,7 +713,7 @@ submits, so a person reads them before submitting.
     comment and condition inputs and the Adj Rpt total. It does not model the Thatcham Apply & Submit dialog (so `PRESS_AS` and the
     3-press cap are not exercised), Thatcham auto-adds, the paint popup (it is preset to "anything"), `PG(...)` scripts or a
     logged-out page. `test_applyall_fake` runs with `FINISH=0`, so item 4's delete is not run end to end there.
-  - Mitigation: the gate run (Rollout) includes a default-path run (`APPLYALL` off, run 3) on 22322366 from a clean state. It
+  - Mitigation: the gate run (Rollout) includes a default-path run (`APPLYALL` off, run 3) on its case from a clean state. It
     watches the case's rows and the STOP lines.
 - **Deletes on hand-fixed and owner runs.**
   - Risk: a door or windscreen row a person added by hand (after a hand fix, or on the owner's own run that ends with finish.py),
@@ -762,7 +762,8 @@ owner's rules repo; confirm it there).
      `~/apc-worker/home/mrm-bot/selcheck.mjs` and `applyall.mjs` exist. The gate run then runs from the
      `RULES_DIR` checkout, the code the worker will run.
 3. Keep the worker stopped through step 4, so no other job runs and `APPLYALL=1` reaches only this case.
-4. Gate run on spare case 22322366, by hand, from the checkout of step 2 (`RULES_DIR`, else `~/apc-worker/mrm`).
+4. Gate run on a case the owner names, by hand, from the checkout of step 2 (`RULES_DIR`, else `~/apc-worker/mrm`). Not on 22322366, the
+   test case of `CLAUDE.md`: it holds a real claim since 2026-11-29.
    - **Before step 4:** the automation Chrome on port 9322 must be running and logged in (stopping the worker does not close it;
      never close it).
    - **Environment:** `BATCH_DIR=$HOME/apc-worker/home/gate-260 HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607
@@ -771,14 +772,14 @@ owner's rules repo; confirm it there).
      Chrome. TC0607 is a fixed account, so no `MRM_CDP_BROWSER` is needed (a worker-made `a…` account would need it). applyall
      runs through `mrm.run`, which never runs a script twice; `safe()`'s owner-path re-run applies only to the old chain's scripts.
    - **A logout during the gate run:** without `MRM_WORKER`, `wait_login` waits for a login with no end. Stop the run (Ctrl-C).
-     Start the worker with no job queued for it (nothing is queued for the spare case; `APPLYALL` is not in its environment), let
+     Start the worker with no job queued for it (nothing is queued for this case; `APPLYALL` is not in its environment), let
      it log in on 9322, stop it again, reset the case to "Before" and repeat the interrupted run.
    - **Command:** `python tools/step2/apply_plan.py <PLATE>` (it ends with finish.py).
    - **Input files** (written by hand for this case). The photo names are chosen so that the hinge is kept and the Thatcham
      rows are not: a Quarter Panel Outer **Rear RH** (Thatcham adds `Door Rear RH`; confirm on the page after run 1's Save), a
      Door Front Hinge **LH** with the photo name `Door Front Hinge LH` (keeps only front-LH door items), no other door photo and
      no windscreen photo. So the expected Thatcham deletes are `Door Rear RH` and `Windscreen Front`:
-     - `$BATCH_DIR/ids.txt`: one line, `<PLATE> 22322366 <extid>`;
+     - `$BATCH_DIR/ids.txt`: one line, `<PLATE> <case id> <extid>`;
      - `$BATCH_DIR/meta.json`: `{"<PLATE>": "<car model>"}` (manual prices use the model);
      - `$BATCH_DIR/report/final_<PLATE>.json` (a list of objects, `[{"n": 1, "name": "Door Front Hinge LH"}, ...]`; a list of
        plain strings crashes `side_guard.names_for`) and `$BATCH_DIR/report/extras_<PLATE>.json` (`["<extra>", ...]`): the photo names and Space extras
