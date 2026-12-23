@@ -14,7 +14,7 @@
   1. 把 repo clone 到 `~/apc-worker/mrm`，worker 的环境变量设 `RULES_DIR=~/apc-worker/mrm`（不设就不会自己拉 `main`，改好的规则到不了这台机器），跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，每一项都 OK 才继续。
   2. `WORKER_ACCOUNTS`（worker 在哪个 Chrome 登录）和 `MRM_PORT_ACCOUNTS`（脚本在哪个 Chrome 干活）写同一个端口，用 9322 或更大；9222 到 9225 是 owner 自己的窗口。
   3. launchd：`KeepAlive` 开，`ExitTimeOut` 至少 130 秒，`HOME` 设成 `/Users/登录用户名/apc-worker/home`（要写完整路径，launchd 不认识 `~`）。Mac 不能睡眠或登出。`HOME` 没设、或者不是这个文件夹时，worker 拒绝启动（脚本会用错 `~/mrm-bot`）。
-  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一家公司的 Chrome 10 分钟没有回应（worker 不会自己关掉卡住的 Chrome）、一个刚保存的 Merimen 登录等了 10 分钟还核对不了。邮件服务不收信时，日志里有一行 `mail not sent`。
+  4. 设 `WORKER_ALERT_EMAIL`、`RESEND_API_KEY`、`EMAIL_FROM`；没有它们就一封提醒邮件也不会发。寄到 `WORKER_ALERT_EMAIL` 的：案子停下来等我们处理（同一轮找到的合成一封）、Claude 没有额度、规则一直拉不下来、同一辆车等别家公司超过 4 小时、一家公司没有自己的 Chrome、一家公司的 Chrome 10 分钟没有回应（worker 不会自己关掉卡住的 Chrome）、一个刚保存的 Merimen 登录等了 10 分钟还核对不了、被登出后 worker 自己重新登录 10 分钟还不成功、一个案子 6 小时内被 Merimen 登出 8 次。邮件服务不收信时，日志里有一行 `mail not sent`。
   5. 看 worker 启动时的头几行：每个开关它读成什么都会打印，写错的会有一行 WARNING。
   6. 先演练一个案件（`MERIMEN_DRYRUN=on`），再跑备用案件，最后才跑真的案件。
 
@@ -50,12 +50,13 @@
 - 只在 worker **自己新开的一个标签页**里打字（打开 `https://www.merimen.com.my/claims/index.cfm?skip_browsertest=1`，不带这个参数时新标签页只会看到浏览器检测页、没有登录框），别的标签页不导航、不打字、不关（唯一例外：打开自己的标签页失败时，会关掉这期间新出现、地址正好是起始页的那个标签页）。没登录成功（成功或已登录着都会留下）就把自己的标签页关掉（但绝不关最后一个标签页，那会关掉 Chrome 窗口）；超时被杀时 worker 按标签页 id 关掉它。上次成功留下的自己的标签页，下次重试前如果已经退出登录（仍是 Merimen `/claims/` 页面）会被关掉（它的 id 记在 state 目录的 `relogin_own_tabs.json`，重启后也认得；是最后一个标签页时不关）。
 - 只有保存的登录是 `ok` 且没被封、机构的 gate 是 ready（设置 + 同意书）、`EXT_CONNECT=on`、这个机构在 `WORKER_ACCOUNTS` / `WORKER_ORG_ACCOUNTS` 里有账号和端口、worker 能读到 `MERIMEN_CRED_KEY`（密钥不对时照样会试，每 60 秒写一对 `relogin_try` + `relogin_key_mismatch`，什么都不打）、`worker_sessions` 里这个机构的行是 `wanted='start'`（用户停掉的机构不会试）、Chrome 回答、0 个已登录标签页时才会试。机构映射到 9222（旧的默认值；生产上的自动化 Chrome 用 9322 起的端口，9222 是 owner 自己的 Chrome）时也照样在 9222 那个 Chrome 里试：只用自己新开的标签页，不关窗口；所以不要再在那个窗口里跑 `relogin.mjs` 或手动输密码，那些失败不算在 worker 的限制里。每个 tick 最多一次真正的尝试；被拒的机构把机会让给下一个。
 - 限制（2026-12-15 老板：被踢出后立刻重新登录，没有上限，一直试到成功）：没有冷却、没有每日次数上限、没有「没有明确回复」的封锁、没有连续放回的限制。唯一的等待：3 分钟内刚打过字、还没写下结果行的那一次（比如 worker 在打字后被杀死），会让下一次预约等一等，避免把可能被拒的密码立刻再打一遍。每次尝试之间 loop 至少隔 5 秒；打不了字的情况（密钥不对、保存的登录读不出来）隔 60 秒再问。
-- 没有明确回复：写下 `relogin_typed` + `relogin_unclear`，不封、不停、不发邮件，下一个 tick 再试。密钥不对时 detail 显示 `relogin_stopped`（什么都没打）。
+- 没有明确回复：写下 `relogin_typed` + `relogin_unclear`，不封、不停，下一个 tick 再试。密钥不对时什么都不打，只写那一对审计行。
+- 连续 10 分钟登不进去（连不到 Chrome、Merimen 没有显示登录页、密钥不对、没有明确回复）：worker 照样一直试，另外寄一封邮件到 `WORKER_ALERT_EMAIL` 写明原因；`worker_sessions` 改成 `waiting_chrome` + `login_fails`，这家公司排着的案子写「等待中：我们正在修工作电脑」，也不再挡住别家公司同一辆车的案子。登录成功就结束；Merimen 拒绝了保存的登录也结束，那时轮到用户重新保存（下面两条）。
 - **自动重新登录只要开过一次，就绝不要手动用 SQL 把保存时检查重新排队**（`verify_state='queued'`），关掉回退以后也一样：那会在所有限制之外再打一次密码（第一次没读到结果之后，登录行还是 `ok`）。要重试就让用户在网站上重新保存登录。
 - 密码不对 / 账号锁定：和保存时一样封住、暂停、发邮件，之后再也不打字，直到用户重新保存。锁定时邮件请用户先等 Merimen 解锁再保存。只有这次运行时登录还是 `ok`、而且还是这次打的那个密码（`password_nonce` 没变）才会改（用户刚好重新保存了就不动）。
 - 要验证码：不写 `otp`（网页会显示一个已经没人接的验证码框），写 `unknown` + 封住 + 暂停（和保存时的 unknown 一样），审计 `relogin_otp`，发一封邮件请用户先确认登录在 Merimen 能用，再重新保存。
 - 子进程只拿一小份环境变量（没有 `MERIMEN_CRED_KEY`、`DATABASE_URL`）。日志只有固定的词，没有地址、页面文字、用户名或密码。
-- **任务做到一半被登出**（2026-11-28，2026-12-22 更新）：Phase A / Phase B 没做完时，看这次任务里有没有某一步打开的页面出现了登录表单（`login_seen`），再看一次 Chrome（有没有已登录的 claims 地址；带登录标记的标签页是不是全都显示密码框）。被登出了，任务放回队列，**不占重试次数**（`attempts` 退回一次），时间线写一行 `Merimen logged out during …`，`worker_sessions` 改成 `expired`，worker 马上重新登录，一直试到成功（没有上限，2026-12-15）。只在 `MERIMEN_RELOGIN` 打开时这样做；保存的登录用不了（被拒、被锁、要验证码）时任务不再放回，网站请用户重新保存登录。
+- **任务做到一半被登出**（2026-11-28，2026-12-22 更新）：Phase A / Phase B 没做完时，看这次任务里有没有某一步打开的页面出现了登录表单（`login_seen`），再看一次 Chrome（有没有已登录的 claims 地址；带登录标记的标签页是不是全都显示密码框）。被登出了，任务放回队列，**不占重试次数**（`attempts` 退回一次），时间线写一行 `Merimen logged out during …`，`worker_sessions` 改成 `expired`，worker 马上重新登录，一直试到成功（没有上限，2026-12-15）。每次都登得进去、但同一个案子 6 小时内被登出 8 次，就寄一封邮件到 `WORKER_ALERT_EMAIL`（一个案子一封），案子照样继续试。只在 `MERIMEN_RELOGIN` 打开时这样做；保存的登录用不了（被拒、被锁、要验证码）时任务不再放回，网站请用户重新保存登录。
   - 登录回来后任务从停下的地方接着做：文件只补传 Merimen 没有的；Phase A 的照片只在 Merimen 里正好是清单开头那几张（读两次都一样）时补传剩下的，其它情况留给 Phase B；Phase B 的照片按 `<batch>/oldplan_<P>.json` 的记录接着做；案件已经建好的绝不再建。
   - 机构的登出标记还在时（重新登录还没成功），它的 Merimen 步骤不会被领走，案件排队等着；标记没有期限，只在重新登录成功、或保存的登录用不了时才消失。最近一次 Phase A 还在排队、在跑、或者在等用户时，按「完成」不会开始 Phase B；只差照片的 Phase A 不挡。
   - 有好几个已登录标签页、没有一个是 worker 自己的：不猜，stderr 写 `session_lost: several_tabs`，关掉多余的 Merimen 标签页（不要关窗口）。重新登录后有两个带登录标记的标签页时，用 worker 自己重新登录的那个（id 在 state 目录的 `relogin_own_tabs.json`，重启后也认得）。stderr 里固定措辞的行是 `session_lost: put_back`（放回），后面带 `org=<6 位哈希>`（每个机构每种每小时最多一行）。

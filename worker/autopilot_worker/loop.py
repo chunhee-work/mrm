@@ -18,6 +18,7 @@ from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notic
 from .config import Config, account_for  # noqa: F401  (kept for callers that import it from here)
 from .db import DbError
 from .jobs import WORKER_ERROR, max_tries
+from .login_page import RESULT_BAD, RESULT_LOCKED, RESULT_OTP
 from .pipeline import Driver, Outcome, followup_steps, handle_job
 from .screens import CODE_TO_STEP, Screenshotter, cleanup, milestones_after
 from . import host_stats
@@ -211,7 +212,7 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
     print(f"session_lost: {word} org={org}", file=sys.stderr, flush=True)
 
 
-_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it for want of a working Chrome, while it stays held
+_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it for want of a working Chrome or login, while it stays held
 SHARED_MAIL_AFTER = 600.0
 _shared_last: dict[str, float] = {}  # org -> when it was last held (sessions are synced about once a minute)
 _held_for: dict[str, str] = {}  # org -> what it is held for: the 10 minutes start again when that changes
@@ -228,7 +229,7 @@ def _shared_break() -> float:
 def _held_shared(org_id: str, now=time.monotonic, why: str = "shared_chrome") -> bool:
     """review r21: an org whose login is already ok is held by sync_sessions (verify_once never sees it): held for 10 minutes without a
     break, it is filed for the operator's mail about its Chrome like a login check is. why: shared_chrome, no_account (no Chrome is set up
-    for it) or no_answer (its Chrome does not answer). True once it is filed."""
+    for it), no_answer (its Chrome does not answer) or login (the worker's own login after a logout does not work). True once it is filed."""
     org = str(org_id)
     note(org, why, now)
     t = now()
@@ -251,17 +252,18 @@ def _set_shared(repo, org: str, account, port, now) -> None:
     repo.set_session(org, status="waiting_chrome" if filed else "waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
 
 
-def _chrome_answers(org_id: str) -> None:
-    """The Chrome of an org answers: a wait for that is over, and a later silence is mailed again. A hold for another reason goes on."""
+def _hold_over(org_id: str, why: str) -> None:
+    """What an org was held for is over, and a later time is mailed again: its Chrome answers (no_answer), or its saved login was rejected, so
+    its user is asked (login). A hold for another reason goes on."""
     from . import alerts
 
     org = str(org_id)
-    if _held_for.get(org) == "no_answer":
+    if _held_for.get(org) == why:
         for d in (_shared_last, _shared_since, _held_for):
             d.pop(org, None)
-    if alerts.NO_CHROME.get(org) == "no_answer":
+    if alerts.NO_CHROME.get(org) == why:
         alerts.NO_CHROME.pop(org, None)
-    alerts.CHROME_OK.add(alerts.chrome_mark(org, "no_answer"))
+    alerts.CHROME_OK.add(alerts.chrome_mark(org, why))
 
 
 def _shared_live(org_id: str) -> None:
@@ -273,7 +275,7 @@ def _shared_live(org_id: str) -> None:
 
     # review r23: always, not only after a hold this process saw: the "mailed" mark outlives a restart, and seen live is the proof
     alerts.NO_CHROME.pop(str(org_id), None)
-    alerts.CHROME_OK.add(str(org_id))
+    alerts.CHROME_OK.update({str(org_id), alerts.chrome_mark(org_id, "login")})
 
 
 def _forced(org_id: str, now) -> bool:
@@ -371,6 +373,8 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     """After a Merimen job that did not finish: was the session logged out meanwhile (a step found the login form in a page it
     opened, `seen_login`, or a fresh look at Chrome)? Then the put-back outcome, and the org is marked so the next tick books a
     re-login. A check that fails itself leaves the outcome as it was."""
+    from . import alerts
+
     if job["step"] not in PHASE_STEPS or not puts_back(cfg, relogin_ready) or not _may_come_from_logout(job, outcome, seen_login):
         return outcome
     org = job["org_id"]
@@ -383,6 +387,8 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
         got = session_lost_outcome(job, outcome, count=repo.session_lost_count(job["case_id"]))
     except Exception:  # noqa: BLE001
         return outcome
+    if got.lost_count >= alerts.LOST_MAIL:  # the login works, it does not last: no try is counted, so no stop would ever tell it
+        alerts.LOST_OFTEN.add(str(job["case_id"]))
     with SESSION_LOCK:
         times = [t for t in ORG_PUTBACKS.get(org, []) if now() - t < ORG_WINDOW]
         # Several jobs that find the SAME logout (WORKER_SLOTS > 1, they run side by side) count once: a logout found within
@@ -602,8 +608,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         if decision.get("again"):
             print(f"login check: no clear answer from Merimen, it runs again (try {claimed.get('tries')})", file=sys.stderr, flush=True)
         if decision.get("verify_state") == "ok":
-            alerts.NO_CHROME.pop(str(org), None)  # review r18: its Chrome works now: a later loss may be mailed again
-            alerts.CHROME_OK.add(str(org))
+            _shared_live(org)  # review r18: its Chrome works now: a later loss may be mailed again
             doorbell.logged_in()
             if not decision.get("session_live"):
                 RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
@@ -915,7 +920,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
     inside the booking (the `cred` refusal), never here. Orgs tried longest ago go first.
     WORKER_CHROME_AUTO=on (plan #254): an org without a static Chrome gets its own (chrome_ports.refresh); until it is proven the
     row shows why (waiting_chrome / chrome_starting / no_work) and nothing is launched, inspected or logged in here."""
-    from . import chrome_ports
+    from . import alerts, chrome_ports
 
     want_relogin: list[tuple[str, int]] = []
     seen_live: set[str] = set()  # orgs found logged in this pass
@@ -977,7 +982,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     continue
         filed = False
         if info is not None:
-            _chrome_answers(org)
+            _hold_over(org, "no_answer")
         elif not auto_org:
             _start_chrome(cfg, account, port, launch=launch, running=running, now=now)
             filed = _held_shared(org, now, "no_answer")
@@ -1010,9 +1015,6 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if relogin and row.get("status") != "connected":
                 # ends an open put-back streak, however Chrome was fixed
                 repo.seen_connected(org)
-                from .relogin import clear_detail
-
-                clear_detail(org)
         else:
             if not relogin:  # with re-login active nobody is asked to log in by hand (owner 2026-11-28)
                 login_notice(cfg.state_dir)
@@ -1021,9 +1023,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if relogin and reason == "not_logged_in" and not (auto_org and org in tick.scripts):
                 # (an auto org with a live batch script is never logged in under it, plan #254)
                 want_relogin.append((org, port))
-                from .relogin import detail_for
-
-                reason = detail_for(org) or reason
+            if alerts.NO_CHROME.get(org) == "login":  # it has not worked for ten minutes: told on the org's cases as a Chrome that hangs is
+                status, reason = "waiting_chrome", "login_fails"
         repo.set_session(org, status=status, wanted="start", account=account, port=port, detail=reason)
     _keep_within_budget(to_keep, keep)
     # a wait ends when its org was seen logged in this pass, or has no Merimen step running any more: a later logout starts a new
@@ -1083,6 +1084,10 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             elif got is not None:
                 with SESSION_LOCK:
                     NO_LOGIN.discard(org)
+            if _relogin_mod.why_not(org):  # nothing its user can mend: ten minutes of it are told (alerts.py, and the row above)
+                _held_shared(org, now, "login")
+            elif got in ("cred", RESULT_BAD, RESULT_LOCKED, RESULT_OTP):  # its user is asked now
+                _hold_over(org, "login")
             if got in ("ok", "session_live"):
                 from . import doorbell
 

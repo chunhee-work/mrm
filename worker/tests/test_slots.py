@@ -2710,8 +2710,9 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     assert claimed(unconfirmed)[0] == ["c3"]
     confirmed = unconfirmed + ["INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ('c1', 1, now())"]
     assert claimed(confirmed)[0] == ["c1"]
-    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, none is mapped, or it does not answer)
-    for why in ("shared_chrome", "no_account", "chrome_start_failed"):
+    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, none is mapped, or it does not answer), or that
+    # the worker cannot log in
+    for why in ("shared_chrome", "no_account", "chrome_start_failed", "login_fails"):
         held = both + [f"INSERT INTO worker_sessions (org_id, account_key, port, status, wanted, detail) VALUES ('o1','default',NULL,'waiting_login','start','{why}') ON CONFLICT ON CONSTRAINT worker_sessions_pkey DO UPDATE SET status = EXCLUDED.status, detail = EXCLUDED.detail"]
         assert claimed(held)[0] == ["c3"], why
     # empty plates never match

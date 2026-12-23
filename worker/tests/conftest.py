@@ -50,6 +50,7 @@ def _fresh_login_seen():
         _rules.PULL_STATE.update(ok_at=0.0, fails=0, loaded=False)
         from autopilot_worker import alerts as _alerts
         _alerts.NO_CHROME.clear()
+        _alerts.LOST_OFTEN.clear()
         _alerts.CHROME_OK.clear()  # review r18: filled by verify_once, read by alerts.check
         _alerts._unsaved[0] = None
         main_mod._mail_said[0] = None

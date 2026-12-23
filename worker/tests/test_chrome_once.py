@@ -157,18 +157,18 @@ def test_the_ten_minutes_start_again_when_the_reason_changes(tmp_path):
     for t, why in ((0, "no_account"), (500, "no_account"), (550, "no_answer"), (1100, "no_answer")):
         assert loop._held_shared("o1", now=lambda t=t: float(t), why=why) is False
     assert loop._held_shared("o1", now=lambda: 1150.0, why="no_answer") is True
-    loop._chrome_answers("o1")
+    loop._hold_over("o1", "no_answer")
     assert alerts.NO_CHROME == {}
     loop._held_shared("o1", now=lambda: 0.0)
     assert loop._held_shared("o1", now=lambda: 700.0) is True
-    loop._chrome_answers("o1")  # that Chrome answers, but it holds another firm's login: still filed
+    loop._hold_over("o1", "no_answer")  # that Chrome answers, but it holds another firm's login: still filed
     assert alerts.NO_CHROME == {"o1": "shared_chrome"}
 
 
 def test_the_website_knows_the_worker_s_words_for_a_chrome_that_is_missing():
     ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ext" / "chrome-wait.ts").read_text(encoding="utf-8")
     broken = re.search(r'if \((.*?)\) return "broken";', ts).group(1)
-    assert all(f's.detail === "{w}"' in broken for w in ("chrome_start_failed", "chrome_scripts_old", "no_account", "shared_chrome"))
+    assert all(f's.detail === "{w}"' in broken for w in ("chrome_start_failed", "chrome_scripts_old", "no_account", "shared_chrome", "login_fails"))
     # a login check that is put back says the same after the same ten minutes; a Chrome that starts and a step that runs end by themselves
     minutes = re.search(r"FILED_AFTER_MS = (\d+) \* 60_000;", ts).group(1)
     assert float(minutes) * 60 == loop.SHARED_MAIL_AFTER == loop.CHECK_MAIL_AFTER

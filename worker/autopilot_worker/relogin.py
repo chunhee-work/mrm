@@ -211,7 +211,7 @@ def finish(repo, org_id: str, page: dict, *, email_to=None, poster=None, seen_no
         return out
     if out == RESULT_UNKNOWN:
         # cdp.mjs already looked once, read only, at ITS OWN tab before giving "unknown". An unclear answer is not a rejection: it is
-        # written as typed + unclear and the next tick tries again (owner 2026-12-15: no block, no stop, no mail for it)
+        # written as typed + unclear and the next tick tries again (owner 2026-12-15: no block, no stop, nothing for the user)
         repo.finish_relogin(org_id, _audit(org_id, "relogin_typed", "relogin_unclear"))
         return "unclear"
     if out in (RESULT_BAD, RESULT_LOCKED):
@@ -244,18 +244,14 @@ NOTHING_TYPED_WAIT = 60.0  # after a try that typed nothing because the saved lo
 
 _asked: dict[str, float] = {}
 _logged: dict[tuple[str, str], float] = {}
-_detail: dict[str, str | None] = {}
+# org -> why its last try did not log it in, when that is nothing its user can mend (a word of alerts.LOGIN_WAITS). The next tick tries
+# again, with no end; after ten minutes the operator and the org's cases are told (loop.sync_sessions)
+_fails: dict[str, str] = {}
 
 
-def clear_detail(org_id: str) -> None:
-    """The org is connected again: no re-login refusal is shown any more."""
-    _detail.pop(org_id, None)
-
-
-def detail_for(org_id: str) -> str | None:
-    """relogin_stopped (key mismatch). Set when that refusal is seen; cleared
-    only by an ok / session_live try or when the org turns connected, so it may stay on after the refusal itself has ended."""
-    return _detail.get(org_id)
+def why_not(org_id: str) -> str | None:
+    """offline, not_login_page, key_mismatch or unclear; None = the last try logged in, or it waits for the user (the saved login was rejected)."""
+    return _fails.get(org_id)
 
 
 def log_line(org_id: str, reason: str, *, now=time.monotonic) -> None:
@@ -318,6 +314,8 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         return "db_error"
     if not booking["booked"]:
         reason = booking["reason"]
+        if reason == "cred":
+            _fails.pop(org_id, None)
         log_line(org_id, reason, now=now)
         return reason
     try_id = booking.get("try_id")
@@ -327,6 +325,8 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
     except Exception:  # noqa: BLE001  (booked, nothing typed: the try still gets its outcome row)
         row, unread = None, True
     if not row:  # the login stopped being ok since the booking (or could not be read): nothing typed, not a put-back
+        if not unread:
+            _fails.pop(org_id, None)
         _write_or_keep(repo, org_id, "relogin_cred_unread" if unread else "relogin_cred_gone", try_id)
         log_line(org_id, "cred_unread" if unread else "cred_gone", now=now)
         _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY  # nothing was typed and it cannot fix itself in seconds: not an audit row every 5 s
@@ -340,7 +340,7 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         mark = user_mark(master, org_id, user)
     except Exception:  # noqa: BLE001  (wrong key: Merimen was never asked; not a put-back, so no "no login page" mail)
         _write_or_keep(repo, org_id, "relogin_key_mismatch", try_id)
-        _detail[org_id] = "relogin_stopped"
+        _fails[org_id] = "key_mismatch"
         log_line(org_id, "key_mismatch", now=now)
         _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY
         return "key_mismatch"
@@ -356,18 +356,27 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         _pending[org_id] = {"page": page, "try_id": try_id, "nonce": nonce}
         log_line(org_id, "outcome_pending", now=now)
         out = "pending"
-    if out in ("ok", "session_live"):
-        _detail.pop(org_id, None)  # the detail clears only on a success or when the org is seen connected (G7)
+    kind = _kind(page)
+    if kind:
+        _fails[org_id] = kind
+    else:
+        _fails.pop(org_id, None)
     if outcome_of(page) == "ok":
         remember_user(cfg, org_id, mark)
     _keep_or_close(cfg, org_id, port, page, close_target)  # after the outcome is written, and also while its write is pending
-    why = ""
-    if out == "put_back":  # which kind of put-back (fixed words, nothing from the page): helps find why nothing was typed
-        from .login_flow import page_result
-
-        why = " (" + ("offline" if page_result(page) == "offline" else "not_login_page") + ")"
+    why = f" ({kind})" if out == "put_back" else ""  # which kind of put-back: helps find why nothing was typed
     print(f"relogin: done_{out}{why}", file=sys.stderr, flush=True)  # one line per real try, fixed words only
     return out
+
+
+def _kind(page: dict) -> str | None:
+    """Why a try did not log in, in a fixed word (nothing from the page); None = it did, or the saved login was rejected."""
+    from .login_flow import page_result
+
+    out = outcome_of(page)
+    if out == "put_back":
+        return "offline" if page_result(page) == "offline" else "not_login_page"
+    return "unclear" if out == RESULT_UNKNOWN else None
 
 
 def _type_in_own_tab(cfg, org_id: str, port: int, user: str, password: str, fetch_page, close_kept) -> dict:
@@ -525,7 +534,7 @@ def reset() -> None:
     _session_user.clear()
     _asked.clear()
     _logged.clear()
-    _detail.clear()
+    _fails.clear()
 
 
-__all__ = ["try_once", "finish", "booking_statements", "read_refusal", "relogin_email", "detail_for", "reset", "RESULT_NOT_LOGIN_PAGE"]
+__all__ = ["try_once", "finish", "booking_statements", "read_refusal", "relogin_email", "why_not", "reset", "RESULT_NOT_LOGIN_PAGE"]

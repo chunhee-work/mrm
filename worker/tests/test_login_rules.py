@@ -344,7 +344,7 @@ def test_a_chrome_that_hangs_again_is_mailed_again(monkeypatch):
         _held_ten_minutes("org-a", "no_answer", start)
         assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
         assert alerts.check(cfg, r, now=lambda: 1e6 + 60) == []
-        loop._chrome_answers("org-a")
+        loop._hold_over("org-a", "no_answer")
         assert alerts.check(cfg, r, now=lambda: 1e6 + 120) == [] and alerts.NO_CHROME == {}
     assert len(mails) == 2 and all("does not answer" in m for m in mails)
 
@@ -359,7 +359,7 @@ def test_a_mail_for_one_reason_does_not_keep_the_other_back(monkeypatch):
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
     _held_ten_minutes("org-a", "no_answer", 9000.0)  # a Chrome was set up for it since, and that one hangs
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-a"]
-    loop._chrome_answers("org-a")
+    loop._hold_over("org-a", "no_answer")
     _held_ten_minutes("org-a", "shared_chrome", 20000.0)  # told before that it has no Chrome of its own, and never seen logged in since
     assert alerts.check(cfg, r, now=lambda: 1e6) == []
     loop._shared_live("org-a")

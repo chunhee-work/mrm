@@ -4,13 +4,14 @@
   per job;
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
 - the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works;
-- a case has waited CAR_WAIT_H hours for the same car of another firm, a firm has no Chrome of its own, or its Chrome has not answered
-  for 10 minutes: one mail each;
+- a case has waited CAR_WAIT_H hours for the same car of another firm, a firm has no Chrome of its own, its Chrome has not answered
+  for 10 minutes, or the worker's own login after a logout has not worked for 10 minutes: one mail each;
+- Merimen has logged one case out LOST_MAIL times within 6 hours (the login works, it does not last): one mail per case;
 - the check of a saved login has waited 10 minutes for something on our side (login_check_waits, called by loop.verify_once): one mail a wait;
 - a case stopped and waits for us, not for its user (owner 2026-12-15: one mail per stop). Stops found in one pass share one mail, so a
   fault that hits a hundred cases does not use up the mail service's day.
 A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
-else to the first member of the first org with Merimen work; the last four go to WORKER_ALERT_EMAIL only. With no address, nothing is
+else to the first member of the first org with Merimen work; all the others go to WORKER_ALERT_EMAIL only. With no address, nothing is
 marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the worker's lock files), so a
 crash-restart loop does not mail again, and in memory while that file cannot be written. Fixed texts: no case data but the case id, no keys."""
 
@@ -23,7 +24,7 @@ import sys
 import tempfile
 import time
 
-from . import agent, progress, rules
+from . import agent, progress, relogin, rules
 
 STUCK_MIN = 15
 PHOTO_STUCK_MIN = 90  # review r24/r25: above predict_timeout (300 + 8 s a photo) for ~600 photos plus the weights download
@@ -33,12 +34,14 @@ STOPS_KEPT = 1000  # mailed stops remembered: far more than the 3 days store.sto
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
 NO_CHROME: dict[str, str] = {}
 CHROME_OK: set[str] = set()  # review r18: the "mailed" marks (chrome_mark) that are over: the org's login check passed since, or its Chrome answered
+LOST_MAIL = 8  # logouts of one case within store.LOST_WINDOW (6 hours): with the growing waits between them about an hour
+LOST_OFTEN: set[str] = set()  # the cases that had them (loop.check_session_after)
 
 
 def chrome_mark(org: str, why: str) -> str:
-    """What is remembered of a mail about an org's Chrome. "It does not answer" is kept apart: that is over once the Chrome answers, the
-    other reasons only when the org is seen logged in."""
-    return f"{org}:no_answer" if why == "no_answer" else str(org)
+    """What is remembered of a mail about an org's Chrome or login. "It does not answer" and "the login does not work" are kept apart: the
+    first is over once the Chrome answers, the second once the saved login is rejected, all of them when the org is seen logged in."""
+    return f"{org}:{why}" if why in ("no_answer", "login") else str(org)
 
 
 def _state_path() -> str:
@@ -59,9 +62,10 @@ def _load() -> dict:
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
                 "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:],
                 "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()},
-                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:], "stops": [int(x) for x in d.get("stops", [])][-STOPS_KEPT:]}
+                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:], "stops": [int(x) for x in d.get("stops", [])][-STOPS_KEPT:],
+                "lost": [str(x) for x in d.get("lost", [])][-200:]}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": [], "stops": []}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": [], "stops": [], "lost": []}
 
 
 def _save(st: dict) -> None:
@@ -70,7 +74,7 @@ def _save(st: dict) -> None:
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
                        "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {}),
-                       "nochrome": st.get("nochrome", [])[-200:], "stops": st.get("stops", [])[-STOPS_KEPT:]}, f)
+                       "nochrome": st.get("nochrome", [])[-200:], "stops": st.get("stops", [])[-STOPS_KEPT:], "lost": st.get("lost", [])[-200:]}, f)
         os.replace(p + ".tmp", p)
         _unsaved[0] = None
     except OSError as e:
@@ -123,6 +127,9 @@ CHECK_WAITS = {
     "holder_unknown": ("数据库没有回答那个 Chrome 现在是谁的登录", "the database did not say whose login that Chrome holds"),
     "other_account_live": ("那个 Chrome 里还登录着这个账号以前的 Merimen 用户", "its earlier Merimen user is still logged in in that Chrome"),
 }
+# the same for the worker's own login after a logout (relogin.why_not)
+LOGIN_WAITS = {**{k: CHECK_WAITS[k] for k in ("offline", "not_login_page", "key_mismatch")},
+               "unclear": ("登录打进去了，Merimen 没有明确回答", "the login was typed and Merimen gave no clear answer")}
 
 
 def login_check_waits(cfg, org: str, reason: str) -> bool:
@@ -278,6 +285,17 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                 st["nochrome"].append(mark)
                 done.append(f"nochrome:{org}")
             continue
+        if why == "login":
+            zh, en = LOGIN_WAITS.get(relogin.why_not(org) or "", LOGIN_WAITS["unclear"])
+            if _send(cfg, fixed, "一个账号的 Merimen 登录一直不成功 / The Merimen login of an account does not work",
+                     f"账号 {org} 在 Merimen 被登出，worker 自动重新登录已经 10 分钟还不成功：{zh}。worker 会一直自动再试，用户不用做任何事；它的案子在等。"
+                     "请看一下工作电脑和 worker 日志（relogin: 开头的行），也看看 Merimen 的登录页是不是改了。"
+                     f" / Merimen logged account {org} out, and the worker has not been able to log in again for 10 minutes: {en}. The worker keeps trying "
+                     "by itself and the user has nothing to do, but the account's cases wait. Please check the worker computer and its log (the lines "
+                     "that start with relogin:), and whether Merimen changed its login page."):
+                st["nochrome"].append(mark)
+                done.append(f"login:{org}")
+            continue
         if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
                   f"账号 {org} 的 Merimen 登录检查或案子一直在等（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"
                   "请按「每个账号一个 Chrome」的上线步骤给它开好（WORKER_CHROME_AUTO 或 WORKER_ORG_ACCOUNTS）。"
@@ -285,6 +303,18 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                   "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
             st["nochrome"].append(mark)
             done.append(f"nochrome:{org}")
+    for case_id in sorted(LOST_OFTEN) if fixed else ():
+        if case_id not in st["lost"]:
+            if not _send(cfg, fixed, f"一个案子被 Merimen 登出 {LOST_MAIL} 次 / Merimen logged one case out {LOST_MAIL} times",
+                         f"案子 {case_id} 在 6 小时内被 Merimen 登出 {LOST_MAIL} 次：每次都能重新登录，但撑不久，所以做不完。worker 会一直自动再试，用户不用做任何事。"
+                         "请看一下是不是有人或别的程序用同一个 Merimen 用户登录、登出，或者 Merimen 改了什么。"
+                         f" / Merimen logged case {case_id} out {LOST_MAIL} times within 6 hours: each new login works but does not last, so the case is not "
+                         "finished. The worker keeps trying by itself and the user has nothing to do. Please check whether a person or another program logs in "
+                         "and out as the same Merimen user, or whether Merimen changed something."):
+                continue
+            st["lost"].append(case_id)
+            done.append(f"lost:{case_id}")
+        LOST_OFTEN.discard(case_id)
     stops = _new_stops(repo, st["stops"]) if fixed else []
     if stops and _send(cfg, fixed, f"{len(stops)} 个案子停了，要我们处理 / {len(stops)} case(s) stopped and need us",
                        f"停下的案子：{', '.join(f'{c} ({s})' for _, c, s in stops)}。它们不会再自己重试，用户不用做任何事，要我们来看。"

@@ -1,8 +1,9 @@
 """Merimen logs the worker out half way through a job (owner 2026-11-28): the job is put back without using a try, a re-login is
 booked, and the job goes on from where it stopped (photos: only the part of a cut-off upload that is not in Merimen yet)."""
 import time
+from types import SimpleNamespace
 
-from autopilot_worker import loop
+from autopilot_worker import alerts, loop
 from autopilot_worker import photo_sync as ps
 from autopilot_worker.config import Config
 from autopilot_worker.db import to_numbered
@@ -374,6 +375,26 @@ def test_check_after_the_job(tmp_path):
                  Outcome("requeue", error="session_wait", event="Waiting for Merimen to be logged in again on the worker")):
         assert loop.check_session_after(on, CountRepo(), JOB, wait, inspect=lambda p: LOGIN_PAGE, page_for=None) is wait
     assert FORCE_RELOGIN == {}
+
+
+def test_a_login_that_works_but_never_lasts_is_told_to_us_once_a_case(tmp_path, monkeypatch):
+    """Each logout gives the try back, so no stop ever comes: a case that is logged out again and again waited for ever, and nobody knew."""
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    ops = SimpleNamespace(mailer=lambda to, subject, html: mails.append((to, subject, html)) or True)
+    db = SimpleNamespace(merimen_work_orgs=set, owner_email=lambda org: "customer@x")
+    on, fail, told = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on"), Outcome("failed", error="worker error", event="Worker error"), []
+    for before in range(10):
+        assert loop.check_session_after(on, CountRepo(before), JOB, fail, inspect=lambda p: LOGIN_PAGE, page_for=None).session_lost
+        told.append(alerts.check(ops, db))
+    assert told == [[]] * 7 + [["lost:c1"], [], []] and alerts.LOST_OFTEN == set()
+    (to, subject, html), = mails
+    assert to == "ops@x" and "8 times" in subject and "c1" in html
+    monkeypatch.delenv("WORKER_ALERT_EMAIL")  # nobody to tell: kept until there is
+    loop.check_session_after(on, CountRepo(7), {**JOB, "case_id": "c2"}, fail, inspect=lambda p: LOGIN_PAGE, page_for=None)
+    assert alerts.check(ops, db) == [] and alerts.LOST_OFTEN == {"c2"}
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    assert alerts.check(SimpleNamespace(mailer=lambda *a: False), db) == [] and alerts.check(ops, db) == ["lost:c2"]
 
 
 def test_a_bare_requeue_is_put_back_however_often_it_happened():

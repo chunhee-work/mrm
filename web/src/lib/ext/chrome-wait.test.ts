@@ -12,6 +12,8 @@ test("only the live worker's own words say a case waits for its Chrome", () => {
   assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_scripts_old", lastSeenAt: fresh }, now), "broken");
   assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "no_account", lastSeenAt: fresh }, now), "broken"); // no Chrome is set up for the firm
   assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "shared_chrome", lastSeenAt: fresh }, now), "broken"); // another firm's login is in that Chrome
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "login_fails", lastSeenAt: fresh }, now), "broken"); // the worker has not been able to log in for ten minutes
+  assert.equal(chromeWaitOf({ status: "waiting_login", detail: "not_logged_in", lastSeenAt: fresh }, now), null); // logged out, and the worker logs in again by itself
   assert.equal(chromeWaitOf({ status: "idle", detail: "no_account", lastSeenAt: fresh }, now), null); // its first ten minutes
   assert.equal(chromeWaitOf({ status: "waiting_login", detail: "shared_chrome", lastSeenAt: fresh }, now), null); // the same
   for (const s of [null, undefined, { status: "waiting_login", detail: "chrome_starting", lastSeenAt: fresh }, { status: "idle", detail: "no_work", lastSeenAt: fresh },

@@ -2,10 +2,11 @@
 import io
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
-from autopilot_worker import loop, relogin
+from autopilot_worker import alerts, loop, relogin
 from autopilot_worker.config import Config
 from autopilot_worker.db import to_numbered
 from autopilot_worker.login_flow import read_login_output, relogin_env, relogin_fetch, relogin_target
@@ -354,7 +355,7 @@ def test_a_key_mismatch_types_nothing_and_writes_its_own_row(tmp_path):
     finally:
         crypto.open_secret = orig
     assert out == "key_mismatch" and fetched == [] and actions(repo) == ["relogin_key_mismatch"]
-    assert relogin.detail_for("o1") == "relogin_stopped"
+    assert relogin.why_not("o1") == "key_mismatch"
 
 
 def test_a_saved_login_without_its_nonce_is_never_typed(tmp_path):
@@ -572,10 +573,75 @@ def test_otp_never_writes_otp_and_mails_once(tmp_path):
     assert len(sent) == 1 and "code" in sent[0][2]
 
 
-def test_a_booked_try_clears_the_detail(tmp_path):
-    go(tmp_path, TryRepo(booking={"booked": False, "reason": "cap", "streak_first": False}), OK_PAGE, now=lambda: 0.0)
-    go(tmp_path, TryRepo(), OK_PAGE, now=lambda: 1000.0)
-    assert relogin.detail_for("o1") is None
+OFFLINE = {"offline": True, "submitted": False}
+OTHER_PAGE = {"result": "not_login_page", "submitted": False}
+
+
+@pytest.mark.parametrize("page,why", [(OFFLINE, "offline"), (OTHER_PAGE, "not_login_page"), (UNREAD, "unclear"), (OK_PAGE, None),
+                                      ({"result": "session_live", "submitted": False}, None), (BAD_PAGE, None), (LOCK_PAGE, None), (OTP_PAGE, None)])
+def test_why_a_try_did_not_log_in_is_kept_until_one_does_or_its_user_is_asked(tmp_path, page, why):
+    go(tmp_path, TryRepo(), OTHER_PAGE if page is OFFLINE else OFFLINE, now=lambda: 0.0)
+    assert relogin.why_not("o1") in ("offline", "not_login_page")
+    go(tmp_path, TryRepo(), page, now=lambda: 1000.0)
+    assert relogin.why_not("o1") == why
+
+
+@pytest.mark.parametrize("reason,why", [("unresolved", "offline"), ("db_error", "offline"), ("cred", None)])
+def test_a_try_that_was_not_made_leaves_the_last_reason_but_a_rejected_login_ends_it(tmp_path, reason, why):
+    go(tmp_path, TryRepo(), OFFLINE, now=lambda: 0.0)
+    out, fetched, _ = go(tmp_path, TryRepo(booking={"booked": False, "reason": reason, "streak_first": False}), OK_PAGE, now=lambda: 1000.0)
+    assert (out, fetched) == (reason, []) and relogin.why_not("o1") == why
+
+
+class Clock:
+    """The session sync of a logged-out firm once a minute, with the worker's real re-login in it."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.tmp, self.t, self.repo, self.mails = tmp_path, 0.0, SessRepo([row()]), []
+        monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+
+    def run(self, minutes, page, info=LOGIN_PAGE):
+        for _ in range(minutes):
+            sync_sessions(cfg(self.tmp), self.repo, launch=lambda a: None, inspect=lambda p: info, now=lambda: self.t,
+                          relogin=lambda org, port: page if isinstance(page, str) else go(self.tmp, TryRepo(), page, now=lambda: self.t)[0])
+            self.t += 60
+        last = self.repo.sessions[-1][1]
+        return last["status"], last["detail"]
+
+    def mailed(self):
+        ops = SimpleNamespace(mailer=lambda to, subject, html: self.mails.append((to, subject, html)) or True)
+        return alerts.check(ops, SimpleNamespace(merimen_work_orgs=lambda: {"o1"}, owner_email=lambda org: "customer@x"), now=lambda: 1e6 + self.t)
+
+
+@pytest.mark.parametrize("page,said", [(OFFLINE, "does not reach its Chrome"), (OTHER_PAGE, "did not show its login form"), (UNREAD, "no clear answer")])
+def test_a_login_that_does_not_work_for_ten_minutes_is_told_to_us_and_on_the_cases(tmp_path, monkeypatch, page, said):
+    """The worker tried with no end, no try was counted and nobody was told: a changed login page left every case of the firm waiting in silence."""
+    c = Clock(tmp_path, monkeypatch)
+    assert c.run(10, page) == ("waiting_login", "not_logged_in") and c.mailed() == [] and alerts.NO_CHROME == {}
+    assert c.run(2, page) == ("waiting_chrome", "login_fails")  # chrome-wait.ts reads these two words
+    assert c.mailed() == ["login:o1"] and c.mailed() == []
+    (to, subject, html), = c.mails
+    assert to == "ops@x" and "does not work" in subject and "o1" in html and said in html
+    # a login that works ends it, and the next time is told again
+    assert c.run(1, OK_PAGE)[0] == "waiting_chrome" and c.run(1, "never asked", info={"urls": [LOGGED_IN], "has_password": False}) == ("connected", None)
+    assert alerts.NO_CHROME == {} and c.mailed() == []
+    assert c.run(10, page) == ("waiting_login", "not_logged_in") and c.run(2, page) == ("waiting_chrome", "login_fails")
+    assert c.mailed() == ["login:o1"] and len(c.mails) == 2
+
+
+@pytest.mark.parametrize("page", [BAD_PAGE, LOCK_PAGE, OTP_PAGE, "cred"])
+def test_a_login_that_merimen_rejects_is_for_its_user_and_ends_our_wait(tmp_path, monkeypatch, page):
+    c = Clock(tmp_path, monkeypatch)
+    assert c.run(12, OFFLINE) == ("waiting_chrome", "login_fails") and c.mailed() == ["login:o1"]
+    monkeypatch.setattr(relogin, "why_not", lambda org: None)  # what try_once leaves for these answers (tested above)
+    c.run(1, page)
+    assert c.run(15, page) == ("waiting_login", "not_logged_in") and alerts.NO_CHROME == {} and c.mailed() == []
+
+
+def test_a_try_that_never_reaches_merimen_for_a_reason_that_passes_files_nothing(tmp_path, monkeypatch):
+    c = Clock(tmp_path, monkeypatch)
+    for word in ("db_error", "unresolved", None):
+        assert c.run(15, word or "") == ("waiting_login", "not_logged_in") and c.mailed() == [], word
 
 
 def test_the_password_never_reaches_a_log_line(tmp_path, capsys):
