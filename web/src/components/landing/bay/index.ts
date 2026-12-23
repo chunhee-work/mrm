@@ -17,7 +17,7 @@ import { buildLogo } from "./logo";
 import { light, LOOKS, type LookName } from "./looks";
 import { clamp01, lerp, pulse, seg, smooth } from "./math";
 import { buildOutlines } from "./outlines";
-import { buildEnvironment, buildRoom, GO } from "./room";
+import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
 import { ROWS, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAt, scanLight, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
 import { buildSurface } from "./surface";
@@ -91,9 +91,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   // the models and the picture of the case file come first: without them there is no scene, and the caller shows the stills instead
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const [carFile, consoleFile, botFile, casefile, casefileHero] = await Promise.all([
+  const [carFile, botFile, casefile, casefileHero] = await Promise.all([
     loader.loadAsync(CAR_FILE),
-    loader.loadAsync("/landing/console.glb"),
     faceBot ? Promise.resolve(null) : loader.loadAsync("/landing/bot.glb"),
     new THREE.TextureLoader().loadAsync("/landing/casefile.webp"),
     new THREE.TextureLoader().loadAsync("/landing/casefile-hero.webp"),
@@ -123,8 +122,13 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── things
   const surface = buildSurface(look);
-  const car = buildCar(carFile, { finishes: look.car, surface: surface.dress });
+  const car = buildCar(carFile, { finishes: look.car, surface: surface.dress, up: look.lamps.up, mend: true });
   scene.add(car.group);
+  for (const p of car.damaged) {
+    p.mesh.geometry.computeBoundingBox();
+    const { min, max } = p.mesh.geometry.boundingBox!;
+    surface.reach(p.name, p.home.x + min.x, p.home.x + max.x);
+  }
   const skins = car.materials.map((m) => m.material);
   if (car.frame && !car.frameFits) car.frame.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
@@ -140,7 +144,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
   const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, !narrow);
   scene.add(room.group);
-  const machine = buildConsole(narrow, consoleFile, casefile, casefileHero, look, env, ABOVE);
+  const machine = buildConsole(narrow, casefile, casefileHero, look, env, ABOVE);
   scene.add(machine.group);
   const form = buildForm(look, narrow, ABOVE);
   scene.add(form.group);
@@ -151,7 +155,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   car.group.add(sheet.mesh);
   const carried = car.damaged.map(() => buildCarried(look));
   for (const c of carried) { c.mesh.renderOrder = 24; c.mesh.layers.set(ABOVE); scene.add(c.mesh); }
-  const lamps = buildLamps(scene, car, look, narrow, ABOVE);
+  const lamps = buildLamps(scene, car, look, ABOVE);
   // the logo, for the ending: the wordmark as a solid thing in the room. Its "o" is the ball itself (the lens ball gets a ring to sit in)
   const logo = buildLogo({ ring: !faceBot, look: look.logo, env });
   logo.group.traverse((o) => o.layers.set(ABOVE));
@@ -189,7 +193,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   /** where the ball stops at the end of its scan, in the car's space */
   const perch = new THREE.Vector3(SCAN_REST, 1.9, -0.9);
   const slot = machine.slotWorld(new THREE.Vector3());
-  const eyeColour = new THREE.Color(), white = new THREE.Color(look.ball.lightColor);
+  const headQ = new THREE.Quaternion();
   const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), formAt.yaw);
   const way: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   let dock: Dock | null = null;
@@ -261,7 +265,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     surface.toCar.copy(car.group.matrixWorld).invert();
 
     // ── the claim form rises beside the car, turned a little toward it
-    const formUp = seg(t, 0.585, 0.655) * (1 - seg(t, 0.862, 0.905));
+    const formUp = seg(t, 0.59, 0.655) * (1 - seg(t, 0.855, 0.888));
     const [x0, y0, x1, y1] = formAt.frame;
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
@@ -323,7 +327,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     va.set(cut * 0.6, 0.7, 0).applyMatrix4(car.group.matrixWorld).sub(ball).normalize();
     vb.copy(camera.position).sub(ball).normalize();
     const between = Math.max(-1, Math.min(1, va.dot(vb)));
-    const turn = Math.min(Math.acos(between) * 0.5, 56 * RAD);
+    const turn = Math.min(Math.acos(between) * 0.5, 38 * RAD);
     vc.copy(va).addScaledVector(vb, -between); // the side of the picture the car is on, seen from the ball
     if (vc.lengthSq() < 1e-6) vc.copy(right);
     vc.normalize();
@@ -367,9 +371,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
         lookY = lerp(0, Math.max(-1, Math.min(1, aim.y * 1.6)), led);
       }
     }
-    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY] };
+    va.copy(camera.position).sub(ball).applyQuaternion(headQ.copy(bot.group.quaternion).invert());
+    const bend = Math.max(-1.2, Math.min(1.2, va.y / Math.max(va.z, 0.4 * va.length(), 1e-3)));
+    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY], bend: bend || 1e-3 };
     bot.setFace(face);
-    bot.light.color.copy(eyeColour.copy(white).lerp(GO, seg(t, 0.862, 0.9) * (1 - toDock)));
     bot.light.intensity = (look.ball.light + on * look.scan.lamp) * scale * scale;
     bot.halo.opacity = look.ball.halo * (1 - toDock);
     // the lens ball needs a small lamp of its own, up and to the viewer's side of it; the white one is lit by the room
@@ -420,21 +425,25 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
     room.turn(spin, apart);
-    room.pool(lerp(slot.x, 0, seg(lit, 0.14, 1)), lerp(slot.z, 0, seg(lit, 0.14, 1)), lerp(0.55, 1, lit));
+    const there = 1 - seg(lit, 0.14, 1); // how much the light on the floor is with the machine
+    // the higher the viewer stands the more floor is behind the car, so the light goes there from the wall
+    const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.86, 0.97));
+    room.pool(slot.x * there, lerp(2.4 * above, slot.z, there), 1 + 0.3 * above, 1 + 0.5 * above, 1 + 0.2 * there + 1.5 * above, 0.8 * there);
+    room.wall(1 - 0.6 * above);
 
     // ── done: the turntable's line closes in green, the lamps come on
     room.done(seg(t, 0.9, 0.99));
     const lampsOn = seg(t, 0.925, 0.995);
-    car.lit(lampsOn * look.lamps.up, lit);
     va.set(1, 0, 0).transformDirection(car.group.matrixWorld);
     vb.copy(camera.position).normalize();
     const facing = smooth(clamp01((va.dot(vb) - 0.55) / 0.42)); // a glow only shows to someone the lamp is pointed at
+    car.lit(lampsOn, lit, smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)));
     const side = ve.set(0, 0, 1).transformDirection(car.group.matrixWorld).dot(right);
     lamps.set(lampsOn, facing, aim, side, { quat: camera.quaternion, right, up });
 
     // the spare lamp
     const slotLit = seg(t, 0.1, 0.18) * (1 - seg(t, 0.29, 0.33));
-    if (t < 0.5) { spare.position.copy(slot).addScaledVector(up, 0.3); spare.intensity = slotLit * 0.4; }
+    if (t < 0.5) { spare.position.copy(slot).addScaledVector(up, 0.3); spare.intensity = slotLit * 0.08; }
     else { inFrame(0.42, 0.02, DOCK_DEPTH * 0.55, spare.position); spare.intensity = wordUp * look.logo.key; }
   }
 

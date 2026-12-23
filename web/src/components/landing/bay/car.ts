@@ -27,6 +27,8 @@ export type Part = {
   phase: number;
   /** the part's outline, as pairs of points in the part's own space */
   edges: Float32Array;
+  /** a head lamp's source of light, in the part's own space */
+  source: THREE.Vector3;
 };
 
 export type Car = {
@@ -41,8 +43,8 @@ export type Car = {
   lamps: Part[];
   /** every material on the car, with the name of its finish */
   materials: { material: THREE.MeshStandardMaterial; finish: string }[];
-  /** how far the lamps are turned up: 0 = as the car stands in the room, 1 = twice that; `rest` dims even that */
-  lit(amount: number, rest?: number): void;
+  /** how far the head lamps are turned up, 0..1 (`up` in the options); `rest` dims the light every lamp has at rest, and `tail` the red ones */
+  lit(amount: number, rest?: number, tail?: number): void;
   dispose(): void;
 };
 
@@ -50,6 +52,10 @@ export type CarOptions = {
   finishes: Finishes;
   /** called once for every material: the scene adds its own light and colours to the surface here. `part` is given for a damaged part only (it has materials of its own) */
   surface(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
+  /** how many times brighter than at rest a lamp's finish is when it is turned up */
+  up?: Record<string, number>;
+  /** close the pinholes an older file has in its panels */
+  mend?: boolean;
 };
 
 // The five parts the story follows, top row of the form first.
@@ -71,9 +77,9 @@ const OUT: [string, V3][] = [
   ["sill", [0, 0, 0.45]],
   ["rail", [0, 0.3, 0.28]],
   ["windscreen", [0.22, 0.44, 0]],
-  ["roof", [0, 0.7, 0]],
-  ["rearGlass", [-0.26, 0.44, 0]],
-  ["tailgate", [-0.3, 0.42, 0]],
+  ["roof", [0, 0.74, 0]],
+  ["rearGlass", [-0.2, 0.46, 0]],
+  ["tailgate", [-0.5, 0.3, 0]],
   ["tail", [-0.42, 0.1, 0.14]],
   ["quarter", [-0.16, 0, 0.6]],
   ["bumperR", [-0.64, 0, 0]],
@@ -160,7 +166,34 @@ function join(pieces: THREE.Mesh[]): Joined {
   return { geometry, finishes, tinted, middle };
 }
 
-export function buildCar(gltf: GLTF, { finishes, surface }: CarOptions): Car {
+/** Fills a hole of three or four points; its face looks the way the points around it do. */
+function fill(geometry: THREE.BufferGeometry, holes: number[][], group: number) {
+  const pos = geometry.getAttribute("position"), nor = geometry.getAttribute("normal"), index = geometry.getIndex()!;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  const add: number[] = [];
+  for (const h of holes) for (let k = 1; k + 1 < h.length; k++) {
+    const [i, j, l] = [h[0], h[k], h[k + 1]];
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j).sub(a); c.fromBufferAttribute(pos, l).sub(a);
+    n.fromBufferAttribute(nor, i).add(a.fromBufferAttribute(nor, j)).add(a.fromBufferAttribute(nor, l));
+    if (b.cross(c).dot(n) >= 0) add.push(i, j, l); else add.push(i, l, j);
+  }
+  const all = new Uint32Array(index.count + add.length);
+  all.set(index.array); all.set(add, index.count);
+  geometry.addGroup(index.count, add.length, group);
+  geometry.setIndex(new THREE.BufferAttribute(all, 1));
+}
+
+/** The middle of one piece of a part, in the part's own space. */
+function middleOf(j: Joined, finish: string): THREE.Vector3 | null {
+  const g = j.geometry.groups[j.finishes.indexOf(finish)];
+  if (!g) return null;
+  const pos = j.geometry.getAttribute("position"), index = j.geometry.getIndex()!;
+  const mid = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i < g.count; i++) mid.add(v.fromBufferAttribute(pos, index.getX(g.start + i)));
+  return mid.divideScalar(Math.max(1, g.count));
+}
+
+export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false }: CarOptions): Car {
   const group = new THREE.Group();
   const parts: Part[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -210,8 +243,13 @@ export function buildCar(gltf: GLTF, { finishes, surface }: CarOptions): Car {
       return out;
     }
     const piece = outlinePiece(name);
-    const group = piece ? j.geometry.groups.find((_, i) => j.finishes[i] === piece) : undefined;
-    return group ? openEdges(j.geometry.getAttribute("position").array, j.geometry.getIndex()!.array, group.start, group.count) : new Float32Array(0);
+    const g = piece ? j.finishes.indexOf(piece) : -1;
+    if (g < 0) return new Float32Array(0);
+    const { start, count } = j.geometry.groups[g];
+    const holes: number[][] = [];
+    const edges = openEdges(j.geometry.getAttribute("position").array, j.geometry.getIndex()!.array, start, count, undefined, holes);
+    if (mend && holes.length) fill(j.geometry, holes, g);
+    return edges;
   };
 
   let k = 0;
@@ -244,6 +282,7 @@ export function buildCar(gltf: GLTF, { finishes, surface }: CarOptions): Car {
       lag: 0,
       phase: (k++ * 2.399) % (Math.PI * 2),
       edges: edgesOf(name, joined),
+      source: middleOf(joined, "headGlow") ?? new THREE.Vector3(),
     });
   }
   // the order the parts leave in: by where they sit along the car
@@ -253,12 +292,12 @@ export function buildCar(gltf: GLTF, { finishes, surface }: CarOptions): Car {
 
   const byName = (names: readonly string[]) => names.map((n) => parts.find((p) => p.name === n)).filter((p): p is Part => !!p);
   const materials = [...made.values()];
-  const lit = materials.filter((m) => finishes[m.finish].emissiveIntensity).map((m) => ({ m: m.material, rest: m.material.emissiveIntensity }));
+  const lit = materials.filter((m) => finishes[m.finish].emissiveIntensity).map((m) => ({ m: m.material, rest: m.material.emissiveIntensity, red: m.finish.startsWith("tail"), more: (up[m.finish] ?? 1) - 1 }));
   return {
     group, parts, frame, frameFits, materials,
     damaged: byName(DAMAGED),
     lamps: byName(["lampL", "lampR"]),
-    lit(amount, rest = 1) { for (const l of lit) l.m.emissiveIntensity = l.rest * rest * (1 + amount); },
+    lit(amount, rest = 1, tail = 1) { for (const l of lit) l.m.emissiveIntensity = l.rest * rest * (l.red ? tail : 1 + amount * l.more); },
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.material.dispose();

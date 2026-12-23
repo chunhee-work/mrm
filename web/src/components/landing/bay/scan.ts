@@ -71,7 +71,7 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
       ${CAPPED}
       void main() {
         // soft on both sides, hottest at the ball, thinning on the way, gone before its own end
-        float side = smoothstep( 0.0, 0.34, vAt.x ) * ( 1.0 - smoothstep( 0.62, 1.0, vAt.x ) );
+        float side = smoothstep( 0.0, 0.5, vAt.x ) * ( 1.0 - smoothstep( 0.5, 1.0, vAt.x ) );
         float r = max( vAt.y, 0.0 );
         float far = 0.16 / ( r + 0.16 ) + 0.16;
         float gone = 1.0 - smoothstep( 1.5, 2.7, r );
@@ -91,7 +91,7 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
       material.uniforms.uOn.value = on;
       material.uniforms.uFrom.value.copy(from);
       const [a, b] = widthAt(from.x, from.y, from.z);
-      const pad = (b - a) * 0.22;
+      const pad = (b - a) * 0.3;
       material.uniforms.uSpan.value.set(a - pad, b + pad);
     },
     dispose() { geometry.dispose(); material.dispose(); },

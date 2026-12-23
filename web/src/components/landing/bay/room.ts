@@ -73,7 +73,7 @@ const FLOOR_VERTEX = `
 /** The floor's own shader. With a mirror it reads the room through \`sane()\`, which guardMirror() writes in: see hdr.ts. */
 export const floorShader = (mirror: boolean) => `
   uniform vec3 color; uniform sampler2D tDiffuse;
-  uniform vec3 uFloor; uniform vec3 uPool; uniform vec4 uPoolAt; uniform vec4 uMirror; uniform float uShade;
+  uniform vec3 uFloor; uniform vec3 uPool; uniform vec4 uPoolAt; uniform vec2 uUnder; uniform vec4 uMirror; uniform float uShade;
   uniform vec2 uTurn; uniform vec3 uFoot; uniform vec3 uWheels; uniform vec2 uEnds;
   uniform vec3 uRing; uniform vec3 uDone; uniform float uSweep; uniform vec3 uDots; uniform vec3 uScanAt; uniform float uR;
   varying vec4 vUv; varying vec3 vAt;
@@ -92,8 +92,8 @@ export const floorShader = (mirror: boolean) => `
     float off = max( d, 0.0 );
 
     // what falls on it: a pool of light, and the car's soft shade in the middle of it, darkest where the tyres stand
-    vec2 pq = ( vAt.xz - uPoolAt.xy ) / uPoolAt.z;
-    vec3 col = uFloor + uPool * exp( - dot( pq, pq ) );
+    vec2 pq = ( vAt.xz - uPoolAt.xy ) / uPoolAt.zw;
+    vec3 col = uFloor + uPool * exp( - dot( pq, pq ) ) * ( 1.0 - uUnder.x * exp( - sq( length( vAt.xz - uPoolAt.xy ) / uUnder.y ) ) );
     vec2 wq = ( abs( q - vec2( uWheels.x, 0.0 ) ) - vec2( uWheels.y, uWheels.z ) ) / vec2( 0.3, 0.17 );
     float shade = max( exp( - sq( off / 0.34 ) ), 0.55 * exp( - off / 0.8 ) );
     shade = 1.0 - ( 1.0 - shade * uShade ) * ( 1.0 - 0.85 * uShade * exp( - dot( wq, wq ) ) );
@@ -151,8 +151,10 @@ export type Room = {
   scan(at: number, on: number): void;
   /** the green line, 0..1 of the way round */
   done(k: number): void;
-  /** where the light on the floor is centred, and how strong it is: it follows what the picture is about */
-  pool(x: number, z: number, strength: number): void;
+  /** where the light on the floor is centred, how far it reaches across and away from the viewer, how strong it is, and how dark it is under something that floats there */
+  pool(x: number, z: number, across: number, away: number, strength: number, under: number): void;
+  /** how much of the light on the wall behind there is */
+  wall(strength: number): void;
   /** no mirror from here on: the same floor without it */
   plain(): void;
   dispose(): void;
@@ -167,14 +169,14 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
   const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector3(w.wide, w.high, w.up) } };
   const shared = {
     ...wall,
-    uFloor: { value: light(f.color) }, uPool: { value: light(f.pool) }, uPoolAt: { value: new THREE.Vector4(0, 0, f.poolWide, 1) },
+    uFloor: { value: light(f.color) }, uPool: { value: light(f.pool) }, uPoolAt: { value: new THREE.Vector4(0, 0, f.poolWide, f.poolWide) }, uUnder: { value: new THREE.Vector2(0, 0.62) },
     uMirror: { value: new THREE.Vector4(f.mirror[0], f.mirror[1], f.mirrorFades, f.mirrorSoftens) }, uShade: { value: f.shade },
     uTurn: { value: new THREE.Vector2(1, 0) }, uFoot: { value: new THREE.Vector3(stand.foot[0], stand.foot[1], 0.16) }, uWheels: { value: new THREE.Vector3(...stand.wheels) },
     uEnds: { value: new THREE.Vector2(...f.ends) }, uRing: { value: light(f.ring) }, uDone: { value: light(f.done) }, uSweep: { value: 0 },
     uDots: { value: light(f.dots) }, uScanAt: { value: new THREE.Vector3() }, uR: { value: TABLE_R },
   };
 
-  const poolLight = light(f.pool);
+  const poolLight = light(f.pool), wallLight = light(w.glow);
 
   const dome = new THREE.Mesh(new THREE.SphereGeometry(45, 32, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: wall,
@@ -211,7 +213,12 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
     },
     scan(at, on) { shared.uScanAt.value.set(at, on, 0); },
     done(k) { shared.uSweep.value = k * 1.14; },
-    pool(x, z, strength) { shared.uPoolAt.value.set(x, z, f.poolWide, 1); shared.uPool.value.copy(poolLight).multiplyScalar(strength); },
+    pool(x, z, across, away, strength, under) {
+      shared.uPoolAt.value.set(x, z, f.poolWide * across, f.poolWide * away);
+      shared.uPool.value.copy(poolLight).multiplyScalar(strength);
+      shared.uUnder.value.x = under;
+    },
+    wall(strength) { wall.uGlow.value.copy(wallLight).multiplyScalar(strength); },
     plain() { if (reflector) { reflector.visible = false; bare.visible = true; } },
     dispose() {
       plate.dispose(); dome.geometry.dispose();

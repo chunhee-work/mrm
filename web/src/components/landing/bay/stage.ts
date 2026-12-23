@@ -1,4 +1,4 @@
-import { clamp01, curve, lerp, seg, smooth } from "./math";
+import { clamp01, lerp, seg, smooth } from "./math";
 
 /**
  * Where everything is at every moment, as plain numbers: the cameras, the turntable, the pass of the scan, the order in
@@ -25,7 +25,7 @@ export const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 // comes from the same side at every stop. For Upload it looks away from the car, to the machine ahead of its nose.
 const WIDE: Shot[] = [
   { az: 78, el: 5.5, dist: 7.1, look: [0, 0.6, 0], fov: 26, shift: [0.042, 0.124] },
-  { az: 102, el: 9, dist: 4.9, look: [2.95, 0.86, -2.7], fov: 30, shift: [-0.02, 0.06] },
+  { az: 102, el: 9, dist: 4.9, look: [2.95, 0.86, -2.7], fov: 30, shift: [-0.03, 0.06] },
   { az: 84, el: 8.5, dist: 6.7, look: [0, 0.6, 0], fov: 28, shift: [0.174, 0.098] },
   { az: 86, el: 14, dist: 9.7, look: [0, 0.6, 0], fov: 26, shift: [-0.11, 0.158] },
   { az: 90, el: 2, dist: 6.85, look: [0, 0.6, 0], fov: 28, shift: [0, 0.223] },
@@ -114,5 +114,3 @@ export const carriedAt = (t: number, row: number) => clamp01((t - (0.627 + row *
 /** The light on the car and on the machine: at Upload the machine has it, everywhere else the car. */
 export const carLightAt = (t: number) => 1 - 0.86 * seg(t, 0.05, 0.16) * (1 - seg(t, 0.262, 0.35));
 export const machineLightAt = (t: number) => seg(t, 0.03, 0.13) * (1 - seg(t, 0.318, 0.36));
-
-export const keyed = curve;

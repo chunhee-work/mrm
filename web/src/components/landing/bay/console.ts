@@ -1,13 +1,13 @@
 import * as THREE from "three";
-import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { CAPPED } from "./hdr";
 import type { Look } from "./looks";
 import { clamp01, lerp, rng, seg, smooth } from "./math";
+import { buildPlinth } from "./plinth";
 import { machineLightAt } from "./stage";
 
 /**
- * The machine that reads the case file (a scanned plinth with a slot in its top), and the file itself: a few sheets one
- * over another in front of the viewer, the pages an adjuster knows (ownership certificate, insurance schedule, police
+ * The machine that reads the case file (a plain white block with a slot in its top, see plinth.ts), and the file itself: a
+ * few sheets one over another in front of the viewer, the pages an adjuster knows (ownership certificate, insurance schedule, police
  * report, sketch plan, search result) and the damage photos. At the Upload stop the first of them are already on their
  * way into the slot; scroll on and the rest follow, one after another.
  */
@@ -16,8 +16,6 @@ const RAD = Math.PI / 180;
 /** where it stands: ahead of the car's nose, on the viewer's side, so the car is never behind it */
 const PLACE: [number, number, number] = [2.92, 0, -2.64];
 const TURN = -0.5;
-// where the slot sits on the plinth's sloped top, local to the machine
-const SLOT = new THREE.Vector3(-0.01, 0.923, -0.008);
 // the picture of the case file: 4 x 3 cells; six pages first, then six photos. The two sheets that hang nearest the
 // viewer have a sharper picture of their own (cells 12 and 13).
 const DOCS = 6;
@@ -72,7 +70,7 @@ export type Viewer = {
 
 export type Console = {
   group: THREE.Group;
-  /** the plinth alone, for measuring where it shows */
+  /** the block alone, for measuring where it shows */
   body: THREE.Object3D;
   set(t: number, time: number, viewer: Viewer): void;
   /** world position of the slot the case file drops into */
@@ -80,27 +78,16 @@ export type Console = {
   dispose(): void;
 };
 
-export function buildConsole(narrow: boolean, gltf: GLTF, casefile: THREE.Texture, hero: THREE.Texture, look: Look, env: THREE.Texture, layer: number): Console {
+export function buildConsole(narrow: boolean, casefile: THREE.Texture, hero: THREE.Texture, look: Look, env: THREE.Texture, layer: number): Console {
   const group = new THREE.Group();
   group.position.set(...PLACE);
   group.rotation.y = TURN;
   const disposables: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
 
-  // ── body: the scanned plinth; its slot and edge lines are in its own light map
-  const skins: THREE.MeshStandardMaterial[] = [];
-  gltf.scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const skin = m.material as THREE.MeshStandardMaterial;
-    skin.envMap = env;
-    skin.emissive.setScalar(1);
-    skins.push(skin);
-    keep(m.geometry);
-    for (const t of [skin.map, skin.normalMap, skin.roughnessMap, skin.metalnessMap, skin.emissiveMap]) if (t) keep(t);
-    keep(skin);
-  });
-  group.add(gltf.scene);
+  const plinth = keep(buildPlinth(look.machine, env));
+  const SLOT = plinth.slot;
+  group.add(plinth.body);
 
   // ── the case file: pages and photos, instanced; each card is a piece of one of the two pictures
   for (const tex of [casefile, hero]) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; }
@@ -243,14 +230,14 @@ export function buildConsole(narrow: boolean, gltf: GLTF, casefile: THREE.Textur
   root.add(group, shades, cards);
 
   const P1 = new THREE.Vector3(), P2 = new THREE.Vector3(), P3 = new THREE.Vector3(), p = new THREE.Vector3(), q3 = new THREE.Vector3();
-  const endQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), slotQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, Math.PI, 0));
+  const endQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), slotQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-plinth.lean, Math.PI, 0));
   const m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), hang = new THREE.Vector3(), eul = new THREE.Euler();
   group.updateMatrixWorld(true);
 
   function set(t: number, time: number, viewer: Viewer) {
     // ── the case file: it gathers in front of the viewer, then goes down into the slot sheet by sheet
     P3.set(SLOT.x, SLOT.y + 0.03, SLOT.z).applyMatrix4(group.matrixWorld);
-    P2.set(0, 1.95, -0.1).applyMatrix4(group.matrixWorld);
+    P2.set(0, SLOT.y + 1.0, -0.1).applyMatrix4(group.matrixWorld);
     // a sheet stands upright in the slot, tilted back with the slope
     group.getWorldQuaternion(endQ).multiply(slotQ);
     const coming = clamp01((t - FILE_IN[0]) / (FILE_IN[1] - FILE_IN[0]));
@@ -314,15 +301,12 @@ export function buildConsole(narrow: boolean, gltf: GLTF, casefile: THREE.Textur
     group.visible = lit > 0.002;
     const feeding = seg(t, FILE_OUT[0], FILE_OUT[0] + 0.03) * (1 - seg(t, FILE_OUT[1] - 0.005, FILE_OUT[1] + 0.025));
     const shimmer = 0.9 + 0.1 * Math.sin(time * 0.006);
-    for (const skin of skins) {
-      skin.envMapIntensity = lit * look.machine.env;
-      skin.emissiveIntensity = lit * look.machine.light * (1 + feeding * look.machine.slot * shimmer);
-    }
+    plinth.set(lit, feeding * shimmer);
   }
 
   return {
     group: root,
-    body: gltf.scene,
+    body: plinth.body,
     set,
     slotWorld(out) { return out.copy(SLOT).applyMatrix4(group.matrixWorld); },
     dispose() { for (const d of disposables) d.dispose(); casefile.dispose(); hero.dispose(); cards.dispose(); shades.dispose(); },

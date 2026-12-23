@@ -137,7 +137,8 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     // the open eyes can glance: they slide inside the visor, a little, never out of it
     const lx = f.mode === 0 && f.look ? Math.round(Math.max(-1, Math.min(1, f.look[0])) * LOOK_X) : 0;
     const ly = f.mode === 0 && f.look ? Math.round(Math.max(-1, Math.min(1, f.look[1])) * LOOK_Y) : 0;
-    const key = `${f.mode}|${open.toFixed(2)}|${f.mode === 0 ? `${lx},${ly}` : f.mode === 3 ? 0 : f.phase.toFixed(2)}`;
+    const bend = f.mode === 1 ? Math.round((f.bend ?? 0) * 50) / 50 : 0;
+    const key = `${f.mode}|${open.toFixed(2)}|${f.mode === 0 ? `${lx},${ly}` : f.mode === 3 ? 0 : f.phase.toFixed(2)}|${bend}`;
     if (key === drawn) return;
     drawn = key;
     g.globalCompositeOperation = "source-over";
@@ -159,9 +160,20 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
       const L = CX - PILL_W / 2 + 52; // where the bar ends, inside the visor
       const x0 = EX[0] - EYE_W / 2 + (L - (EX[0] - EYE_W / 2)) * open;
       const x1 = EX[0] + EYE_W / 2 + (CX + 2 - (EX[0] + EYE_W / 2)) * open;
-      pill(g, x0, CY - 6, x1 - x0, 12);
-      pill(g, TW - x1, CY - 6, x1 - x0, 12);
-      if (open > 0.6) {
+      if (bend) {
+        // a straight bar on a ball seen from above looks like a smile: it is drawn hanging down at its ends by just that much
+        const y = (x: number) => CY + PX * bend * (1 - Math.cos((x - CX) / PX));
+        g.strokeStyle = EYE; g.lineWidth = 12; g.lineCap = "round"; g.lineJoin = "round";
+        for (const [a, b] of [[x0 + 6, x1 - 6], [TW - x1 + 6, TW - x0 - 6]]) {
+          g.beginPath();
+          for (let i = 0; i <= 16; i++) { const x = a + ((b - a) * i) / 16; if (i) g.lineTo(x, y(x)); else g.moveTo(x, y(x)); }
+          g.stroke();
+        }
+      } else {
+        pill(g, x0, CY - 6, x1 - x0, 12);
+        pill(g, TW - x1, CY - 6, x1 - x0, 12);
+      }
+      if (open > 0.6 && !bend) {
         const hx = L + f.phase * (TW - L * 2);
         const hgr = g.createLinearGradient(hx - 46, 0, hx + 46, 0);
         hgr.addColorStop(0, "rgba(255,255,255,0)"); hgr.addColorStop(0.5, `rgba(255,255,255,${((open - 0.6) / 0.4).toFixed(2)})`); hgr.addColorStop(1, "rgba(255,255,255,0)");

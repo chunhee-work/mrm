@@ -19,15 +19,18 @@ export const SHORTEST = 0.25;
 /** a bend smaller than this, in metres, is not worth a point of its own */
 const FLAT = 0.0012;
 
-/** The edges only one triangle has, as pairs of points (x y z x y z ...): the rim of an open panel. `from`/`count` pick a range of the index. */
-export function openEdges(position: ArrayLike<number>, index: ArrayLike<number>, from = 0, count = index.length, shortest = SHORTEST): Float32Array {
+/**
+ * The edges only one triangle has, as pairs of points (x y z x y z ...): the rim of an open panel. `from`/`count` pick a range of the index.
+ * `holes` collects the places where the model lost a single triangle or two, as rings of three or four points of the panel.
+ */
+export function openEdges(position: ArrayLike<number>, index: ArrayLike<number>, from = 0, count = index.length, shortest = SHORTEST, holes?: number[][]): Float32Array {
   const ids = new Map<number, number>();
-  const at: number[] = [];
+  const at: number[] = [], first: number[] = [];
   const idOf = (i: number) => {
     const x = position[i * 3], y = position[i * 3 + 1], z = position[i * 3 + 2];
     const key = (Math.round(x / GRID) + HALF) * 0x40000000 + (Math.round(y / GRID) + HALF) * 0x8000 + Math.round(z / GRID) + HALF;
     let id = ids.get(key);
-    if (id === undefined) { id = at.length / 3; ids.set(key, id); at.push(x, y, z); }
+    if (id === undefined) { id = at.length / 3; ids.set(key, id); at.push(x, y, z); first.push(i); }
     return id;
   };
   const uses = new Map<number, number>();
@@ -46,7 +49,7 @@ export function openEdges(position: ArrayLike<number>, index: ArrayLike<number>,
     next.get(p)!.push(q); next.get(q)!.push(p);
   }
   // walk the edges into chains: first those with ends, then the closed ones
-  const out: number[] = [];
+  const chains: number[][] = [];
   const walk = (start: number) => {
     const chain = [start];
     let here = start;
@@ -62,39 +65,100 @@ export function openEdges(position: ArrayLike<number>, index: ArrayLike<number>,
     if (chain.length < 2) return;
     let long = 0;
     for (let i = 1; i < chain.length; i++) long += dist(at, chain[i - 1], chain[i]);
+    if (holes && chain.length < 6 && chain[0] === chain[chain.length - 1]) holes.push(chain.slice(1).map((v) => first[v]));
     if (long < shortest) return;
-    const keep = simplify(at, chain);
-    for (let i = 1; i < keep.length; i++) for (const v of [keep[i - 1], keep[i]]) out.push(at[v * 3], at[v * 3 + 1], at[v * 3 + 2]);
+    chains.push(chain.flatMap((v) => [at[v * 3], at[v * 3 + 1], at[v * 3 + 2]]));
   };
   for (const [v, to] of next) if (to.length !== 2) while (to.length) walk(v);
   for (const [v, to] of next) while (to.length) walk(v);
+  // an older model was cut along its triangles in places, and such an edge is a saw: it is drawn as the line it was meant
+  // to be, and left out where the part has a clean edge of its own
+  const saw = chains.map(ragged);
+  const clean = saw.some((r) => !r);
+  const out: number[] = [];
+  chains.forEach((c, i) => {
+    if (saw[i] && clean) return;
+    const p = saw[i] ? calm(c) : c;
+    const keep = simplify(p);
+    for (let j = 1; j < keep.length; j++) for (const v of [keep[j - 1], keep[j]]) out.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]);
+  });
   return new Float32Array(out);
+}
+
+/** The same chain with a point every `step` metres. */
+function paced(p: number[], step: number): number[] {
+  const out = [p[0], p[1], p[2]];
+  let left = step;
+  for (let i = 3; i < p.length; i += 3) {
+    let long = dist(p, i / 3 - 1, i / 3), done = 0;
+    while (long - done > left) {
+      done += left; left = step;
+      const u = done / long;
+      for (let k = 0; k < 3; k++) out.push(p[i - 3 + k] + (p[i + k] - p[i - 3 + k]) * u);
+    }
+    left -= long - done;
+  }
+  out.push(p[p.length - 3], p[p.length - 2], p[p.length - 1]);
+  return out;
+}
+
+const STEP = 0.008;
+/** A saw turns back on itself again and again, tooth by tooth; the edge of a panel has a handful of corners. */
+function teeth(chain: number[]): number {
+  const p = simplify(chain, 0.004);
+  let n = 0;
+  for (let i = 2; i < p.length; i++) {
+    const a = [0, 1, 2].map((k) => chain[p[i - 1] * 3 + k] - chain[p[i - 2] * 3 + k]), b = [0, 1, 2].map((k) => chain[p[i] * 3 + k] - chain[p[i - 1] * 3 + k]);
+    const la = Math.hypot(...a), lb = Math.hypot(...b);
+    if (Math.min(la, lb) < 0.08 && a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0.3 * la * lb) n++;
+  }
+  return n;
+}
+/** the parts of today's car have ten at most, the saws more than twenty */
+const ragged = (chain: number[]) => teeth(chain) > 15;
+
+/** The line a saw was meant to be: every point becomes the average of its neighbourhood, a hand's width each way. */
+function calm(chain: number[]): number[] {
+  const p = paced(chain, STEP), n = p.length / 3, reach = 26, soft = 9;
+  const shut = Math.hypot(p[0] - p[(n - 1) * 3], p[1] - p[(n - 1) * 3 + 1], p[2] - p[(n - 1) * 3 + 2]) < 1e-3;
+  const m = shut ? n - 1 : n;
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let w = 0, x = 0, y = 0, z = 0;
+    for (let j = -reach; j <= reach; j++) {
+      const q = shut ? (((i + j) % m) + m) % m : Math.max(0, Math.min(n - 1, i + j));
+      const k = Math.exp(-(j * j) / (2 * soft * soft));
+      w += k; x += p[q * 3] * k; y += p[q * 3 + 1] * k; z += p[q * 3 + 2] * k;
+    }
+    out.push(x / w, y / w, z / w);
+  }
+  return out;
 }
 
 const dist = (at: number[], a: number, b: number) => Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]);
 
-/** Leaves out every point that lies on the straight line between its neighbours. */
-function simplify(at: number[], chain: number[]): number[] {
-  const keep = new Uint8Array(chain.length);
-  keep[0] = keep[chain.length - 1] = 1;
-  const stack: [number, number][] = [[0, chain.length - 1]];
-  // a closed chain starts and ends at one point: split it at the point farthest from there
+/** Leaves out every point that lies on the straight line between its neighbours; gives the places of those that stay. */
+function simplify(at: number[], flat = FLAT): number[] {
+  const n = at.length / 3;
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack: [number, number][] = [[0, n - 1]];
+  // a closed chain starts and ends at one point: it is split at the point farthest from there
   while (stack.length) {
-    const [i, j] = stack.pop()!;
-    if (j - i < 2) continue;
-    const a = chain[i], b = chain[j];
+    const [a, b] = stack.pop()!;
+    if (b - a < 2) continue;
     const bx = at[b * 3] - at[a * 3], by = at[b * 3 + 1] - at[a * 3 + 1], bz = at[b * 3 + 2] - at[a * 3 + 2];
     const ll = bx * bx + by * by + bz * bz;
     let worst = 0, where = -1;
-    for (let m = i + 1; m < j; m++) {
-      const px = at[chain[m] * 3] - at[a * 3], py = at[chain[m] * 3 + 1] - at[a * 3 + 1], pz = at[chain[m] * 3 + 2] - at[a * 3 + 2];
+    for (let m = a + 1; m < b; m++) {
+      const px = at[m * 3] - at[a * 3], py = at[m * 3 + 1] - at[a * 3 + 1], pz = at[m * 3 + 2] - at[a * 3 + 2];
       const u = ll > 1e-12 ? Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / ll)) : 0;
       const d = Math.hypot(px - bx * u, py - by * u, pz - bz * u);
       if (d > worst) { worst = d; where = m; }
     }
-    if (worst > FLAT) { keep[where] = 1; stack.push([i, where], [where, j]); }
+    if (worst > flat) { keep[where] = 1; stack.push([a, where], [where, b]); }
   }
-  return chain.filter((_, i) => keep[i]);
+  return Array.from({ length: n }, (_, i) => i).filter((i) => keep[i]);
 }
 
 // ── which piece of a part has the outline worth drawing
@@ -133,7 +197,9 @@ export function lineMaterial(look: LineLook) {
   // a piece of line seen end on has no direction on the screen
   v = swap(v, "dir = normalize( dir );", "dir = dot( dir, dir ) > 1e-14 ? normalize( dir ) : vec2( 1.0, 0.0 );");
   f = swap(f, "void main() {", `uniform vec3 uColor; uniform vec3 uWarmColor; uniform float uWarm; uniform float uSeen; uniform float uSoft; varying float vAlong;\n${CAPPED}\nvoid main() {`);
+  // light is added to the picture, so two pieces that meet must not lie over each other: each one ends square, at its end
   f = swap(f, "vec4 diffuseColor = vec4( diffuse, alpha );", `
+			if ( abs( vUv.y ) > 1.0 ) discard;
 			alpha *= smoothstep( 0.0, 0.14, uSeen - vAlong );
 			alpha *= 1.0 - smoothstep( 1.0 - uSoft, 1.0, abs( vUv.x ) );
 			vec4 diffuseColor = vec4( mix( uColor, uWarmColor, uWarm ), alpha );`);

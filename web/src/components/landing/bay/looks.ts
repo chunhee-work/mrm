@@ -72,44 +72,50 @@ export type Look = {
   ball: { shell: number; roughness: number; coat: number; lift: number; env: number; rim: number; halo: number; light: number; lightColor: number };
   carried: { color: V3; light: number };
   form: { glass: V3; cover: number; frame: V3; grid: number; bright: number };
-  machine: { light: number; env: number; slot: number };
+  /** the machine that takes the case file; `slot`: its light as it waits, and while the file goes in */
+  machine: { shell: number; roughness: number; coat: number; lift: number; env: number; slot: [number, number]; slotColor: V3 };
   papers: { light: number; sheen: number };
-  lamps: { color: V3; core: number; halo: number; floor: number; up: number };
+  /** the head lamps when they are on: a small hot core and a soft round halo (strength, and width in metres), the light on the floor, and how many times brighter each of their pieces gets */
+  lamps: { color: V3; core: number; coreWide: number; halo: number; haloWide: number; floor: number; up: Record<string, number> };
   logo: { color: number; roughness: number; coat: number; lift: number; env: number; key: number };
 };
 
 const NIGHT: Look = {
   picture: { tone: THREE.ACESFilmicToneMapping, exposure: 1.0, bloom: { strength: 0.28, radius: 0.55, threshold: 1.15 }, blend: "add" },
-  wall: { color: [0.0035, 0.0035, 0.0037], glow: [0.05, 0.05, 0.053], wide: 0.42, high: 0.2, up: 0.06 },
+  wall: { color: [0.0022, 0.0022, 0.0023], glow: [0.05, 0.05, 0.052], wide: 0.4, high: 0.12, up: 0.01 },
   floor: {
-    color: [0.004, 0.004, 0.0043], pool: [0.016, 0.016, 0.017], poolWide: 3.6,
-    mirror: [0.05, 0.55], mirrorFades: 1.5, mirrorSoftens: 26,
+    color: [0.003, 0.003, 0.0031], pool: [0.022, 0.022, 0.023], poolWide: 3.8,
+    mirror: [0.07, 0.6], mirrorFades: 1.6, mirrorSoftens: 22,
     shade: 0.94,
-    ring: [0.09, 0.09, 0.095], done: [0.12, 1.0, 0.36],
-    dots: [0.5, 0.6, 0.66],
+    ring: [0.075, 0.075, 0.078], done: [0.03, 0.5, 0.17],
+    dots: [0.15, 0.18, 0.2],
     ends: [6, 20],
   },
   studio: {
     dark: [0.006, 0.006, 0.0064], light: 1, blur: 0.02,
     boxes: [
       { at: [0, 5.2, 1.2], to: [0, 0, 0.6], size: [11, 5], light: 1.5, soft: [0.7, 1] }, // overhead: the slow gradient on bonnet, roof and boot
-      { at: [0, 2.7, 8], to: [0, 0.6, 0], size: [18, 2.2], light: 1.5, soft: [0.6, 1] }, // behind: what the flat tops mirror
-      { at: [0, 3.0, -8], to: [0, 0.6, 0], size: [16, 1.1], light: 2.4, soft: [0.6, 1] }, // the camera's side: the line of light along the shoulder
+      { at: [0, 2.7, 8], to: [0, 0.6, 0], size: [18, 2.2], light: 1.6, soft: [0.6, 1] }, // behind: what the flat tops mirror
+      { at: [0, 6.4, 6.6], to: [0, 0.6, 0], size: [16, 5.4], light: 0.32, soft: [0.8, 1] }, // above that: the sheen on the windscreen and on the bonnet's bend
+      { at: [0, 3.2, -8], to: [0, 0.6, 0], size: [17, 1.0], light: 2.6, soft: [0.5, 1] }, // the camera's side: the soft light along the shoulder
+      { at: [0, 3.2, -7.9], to: [0, 0.6, 0], size: [15, 0.22], light: 7, soft: [0.5, 1] }, // and the crisp line in the middle of it
+      { at: [0, 8.5, -7], to: [0, 0.6, 0], size: [16, 6], light: 0.55, soft: [0.8, 1] }, // high on the camera's side: the sheen on the windows
+      { at: [0, 0.5, -8], to: [0, 0.4, 0], size: [15, 1.6], light: 0.5, soft: [0.7, 1] }, // low on the camera's side: doors, sills and wheels
       { at: [-9, 2.6, -1], to: [0, 0.6, 0], size: [9, 1.3], light: 2.2, soft: [0.6, 1] }, // toward the tail
-      { at: [9, 2.4, -1], to: [0, 0.6, 0], size: [8, 2.4], light: 1.4, soft: [0.7, 1] }, // ahead of the nose
+      { at: [9, 2.4, -1], to: [0, 0.6, 0], size: [8, 2.4], light: 1.5, soft: [0.7, 1] }, // ahead of the nose
     ],
   },
   lights: { sky: 0xffffff, ground: 0x101012, fill: 0.25, key: 0.35, keyColor: 0xffffff, keyAt: [1.5, 6, -4] },
   car: {
-    paint: { rgb: [0.42, 0.43, 0.45], metalness: 0.8, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 },
+    paint: { rgb: [0.46, 0.468, 0.485], metalness: 0.8, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.06 },
     glass: { rgb: [0.004, 0.0045, 0.005], metalness: 0, roughness: 0.08, clearcoat: 0.6, clearcoatRoughness: 0.03, specularIntensity: 1 },
     gloss: { rgb: [0.006, 0.006, 0.0065], metalness: 0, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.08 },
     satin: { rgb: [0.012, 0.012, 0.013], metalness: 0, roughness: 0.58 },
     chrome: { rgb: [0.62, 0.63, 0.65], metalness: 1, roughness: 0.14 },
     darkChrome: { rgb: [0.09, 0.09, 0.095], metalness: 1, roughness: 0.24 },
-    alloy: { rgb: [0.3, 0.305, 0.315], metalness: 1, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.12 },
+    alloy: { rgb: [0.5, 0.505, 0.515], metalness: 1, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.12 },
     disc: { rgb: [0.2, 0.2, 0.205], metalness: 1, roughness: 0.4 },
-    tyre: { rgb: [0.011, 0.011, 0.0115], metalness: 0, roughness: 0.72 },
+    tyre: { rgb: [0.022, 0.022, 0.023], metalness: 0, roughness: 0.62 },
     mesh: { rgb: [0.006, 0.006, 0.0065], metalness: 0.2, roughness: 0.5 },
     drl: { rgb: [0.01, 0.01, 0.011], metalness: 0, roughness: 1, emissive: 0xf2f7ff, emissiveIntensity: 1.5 },
     grilleLed: { rgb: [0.02, 0.02, 0.022], metalness: 0.6, roughness: 0.3, emissive: 0xf2f7ff, emissiveIntensity: 0.12 },
@@ -128,17 +134,17 @@ const NIGHT: Look = {
   frame: { color: [0.55, 0.56, 0.58], light: 0.8 },
   backs: 0.22,
   scan: {
-    color: [0.86, 0.95, 1.0], line: 3.2, lineWide: 0.011, soft: 0.42, softWide: 0.05, slices: 0.6, slicesEvery: 0.04, slicesReach: 0.26,
-    sheet: 0.16, sheetColor: [0.86, 0.95, 1.0], lamp: 1.2,
+    color: [0.86, 0.95, 1.0], line: 2.4, lineWide: 0.011, soft: 0.34, softWide: 0.05, slices: 0.5, slicesEvery: 0.04, slicesReach: 0.26,
+    sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 1.2,
   },
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.2, apart: 0.12, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
   amber: { color: [0.92, 0.33, 0.012], roughness: 0.46, metalness: 0.0, coat: 0.25, lift: 0.1, share: { paint: 1, satin: 0.9, gloss: 0.85, mesh: 0.7, chrome: 0.9, darkChrome: 0.85, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6 } },
-  ball: { shell: 0xe6e7ea, roughness: 0.3, coat: 0.6, lift: 0.02, env: 1.1, rim: 0x77797e, halo: 0, light: 0.35, lightColor: 0xeaf4ff },
+  ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0.35, lightColor: 0xeaf4ff },
   carried: { color: [1.0, 0.5, 0.06], light: 2.2 },
-  form: { glass: [0.012, 0.0125, 0.0135], cover: 0.86, frame: [0.5, 0.58, 0.62], grid: 0.02, bright: 1.0 },
-  machine: { light: 0.55, env: 1.1, slot: 1.4 },
+  form: { glass: [0.012, 0.0125, 0.0135], cover: 0.86, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
+  machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.05, env: 1.3, slot: [0.9, 1.6], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },
-  lamps: { color: [0.92, 0.96, 1.0], core: 2.0, halo: 0.3, floor: 0.3, up: 3.0 },
+  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.1, up: { drl: 1.7, headGlow: 6, grilleLed: 1.5 } },
   logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 0.55, env: 0.7, key: 1.0 },
 };
 

@@ -58,7 +58,7 @@ const BEAM = 9;
 /** how far the light on the floor swings after the mouse, each way */
 const SWING = (7 * Math.PI) / 180;
 
-export function buildLamps(scene: THREE.Scene, car: Car, look: Look, narrow: boolean, layer: number): Lamps {
+export function buildLamps(scene: THREE.Scene, car: Car, look: Look, layer: number): Lamps {
   const color = light(look.lamps.color);
   const beamGeo = new THREE.PlaneGeometry(BEAM, 5);
   beamGeo.rotateX(-Math.PI / 2);
@@ -100,12 +100,12 @@ export function buildLamps(scene: THREE.Scene, car: Car, look: Look, narrow: boo
         l.pool.visible = lit > 0.003;
         l.pool.rotation.y = -x * side * SWING;
         l.floor.uniforms.uK.value = lit * look.lamps.floor;
-        at.set(l.lamp.home.x + 0.05, l.lamp.home.y, l.lamp.home.z).applyMatrix4(car.group.matrixWorld);
+        at.copy(l.lamp.home).add(l.lamp.source).applyMatrix4(car.group.matrixWorld);
         // the lamp on the mouse's side burns a touch brighter, and the glow round each one drifts a little that way
         const near = THREE.MathUtils.clamp(at.dot(view.right) * 1.4, -1, 1) * x;
-        l.core.set(at, view.quat, 0.55, k * look.lamps.core * (1 + near * 0.18));
+        l.core.set(at, view.quat, look.lamps.coreWide, k * look.lamps.core * (1 + near * 0.18));
         at.addScaledVector(view.right, x * 0.16).addScaledVector(view.up, y * 0.1);
-        l.halo.set(at, view.quat, narrow ? 2.6 : 3.4, k * look.lamps.halo * (1 + near * 0.18));
+        l.halo.set(at, view.quat, look.lamps.haloWide, k * look.lamps.halo * (1 + near * 0.18));
       }
     },
     dispose() {

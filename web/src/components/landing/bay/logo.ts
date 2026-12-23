@@ -17,8 +17,7 @@ export type Logo3D = {
   /** how big the ball is in there, in the drawing's units */
   ballRadius: number;
   width: number;
-  material: THREE.MeshPhysicalMaterial;
-  /** k 0..1: the letters stand up one after another, left to right */
+  /** k 0..1: the letters stand up out of the dark one after another, left to right */
   set(k: number): void;
   dispose(): void;
 };
@@ -60,7 +59,9 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     letters.sort((a, b) => a.x0 - b.x0);
   }
 
-  const pivots = letters.map((l) => {
+  // every letter has the same finish, but comes out of the dark in its own time
+  const skins = letters.map(() => { const m = material.clone(); disposables.push(m); return m; });
+  const pivots = letters.map((l, i) => {
     const geo = new THREE.ExtrudeGeometry(l.shapes, { depth: DEPTH - BEVEL * 2, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelSegments: 3, curveSegments: 14 });
     disposables.push(geo);
     const mid = (l.x0 + l.x1) / 2;
@@ -68,7 +69,7 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     geo.translate(-mid, 0, -(DEPTH - BEVEL));
     const pivot = new THREE.Group();
     pivot.position.set(mid - cx, -cy, 0);
-    pivot.add(new THREE.Mesh(geo, material));
+    pivot.add(new THREE.Mesh(geo, skins[i]));
     group.add(pivot);
     return pivot;
   });
@@ -80,11 +81,13 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     for (let i = 0; i < n; i++) {
       const e = smooth(clamp01((k * (1 + 0.55) - (i / (n - 1)) * 0.55) / 1));
       const p = pivots[i];
-      p.visible = e > 0.001;
-      // lying on its back, small; then up on its feet
-      p.rotation.x = -(1 - e) * 1.45;
-      p.scale.setScalar(0.35 + 0.65 * e);
-      p.position.y = -cy - (1 - e) * 90;
+      const seen = smooth(clamp01((e - 0.12) / 0.6));
+      p.visible = seen > 0.002;
+      skins[i].opacity = seen;
+      skins[i].transparent = seen < 0.999;
+      // leaning back; then up on its feet
+      p.rotation.x = -(1 - e) * 0.9;
+      p.position.y = -cy - (1 - e) * 70;
     }
   }
   set(0);
@@ -95,7 +98,6 @@ export function buildLogo(opts: { ring: boolean; look: Look["logo"]; env: THREE.
     // on its own the ball is as big as the "o" it stands for
     ballRadius: opts.ring ? O_BALL : W.o.r,
     width: W.width,
-    material,
     set,
     dispose() { for (const d of disposables) d.dispose(); },
   };

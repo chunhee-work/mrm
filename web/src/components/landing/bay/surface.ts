@@ -15,11 +15,16 @@ export type Surface = {
   scan(at: number, on: number): void;
   /** the ball, in the car's own space: only what faces it is lit */
   ball: THREE.Vector3;
-  /** how far a damaged part has turned amber, 0..1 */
+  /** how far a damaged part has turned amber, 0..1: the colour runs along it, the way the scan went */
   amber(part: string, k: number): void;
+  /** where a damaged part begins and ends, in metres along the car */
+  reach(part: string, from: number, to: number): void;
   /** hooks a material of the car up to all this */
   dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
 };
+
+/** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing */
+const TAKES: Record<string, number> = { tyre: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, seat: 0.3 };
 
 /** the finishes that show their back when the car is apart, in a file whose panels have no inside of their own */
 const SHEETS = ["paint", "glass", "gloss", "satin", "alloy", "darkChrome", "chrome", "mesh"];
@@ -42,14 +47,14 @@ export function buildSurface(look: Look): Surface {
     uAmberColor: { value: light(a.color) },
     uAmberIs: { value: new THREE.Vector4(a.roughness, a.metalness, a.coat, a.lift) },
   };
-  const ambers = new Map<string, { value: number }>();
+  const ambers = new Map<string, { k: { value: number }; reach: { value: THREE.Vector2 } }>();
 
   function dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean) {
     const sheet = !closed && SHEETS.includes(finish);
     material.side = sheet ? THREE.DoubleSide : THREE.FrontSide;
-    let amber = { value: 0 };
-    if (part) { amber = ambers.get(part) ?? amber; ambers.set(part, amber); }
-    const own = { uAmber: amber, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 } };
+    const amber = (part && ambers.get(part)) || { k: { value: 0 }, reach: { value: new THREE.Vector2(0, 1) } };
+    if (part) ambers.set(part, amber);
+    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 } };
     material.customProgramCacheKey = () => "bay-car";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, own);
@@ -57,12 +62,14 @@ export function buildSurface(look: Look): Surface {
       let f = shader.fragmentShader;
       f = `
         uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
-        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform float uShare; uniform float uBack;
+        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes;
         varying vec3 vCarAt;
         float sq( float x ) { return x * x; }
         ${f}`;
       f = put(f, "#include <color_fragment>", `
-        float warm = uAmber * uShare;
+        // the amber runs along the part with a soft front, from its tail end to its nose end
+        float run = clamp( ( vCarAt.x - uReach.x ) / max( uReach.y - uReach.x, 0.01 ), 0.0, 1.0 );
+        float warm = uShare * ( 1.0 - smoothstep( uAmber * 1.3 - 0.3, uAmber * 1.3, run ) );
         if ( ! gl_FrontFacing ) diffuseColor.rgb *= uBack;
         diffuseColor.rgb = mix( diffuseColor.rgb, uAmberColor * ( gl_FrontFacing ? 1.0 : 0.5 ), warm );`);
       f = put(f, "#include <roughnessmap_fragment>", "roughnessFactor = mix( roughnessFactor, uAmberIs.x, warm );");
@@ -93,7 +100,7 @@ export function buildSurface(look: Look): Surface {
           float thin = max( 0.0011 * slope, 0.7 * along );
           float slice = exp( - sq( cut / thin ) ) * ( 1.0 - smoothstep( 0.14, 0.34, along / uScanSlice.y ) );
           float wake = smoothstep( 0.0, 0.05, - d ) * exp( min( d, 0.0 ) / uScanSlice.z );
-          float lit = uScan.y * faces * ( gl_FrontFacing ? 1.0 : 0.25 );
+          float lit = uScan.y * uTakes * faces * ( gl_FrontFacing ? 1.0 : 0.25 );
           float k = lit * ( uScanLine.x * line + uScanLine.z * beside + uScanSlice.x * slice * wake );
           outgoingLight = mix( outgoingLight + uScanColor * k, mix( outgoingLight, uScanColor, min( k, 1.0 ) ), uCover );
         }
@@ -106,7 +113,8 @@ export function buildSurface(look: Look): Surface {
     toCar: shared.uToCar.value,
     ball: shared.uBall.value,
     scan(at, on) { shared.uScan.value.set(at, on); },
-    amber(part, k) { const u = ambers.get(part); if (u) u.value = k; },
+    amber(part, k) { const u = ambers.get(part); if (u) u.k.value = k; },
+    reach(part, from, to) { ambers.get(part)?.reach.value.set(from, to); },
     dress,
   };
 }
