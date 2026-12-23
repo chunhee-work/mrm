@@ -11,6 +11,8 @@ const css = (v: Record<string, string>) => v as CSSProperties;
 
 // Brand guide: white cards with 28px corners on the grey band, no border, no shadow, 20px between them.
 const CARD = "rounded-[28px] bg-panel p-7 lg:p-10";
+// the landing page's two rows of cards: narrower on a small laptop, and the same in both rows, so their words start on one line
+const HOME = "rounded-[28px] bg-panel p-7 lg:p-8 min-[1400px]:p-10";
 // a section of an information page: its heading on the left, the matter on the right; `page`: the first thing on a page of its own
 const SECTION = "wrap grid gap-y-8 pt-14 lg:grid-cols-12 lg:gap-x-5 lg:pt-[90px]";
 const PAGE = "wrap grid gap-y-8 pt-12 lg:grid-cols-12 lg:gap-x-5 lg:pt-20";
@@ -59,7 +61,7 @@ export function Proof({ c }: { c: C["time"] }) {
     <section id="after-journey" aria-labelledby="proof-h" className="phrases stage-wrap -scroll-mt-[84px] pt-14 lg:pt-[90px]">
       <h2 id="proof-h" className={HEAD}>{c.title}</h2>
       <div className="mt-6 grid gap-5 lg:mt-9 lg:grid-cols-3">
-        <InView className={`${CARD} lg:col-span-2`}>
+        <InView className={`${HOME} lg:col-span-2`}>
           <dl className="grid gap-10 lg:gap-12">
             <Time
               label={c.handLabel} value={c.handValue} unit={c.unit} tone={{ label: "text-mute", value: "text-[#86868b]" }}
@@ -79,7 +81,7 @@ export function Proof({ c }: { c: C["time"] }) {
             />
           </dl>
         </InView>
-        <InView className={`${CARD} flex flex-col justify-between gap-10 sm:max-lg:flex-row sm:max-lg:items-center`}>
+        <InView className={`${HOME} flex flex-col justify-between gap-10 sm:max-lg:flex-row sm:max-lg:items-center`}>
           {/* twelve cases, done one after another */}
           <div className="grid w-max shrink-0 grid-cols-4 gap-3" aria-hidden="true">
             {Array.from({ length: 12 }, (_, i) => (
@@ -110,7 +112,7 @@ export function More({ c, label }: { c: C; label: string }) {
         {cards.map((k) => (
           <li key={k.href} className="flex">
             <Link href={k.href} className="group flex w-full flex-col overflow-hidden rounded-[28px] bg-panel sm:max-lg:flex-row">
-              <div className="p-7 pb-0 sm:max-lg:w-1/2 sm:max-lg:pb-7 lg:p-8 lg:pb-0">
+              <div className="px-7 pt-7 sm:max-lg:w-1/2 sm:max-lg:pb-7 lg:px-8 lg:pt-8 min-[1400px]:px-10 min-[1400px]:pt-10">
                 <h3 className="font-display text-[28px] font-semibold leading-[1.14]">{k.name}</h3>
                 <p className="mt-1.5 text-balance text-[17px] leading-[1.38] tracking-[-0.022em] text-mute">{k.line}<Chevron after={k.line} /></p>
               </div>
@@ -213,13 +215,13 @@ export function Faq({ c, page = false }: { c: C["faq"]; page?: boolean }) {
   );
 }
 
-/** The last thing on an information page: one line, one button. */
+/** The last thing on an information page: one line, one button. A step smaller than the page's own title. */
 export async function Closing({ c, authed, labels }: { c: C["closing"]; authed: boolean; labels: { start: string; cases: string } }) {
   // on the marketing domain the account pages are on the app host: link straight there (a relative link is prefetched across hosts and fails)
   const app = appOriginFor((await headers()).get("host"));
   return (
     <section aria-labelledby="closing-h" className="phrases wrap py-[90px] text-center lg:py-36">
-      <h2 id="closing-h" className="page-title mx-auto max-w-[24ch] text-balance">{c.title}</h2>
+      <h2 id="closing-h" className="mx-auto max-w-[32ch] text-balance font-display text-[clamp(34px,3.9vw,56px)] font-semibold leading-[1.08] tracking-[-0.01em]">{c.title}</h2>
       <div className="mt-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-1 lg:mt-9">
         <Link href={app + (authed ? "/dashboard" : "/signup")} className="btn-pill">{authed ? labels.cases : labels.start}</Link>
         <GoLink href="/contact">{c.talk}</GoLink>
