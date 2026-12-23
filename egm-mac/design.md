@@ -393,6 +393,10 @@ Two things stay outside the batch folder:
 - **Take back worker code,** alone or together with scripts: stop the worker, revert, `git pull` in the rules checkout, `setup.sh`, start.
 - **Go back to an older way of one step:** `LANES`, `HEADSTART_EARLY`, `SETTLE_POLL`, `WORKER_SLIM`, `WORKER_PLAN_BESIDE_PHOTOS`,
   `MANUAL_PRICES`, `HINGE_CMT_RULE`, `UNTICK_THATCHAM`. All stand on the new way. They are removed once `plan.md` N2 has passed.
+- **Last step, after a fault that hit several cases:** start the stopped cases again. A stopped case never starts again by itself, and "Try
+  again" on the website is one case at a time, for that firm's own people. `python -m autopilot_worker.again` lists the stopped cases by the
+  kind of their stop; with `ours` it puts back every case that stopped on our side, under the conditions of "Try again", and wakes the worker.
+  Not covered: a case whose documents the website could not read (status `failed`, as on 2026-12-09); its user presses "Read again".
 - **Not a rollback:** `WORKER_MAC_SCRIPTS=off`, the switch to the worker's old Merimen steps. Nothing stops those steps from taking a case
   the scripts have started, and they follow outdated rules and do not read the scripts' marks.
 

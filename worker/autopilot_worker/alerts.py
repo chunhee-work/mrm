@@ -25,6 +25,7 @@ import tempfile
 import time
 
 from . import agent, progress, relogin, rules
+from .jobs import stop_kind
 
 STUCK_MIN = 15
 PHOTO_STUCK_MIN = 90  # review r24/r25: above predict_timeout (300 + 8 s a photo) for ~600 photos plus the weights download
@@ -174,14 +175,12 @@ def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
 def _new_stops(repo, mailed: list[int]) -> list[tuple[int, str, str]]:
     """(event id, case, step) of each stop that waits for us and was not mailed yet. A name the firm's user corrects on the Details page is
     left out: the website asks them for it."""
-    from .mac_phase import user_mends
-
     try:
         rows = repo.stop_lines() if hasattr(repo, "stop_lines") else []
     except Exception as e:  # noqa: BLE001  (the other mails go out all the same; the next pass reads again)
         print(f"alerts: the stopped cases could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
         return []
-    return [(i, case, step) for i, case, step, line in rows if i not in mailed and not user_mends(line)]
+    return [(i, case, step) for i, case, step, line in rows if i not in mailed and stop_kind(line) not in ("names", "workshop")]
 
 
 _check_lock = __import__("threading").Lock()

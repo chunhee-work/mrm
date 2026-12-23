@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from autopilot_worker import alerts, mac_phase
+from autopilot_worker import alerts
 from autopilot_worker.db import to_numbered
-from autopilot_worker.jobs import STOP_LINE
+from autopilot_worker.jobs import OUR_STOP, STOP_LINE
 from autopilot_worker.pipeline import Outcome
 from autopilot_worker.store import PgRepo
 from test_claim import SEED, needs_pg, run
@@ -108,11 +108,10 @@ def test_a_failed_read_says_so_and_keeps_no_other_mail_back(mails, monkeypatch, 
 
 
 def test_the_worker_reads_a_stop_as_the_website_does():
-    """The website's page and this mail must not disagree about what a stop is and who mends it (web/src/lib/case-stop.ts)."""
+    """The website's page and this mail must not disagree about what a stop is and who mends it (web/src/lib/case-stop.ts; the words of each
+    kind: test_again.py)."""
     ts = lambda name: json.loads(re.search(rf'export const {name} = (".*?");', CASE_STOP_TS).group(1))  # noqa: E731
-    assert STOP_LINE == ts("STOP_LINE") and mac_phase._OUR_STOP.pattern == ts("OUR_STOP")
-    for words in mac_phase._USER_MENDS.pattern.split("|"):
-        assert words in CASE_STOP_TS, words
+    assert STOP_LINE == ts("STOP_LINE") and OUR_STOP == ts("OUR_STOP")
     for line in OURS + THEIRS:
         assert re.search(STOP_LINE, line), line
 

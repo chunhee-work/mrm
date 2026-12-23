@@ -19,7 +19,8 @@ export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; fie
  * back until its tries ran out (store.py: "Stopped after 9 tries over about 12 hours."). SQL and JS read it: case-delete.ts offers Delete on such a case. */
 export const OUR_STOP = "^(Phase [AB] stopped on our side|Stopped after [0-9]+ tries over )";
 
-/** The phase, "on our side" and the count of tries in front of the worker's own reason. */
+/** The phase, "on our side" and the count of tries in front of the worker's own reason. (The worker reads the kinds below with the same words,
+ * jobs.py `stop_kind`, for its mails and for `python -m autopilot_worker.again`; worker/tests/test_again.py compares the two.) */
 const LEAD = /^Phase [AB](?::| (?:stopped|blocked|not saved)(?: on our side)?(?: after [^.]*)?\.)\s*/;
 
 export function classifyStop(message: string | null | undefined, step: Stop["step"]): Stop {

@@ -11,6 +11,8 @@ const PHASES = sql`('phase_a', 'phase_b', 'checks')`;
  * until somebody acts. Left out, because the case then goes on by itself or waits for something the page already asks for:
  * a missing document (status pending_doc), a Phase A that stopped only on its photos (Phase B mends them after 完成: the worker's
  * followup_steps), a Phase A that stopped for a document which was read again since (the worker queues a new Phase A on its next pass), and a Phase B whose 完成 was pressed again since (a new one is queued on the worker's next pass).
+ * The worker's jobs.py holds this rule and the statement of retryStopped a second time, for `python -m autopilot_worker.again` (many stopped
+ * cases at once, after a fault of ours): worker/tests/test_again.py compares the two word for word.
  */
 const stoppedSql = sql`c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user', 'checking') AND j.state = 'failed'
   AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.case_id = c.id AND o.state IN ('queued', 'running', 'paused') AND o.step IN ('intake', 'phase_a', 'phase_b', 'checks'))

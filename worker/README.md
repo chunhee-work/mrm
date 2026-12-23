@@ -24,12 +24,23 @@
 - 真的没有：① 在 Mac mini 上删掉挡住它的 `create_submitted_<车牌>` 和 `create_next_<车牌>`（在该案子的批次文件夹里；时间线说是「another website case」时，在那一个案子的文件夹里）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。
 - 找到了，而且是这个案子自己按 Next 建的（时间线没有说「another website case」或「another Merimen case」）：把它的两个号码写进该案子的 `merimen_caseid` 和 `merimen_extid`。只写一个，脚本不认，会再停一次。
 - 找到了，但时间线说「another website case」（另一个网站案子建的）或「another Merimen case of this plate is open already」（有人在 Merimen 手动建的，或这台机器不认得的旧案子）：**绝不要把号码写进这个案子**，不然这个案子的报告、文件、照片和零件会盖到那个案子上。那个网站案子自己也停着的话，号码写进那个案子。再按 playbook 02「Same car already in Merimen」比较两个案子的对方车牌：一样 = 同一个案子，不要放回任务；不一样 = 新案子：在这个案子的批次文件夹里建一个文件 `create_ok_<车牌>`，里面写那个旧案子的号码（有几个就写几个，用空格隔开），再放回任务。没写进去的号码，脚本还是会停。（换过机器、批次文件夹没了的时候，那个旧案子也可能就是这个案子自己建的：资料一样就照上一条做。）
-- 除了「一样 = 同一个案子」，最后都要把停下的任务放回去，不要插新的任务。直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
+- 除了「一样 = 同一个案子」，最后都要把停下的任务放回去，不要插新的任务：用下一节的命令，写上这个案子的编号。用不了那台机器时，在 Neon 的 SQL 窗口跑下面两句；直接写数据库不会叫醒在睡的 worker（门铃），所以写完重启 worker，或在网站上做一个会保存的动作：
   ```sql
   UPDATE jobs SET state='queued', attempts=1, locked_by=NULL, locked_at=NULL, not_before=now()
     WHERE state='failed' AND id=(SELECT max(id) FROM jobs WHERE case_id='<案件编号>' AND step='phase_a');
   UPDATE cases SET status='phase_a' WHERE id='<案件编号>' AND status='waiting_user';
   ```
+
+### 修好我们这边的毛病以后，把停下的案子一次全部重新开始
+
+停下的案子不会自己再开始；网站上的「再试一次」一次只能按一个案子，而且只有那家公司的人看得到。所以毛病修好、worker 已经用新程序跑起来之后，在 Mac mini 的 `~/apc-worker/mrm/worker` 文件夹里跑下面的命令，用 worker 自己的那一套环境变量（launchd 服务 `com.apc.worker` 的；至少要有 `DATABASE_URL`、`DB_TRANSPORT` 和 `R2_*`）：
+
+- `python -m autopilot_worker.again`：只列出停下的案子和原因，什么都不改。先看这张单。
+- `python -m autopilot_worker.again ours`：把停在「我们这边」的案子全部放回去，worker 马上被叫醒。
+- `python -m autopilot_worker.again workshop`（或 `names`）：把「Merimen 没有这个工坊」（或 Manager / Adjuster）的案子放回去。这种本来是等用户改名字的，只有确定是我们的程序查错了，才用这个。
+- `python -m autopilot_worker.again <案件编号> …`：只放回这几个案子。单子上写 `check` 的（Merimen 里可能已经有同一辆车的案子）只能这样放，而且要先照上一节查过。
+
+写错一个字或一个编号，就一个案子都不会放回去。文件读不成功的案子（案件状态是 `failed`）不在这张单上：那一步在网站上跑，用户自己按「重新读取」。
 
 （以下是较早的说明。）
 

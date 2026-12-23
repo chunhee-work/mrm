@@ -12,7 +12,8 @@ from .case_lines import EVENT_MAX, event_rows
 SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
-from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_LINE, TOUCH_SQL,
+from .jobs import (AGAIN_LINE, AGAIN_SQL, CLAIM_SQL, NEWEST_JOB, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_LINE,
+                   STOP_MESSAGE, STOPPED, TOUCH_SQL,
                    backoff_seconds, claim_params, max_tries, tried)
 from .login_page import VERIFY_TRIES, VERIFY_WAITS
 from .pipeline import Outcome
@@ -524,6 +525,17 @@ class PgRepo:
             " AND NOT EXISTS (SELECT 1 FROM jobs n WHERE n.case_id = j.case_id AND n.id > j.id AND n.step IN ('phase_a', 'phase_b', 'checks'))"
             " AND e.at > now() - interval '3 days' AND e.message ~ %s ORDER BY e.case_id, e.id DESC", (STOP_LINE,))
         return sorted((int(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows)
+
+    def stopped_cases(self) -> list[tuple[str, str, str, str, str]]:
+        """(case, org, plate, step, line) of every case that stopped and that nothing will move by itself, oldest first: what the website's
+        page calls a stopped case. The line is "" for a job that ended without one."""
+        rows = self.db.execute(f"SELECT c.id, c.org_id, c.plate, j.step, ({STOP_MESSAGE}) FROM cases c {NEWEST_JOB} WHERE {STOPPED} ORDER BY c.created_at, c.id",
+                               {"stop": STOP_LINE, "again": AGAIN_LINE + "%"})
+        return [tuple(str(x or "") for x in r) for r in rows]
+
+    def start_again(self, case_id: str, org_id: str) -> bool:
+        """What "Try again" on the website does, for a stopped case of any kind; False = it is not stopped any more."""
+        return bool(self.db.execute(AGAIN_SQL, {"case": case_id, "org": org_id, "line": f"{AGAIN_LINE}: put back by us"}))
 
     def _chrome_work(self, ws_gate: str, mac: bool, same_car: str = SAME_CAR) -> dict[str, object]:
         checks = "" if mac else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"

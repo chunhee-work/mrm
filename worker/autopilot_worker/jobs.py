@@ -3,6 +3,8 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
+import re
+
 # How often a job is taken, and how long it waits before it is taken again: one rule for every way a try can end badly (a step that puts
 # its job back, a batch script that failed, a crash of the worker's own code, a worker process that died). jobs.attempts counts every
 # claim. Owner 2026-12-22 ("it all should be automatic, should never stop and ask user"): what fails on our side is tried again by itself
@@ -337,6 +339,49 @@ WORKER_ERROR = "Worker error"
 # The case lines that end a step for good, word for word STOP_LINE of web/src/lib/case-stop.ts (a test pins it): store.stop_lines
 STOP_LINE = ("^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$"
              "|Phase [AB]: .*Not submitted, [0-9]+ to fix)")
+
+# Whom a stop waits for: (kind, the words in its line), read in this order; no match = "ours". The same as classifyStop of
+# web/src/lib/case-stop.ts (test_again.py): the firm's user mends "names" and "workshop" on the Details page; a "check" may be a second case
+# of a car, so it is started again only after somebody on our side has looked; "ours" is everything else
+OUR_STOP = "^(Phase [AB] stopped on our side|Stopped after [0-9]+ tries over )"
+STOP_KINDS = (
+    ("ours", OUR_STOP),  # first: the reason behind these words may quote anything
+    ("names", r"Merimen's list has no (Manager or Adjuster|Manager|Adjuster)\b"),
+    ("names", "profile_incomplete"),
+    ("workshop", "workshop not matched|workshop_missing"),
+    ("check", "not created again|a case may exist|not created: another website case|new open cases of this plate|another Merimen case|case_mismatch"),
+)
+
+
+def stop_kind(line: str | None) -> str:
+    return next((kind for kind, words in STOP_KINDS if re.search(words, line or "", re.I if kind == "check" else 0)), "ours")
+
+
+# A stopped case and starting it again: word for word web/src/lib/case-stop-server.ts (newestJob, stoppedSql, the message of stopsOf and the
+# statement of retryStopped, where the reasons stand; test_again.py compares the two files), for the people who run the worker (again.py)
+AGAIN_LINE = "Trying again"
+NEWEST_JOB = ("JOIN LATERAL (SELECT k.id, k.step, k.state, k.created_at FROM jobs k WHERE k.case_id = c.id AND k.step IN ('phase_a', 'phase_b', 'checks')"
+              " ORDER BY k.id DESC LIMIT 1) j ON true")
+STOPPED = """c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user', 'checking') AND j.state = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.case_id = c.id AND o.state IN ('queued', 'running', 'paused') AND o.step IN ('intake', 'phase_a', 'phase_b', 'checks'))
+  AND (j.step <> 'phase_b' OR (c.photos_done_at IS NOT NULL AND c.photos_done_at <= j.created_at))
+  AND NOT (j.step = 'phase_a' AND COALESCE(c.error, '') LIKE 'photos%%')
+  AND NOT (j.step = 'phase_a' AND c.status = 'phase_a' AND EXISTS (SELECT 1 FROM jobs i WHERE i.case_id = c.id AND i.step = 'intake' AND i.created_at > j.created_at))"""
+STOP_MESSAGE = """SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ %(stop)s AND e.step IS DISTINCT FROM 'photo_model'
+        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE %(again)s), 0) ORDER BY e.id DESC LIMIT 1"""
+AGAIN_SQL = f"""WITH q AS (
+      UPDATE jobs j SET state = 'queued', attempts = 1, locked_by = NULL, locked_at = NULL, not_before = now()
+      FROM cases c WHERE c.id = j.case_id AND c.id = %(case)s AND c.org_id = %(org)s
+        AND j.id = (SELECT k.id FROM jobs k WHERE k.case_id = c.id AND k.step IN ('phase_a', 'phase_b', 'checks') ORDER BY k.id DESC LIMIT 1) AND {STOPPED} RETURNING j.id, j.step),
+    w AS (
+      UPDATE merimen_case_workshop cw SET locked_at = NULL, locked_name = NULL, confirmed_at = COALESCE(cw.confirmed_at, now()), updated_at = now() FROM cases c2, q
+      WHERE cw.case_id = c2.id AND c2.id = %(case)s AND c2.org_id = %(org)s AND c2.merimen_caseid IS NULL AND q.step = 'phase_a' RETURNING 1),
+    s AS (
+      UPDATE cases c3 SET status = CASE WHEN q.step = 'phase_a' THEN 'phase_a' ELSE 'phase_b' END FROM q
+      WHERE c3.id = %(case)s AND c3.org_id = %(org)s AND c3.deleted_at IS NULL
+        AND ((q.step = 'phase_a' AND c3.status IN ('phase_b', 'waiting_user')) OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1),
+    ev AS (INSERT INTO case_events (case_id, step, message) SELECT %(case)s, q.step, %(line)s FROM q RETURNING 1)
+    SELECT id FROM q"""
 
 # A running job whose lease ran out goes back to the queue and waits like any failed try (or to failed after its last one). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).

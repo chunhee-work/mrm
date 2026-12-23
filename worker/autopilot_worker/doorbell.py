@@ -49,6 +49,11 @@ def _call(r2: R2, method: str, key: str, data: bytes | None = None, *, opener=No
         raise
 
 
+def ring(r2: R2) -> None:
+    """The website's own ring (web/src/lib/doorbell-ring.ts): a new body is a new ETag. For a command that wrote work into the database itself."""
+    _call(r2, "PUT", BELL_KEY, f"{time.time_ns()}".encode())
+
+
 class Gate:
     """Decides, once per poll, between a full and a quiet pass. Not thread safe: the main loop only."""
 
