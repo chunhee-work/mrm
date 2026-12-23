@@ -42,7 +42,7 @@ export default function LangSwitch() {
         ref={btn}
         type="button"
         // the short name is in it too: someone who steers by voice says what they see
-        aria-label={`${t("lang.label")}: ${LANG_LABEL[lang]}${SHORT[lang] === LANG_LABEL[lang] ? "" : ` (${SHORT[lang]})`}`}
+        aria-label={`${t("lang.label")}: ${SHORT[lang] === LANG_LABEL[lang] ? "" : `${SHORT[lang]}, `}${LANG_LABEL[lang]}`}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
