@@ -889,6 +889,7 @@ def test_what_only_the_user_can_answer_shows_at_once_and_before_anything_else(tm
     for line in ("STOP: workshop not matched -> ['BNN6055 FILL rep=0']",
                  "BNN6055: Merimen's list has no Manager with the name saved on the Details page",
                  "STOP: BNN6055 not created: another website case already made open case 1 of this plate",
+                 "STOP: BNN6055 not created: another Merimen case of this plate is open already: 6500000 (playbook 02)",
                  "STOP: BNN6055 not created: 2 new open cases of this plate since this batch's submit"):
         d = FakeDriver()
         d.attempts = 1
@@ -1154,7 +1155,8 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     assert rows == {"BNN6055": {"111": "9001"}, "VGL7278": {"222": "9002"}}
     assert pa.new_rows("BNN6055", rows) is None  # never submitted: an older open case of the plate is not ours
     json.dump(["111"], open(tmp_path / "create_submitted_BNN6055", "w"))
-    assert pa.new_rows("BNN6055", rows) == []  # the submit made nothing
+    assert pa.new_rows("BNN6055", rows) is None  # Next was not pressed yet: nothing went out ...
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) is None  # ... so a row new since then is somebody else's
     # cut off after Next was pressed (createpar2 leaves create_next_<P>): a case may exist with no adjuster yet, so a re-run must
     # stop for a person and never submit again; cut off while the form was filled (no file): nothing was sent, a resubmit is safe
     assert not pa.next_pressed("BNN6055")
@@ -1169,6 +1171,7 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["444"]  # the printed id, not any new row
     # another website case's batch of the plate: its case is never ours, and its open submit makes a new row ambiguous
     json.dump({"before": ["111"]}, open(tmp_path / "create_submitted_BNN6055", "w"))
+    open(tmp_path / "create_next_BNN6055", "w").write("x")
     other = tmp_path.parent / "c2"
     other.mkdir()
     (other / "ids.txt").write_text("BNN6055 333 9003\n")
@@ -1217,11 +1220,11 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     os.remove(other / "create_next_BNN6055")
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
     # ... also when this batch's own submit stopped BEFORE Next (mark written, Next not pressed): it would be submitted now
-    assert not pa.next_pressed("BNN6055") and pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
-    assert pa.creates_now("BNN6055", []) and pa.creates_now("BNN6055", None) and not pa.creates_now("BNN6055", ["333"])
-    open(tmp_path / "create_next_BNN6055", "w").write("1")
-    assert not pa.creates_now("BNN6055", [])  # Next went out: never submitted again (a person looks)
     os.remove(tmp_path / "create_next_BNN6055")
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) is None
+    assert pa.creates_now(None) and not pa.creates_now(["333"])
+    open(tmp_path / "create_next_BNN6055", "w").write("1")
+    assert pa.new_rows("BNN6055", rows) == [] and not pa.creates_now([])  # Next went out: never submitted again (a person looks)
     json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
     pa.submit_result("BNN6055", ["BNN6055: a => dsp_clmreg caseid=? MSG=bad", "BNN6055:: ERR timeout"])
     assert pa.new_rows("BNN6055", rows) is not None  # a retry that ended in ERR may have saved: the mark stays
@@ -1230,6 +1233,7 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     for line, kept in (('BNN6055: a => dsp_clmreg caseid=? MSG=["Branch is required"]', False), ("BNN6055: a => dsp_clmreg caseid=? MSG=[]", True),
                        ('BNN6055: a DUPCONFIRM => dsp_clmreg caseid=? MSG=["please"]', True)):
         json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
+        open(tmp_path / "create_next_BNN6055", "w").write("1")
         pa.submit_result("BNN6055", [line])
         assert (pa.new_rows("BNN6055", rows) is not None) is kept, line
 
@@ -2037,8 +2041,8 @@ def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
 
 def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     """Every row `NOTE …` of a finished case is something to look at: a script prints the tag only for that (labour_table.py, a press in Select
-    Parts that was not confirmed twice, prices nobody could put back, a ticked part without a row, and step 1 of phase_a.py: an uncertain car
-    model, its second check), and then it is counted and carried over like the other notes."""
+    Parts that was not confirmed twice, prices nobody could put back, a ticked part without a row, and phase_a.py: an uncertain car model, its
+    second check, Merimen's warning of an active claim on the car), and then it is counted and carried over like the other notes."""
     line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
     run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
     assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)
@@ -2047,7 +2051,7 @@ def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     tagged = [f.name for d in ("batch", "step2", "naming-desk", "mrm-bot") for f in sorted((tools / d).iterdir())
               if f.suffix in (".py", ".mjs") and not f.name.startswith("test_")
               for l in f.read_text(encoding="utf-8").splitlines() if re.search(r"""(print|console\.log|return|=>)\s*\(?\s*f?["'`]\s*NOTE """, l)]
-    assert tagged == ["phase_a.py"] * 2 + ["apply_plan.py"] * 4
+    assert tagged == ["phase_a.py"] * 3 + ["apply_plan.py"] * 4
 
 
 def test_a_photo_name_our_rules_never_use_is_kept_and_noted_never_a_stop(tmp_path):

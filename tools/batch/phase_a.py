@@ -254,8 +254,23 @@ def _others(p):
         yield d, o, age
 
 
+def released(p):
+    """The open cases of the plate that a person on our side compared with this one: another accident of the car (another at-fault car). Their
+    numbers stand in create_ok_<P> in this case's batch folder (worker/README.md); they no longer hold this case back."""
+    try:
+        with open(os.path.join(sys.argv[1], f"create_ok_{p}")) as f: return set(re.findall(r"\d+", f.read()))
+    except OSError: return set()
+
+
+def older_cases(p, rows):
+    """The plate's open cases that no website case made: somebody made them by hand, or this disk does not know them any more. One of them may be
+    this very claim, and a second case in Merimen cannot be undone (owner 2026-12-15: a case is not created while one of the car is open)."""
+    return [c for c in rows.get(p, {}) if c not in released(p)]
+
+
 def sibling_cases(p, rows):
-    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
+    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made, but for the ones a person
+    on our side released."""
     root = os.path.dirname(os.path.abspath(sys.argv[1])); out = {}
     for d, o, age in _others(p):
         try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
@@ -273,22 +288,25 @@ def sibling_cases(p, rows):
             fresh = {c for c in rows.get(p, {}) if c not in set(o.get("before") or [])} if o else set()
             out.update({c: d for c in (fresh or ({"?"} if age < OPEN_DAYS * 86400 else set()))})
         out.update({c: d for c in got if c in rows.get(p, {})})
-    return out
+    ok = released(p)
+    return {c: d for c, d in out.items() if c not in ok}
 
 
-def creates_now(p, new):
+def creates_now(new):
     """s3 will submit the plate in this run: no submit of this batch may have made a case (none went out, or the one that
     did stopped before Next was pressed). `new` = new_rows(p, rows)."""
-    return new is None or (not new and not next_pressed(p))
+    return new is None
 
 
 def new_rows(p, rows):
     """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
-    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one. Next was pressed and the
-    mark is gone or cannot be read: [], for nobody knows which rows are new. The plate is not submitted again (creates_now) and not guessed."""
+    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one: Next was never pressed, so a
+    row that is new all the same is somebody else's case. Next was pressed and the mark is gone or cannot be read: [], for nobody knows
+    which rows are new. The plate is not submitted again (creates_now) and not guessed."""
     m = read_mark(_mark(p))
     if m.get("made"): return [m["made"]]
-    if not isinstance(m.get("before"), list): return [] if next_pressed(p) else None
+    if not next_pressed(p): return None
+    if not isinstance(m.get("before"), list): return []
     before = set(m["before"])
     # another website case's batch (same root folder) owns its case ids: never one of ours. A batch there that also submitted this
     # plate with no known result makes a new row ambiguous ("?" -> two rows -> a person checks)
@@ -322,6 +340,7 @@ def submit_result(p, lines, rows=None):
     form, with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's.
     `rows` = the worklist from BEFORE the submit: a case that was in it is not the one this submit made."""
     mine = _mine(p, lines); made = printed(p, lines)
+    if any("DUPCONFIRM" in l for l in mine) and (m := read_mark(_mark(p))): put(_mark(p), json.dumps({**m, "dup": 1}))   # s4 says it, in every run
     if made and any(made[0] in r for r in (rows or {}).values()):
         forget(p, made[0], "an older one of this plate" if made[0] in rows.get(p, {}) else f"the one of {foreign(p, made[0], rows) or 'another plate'}")
     elif made:
@@ -713,14 +732,16 @@ def main():
             # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist ->
             # never again. The submit records the plate's worklist rows from BEFORE it (create_submitted_<P>); a row that is new since
             # then is this batch's case. Rows that were there before (an older claim on the car, another website case of the plate)
-            # are never taken over: the case is created as on the Mac (createpar2 confirms Merimen's "already an active claim").
+            # are never taken over. While one is open nothing is created (owner 2026-12-15): it may be this very claim, createpar2 clicks
+            # through Merimen's "already an active claim", and a second case cannot be deleted. Somebody on our side compares the at-fault
+            # cars and releases the case (released(), worker/README.md).
             wl, read = worklist()
             if not read:
                 print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
             rows = wl_rows(wl)
             for p in list(todo):
                 new = new_rows(p, rows)
-                if creates_now(p, new):
+                if creates_now(new):
                     # no submit of this batch may have made a case (none went out, or one stopped before Next was pressed):
                     # the plate is created now, so the other website cases of the plate are looked at every time
                     sib = sibling_cases(p, rows)
@@ -729,6 +750,9 @@ def main():
                             print(f"   STOP: {p} not created: another website case ({sib['?']}) pressed Create for this plate and its result is not known: this one may be the same claim (playbook 02)")
                             todo.remove(p); plates.remove(p); continue
                         print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate (playbook 02)")
+                        todo.remove(p); plates.remove(p)
+                    elif (older := older_cases(p, rows)):
+                        print(f"   STOP: {p} not created: another Merimen case of this plate is open already: {', '.join(older)} (playbook 02)")
                         todo.remove(p); plates.remove(p)
                     continue
                 if len(new) == 1:
@@ -901,6 +925,9 @@ def main():
                 else: UNSURE[p] = f"the page after Next named case {c}, which is the one of {whose}" if whose else f"case {c} was made, its second number was not on the page"
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
             put(os.path.join(b, "ids.txt"), "".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
+        for p in [p for p in plates if WORKER and not TEST and p in I and read_mark(_mark(p)).get("dup")]:
+            # a claim the worklist did not show: no Adjuster yet, handed in already, or another user's
+            print(f"   NOTE {p}: Merimen said that this car has an active claim already, and the case was made all the same: compare the at-fault cars before submitting (playbook 02)")
         if not WORKER and not TEST:
             for p in I: mac_known(p)
         miss = [p for p in plates if p not in I]

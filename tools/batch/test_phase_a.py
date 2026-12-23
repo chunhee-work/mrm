@@ -308,6 +308,39 @@ class Step3(unittest.TestCase):
         self.assertEqual(go({**self.CUT, "ids.txt": "AAA1 6500000 e9\n"}, [["AAA1 6500000 e9"]]), "exit 1"); self.assertIn("another website case already made open case 6500000 (web_other)", self.out)
         self.assertEqual(go({"create_submitted_AAA1": None}), "step 5", self.out); self.assertEqual((len(self.runs), self.ids), (2, [self.W1]))      # it never pressed Next
 
+    def test_website_worker_an_open_case_of_the_car_that_nobody_here_made_is_looked_at_before_anything_is_created(self):
+        """review round 4 (2026-12-23; owner 2026-12-15: nothing is created while a case of the plate is open, whoever made it): the worker read the
+        row, wrote it down as "before" and pressed Create, through Merimen's own warning. A second case of one claim cannot be undone"""
+        OLD, OLD2 = "AAA1 6500000 e9", "AAA1 6500001 e8"; stop = "STOP: AAA1 not created: another Merimen case of this plate is open already: "
+        for rows, said in (([OLD], "6500000"), ([OLD2, self.OTHER, OLD], "6500001, 6500000")):
+            self.assertEqual(self.one([["never"]], [rows]), "exit 1", self.out); self.assertEqual((self.runs, self.ids, self.marks), ([], [], [])); self.assertIn(stop + said + " (playbook 02)", self.out)
+        # somebody on our side compared the two and wrote the number down: another accident of the car
+        go = lambda ok, *rows, **k: self.one([[self.DRY], [self.G.OK1]], [list(rows), [*rows, self.W1]], marks={"create_ok_AAA1": ok}, **k)
+        self.assertEqual(go("6500000\n", OLD), "step 5", self.out); self.assertEqual((len(self.runs), self.ids), (2, [self.W1])); self.assertNotIn("STOP", self.out)
+        self.assertEqual(go("6500000", OLD, OLD2), "exit 1"); self.assertEqual(self.runs, []); self.assertIn(stop + "6500001 (", self.out)      # only that one
+        for ok in ("", "650000", "65000001"): self.assertEqual(go(ok, OLD), "exit 1", ok); self.assertEqual(self.runs, [])      # no number, or not the whole of it
+        # the same for a case that another website case made
+        beside = {"ids.txt": "AAA1 6500000 e9\n"}
+        self.assertEqual(go("", OLD, beside=beside), "exit 1"); self.assertIn("another website case already made open case 6500000 (web_other)", self.out)
+        self.assertEqual(go("6500000", OLD, beside=beside), "step 5", self.out); self.assertEqual((len(self.runs), self.ids), (2, [self.W1]))
+
+    def test_website_worker_a_row_is_this_batchs_case_only_when_next_was_pressed(self):
+        """a run that was cut off while it filled the form left its list "before" and nothing else: a case of the car that shows since then is
+        somebody else's, and the worker went on in it"""
+        marks = {"create_submitted_AAA1": {"before": []}}
+        self.assertEqual(self.one([["never"]], [[self.OTHER, self.W1]], marks=marks), "exit 1", self.out); self.assertEqual((self.runs, self.ids), ([], []))
+        self.assertIn("STOP: AAA1 not created: another Merimen case of this plate is open already: 7000001", self.out); self.assertNotIn("made by this batch", self.out)
+        self.assertEqual(self.one([[self.DRY], [self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]], marks=marks), "step 5"); self.assertEqual((len(self.runs), self.ids), (2, [self.W1]))
+        self.assertEqual(self.one([["never"]], [[self.OTHER, self.W1]], marks={**marks, "create_next_AAA1": 1}), "step 5"); self.assertEqual((self.runs, self.ids), ([], [self.W1]))
+
+    def test_website_worker_merimens_own_warning_is_said_in_every_run_of_the_case(self):
+        """the list shows no case without an Adjuster and none that was handed in; Merimen's page "already an active claim" does"""
+        dup = self.G.OK1.replace("mgr=", "DUPCONFIRM mgr=", 1); self.assertIn("DUPCONFIRM", dup); note = "NOTE AAA1: Merimen said that this car has an active claim already"
+        self.assertEqual(self.one([[self.DRY], [dup]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5"); self.assertIn(note, self.out); self.assertNotIn("STOP", self.out)
+        with open(os.path.join(self.b, "create_submitted_AAA1")) as f: mark = json.load(f)
+        self.assertEqual(self.one([["never"]], [[self.OTHER, self.W1]], marks={"create_submitted_AAA1": mark, "create_next_AAA1": 1, "ids.txt": self.W1 + "\n"}), "step 5"); self.assertIn(note, self.out)
+        self.assertEqual(self.one([[self.DRY], [self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5"); self.assertNotIn("NOTE", self.out)
+
     def test_website_worker_a_disk_too_full_for_the_mark_sends_nothing(self):
         with mock.patch.object(A.os, "fsync", side_effect=OSError(28, "No space left on device")):
             self.assertEqual(self.main([[self.DRY], [self.G.OK1]], [[self.OTHER]], ("AAA1",), worker=True), "No space left on device")
@@ -388,7 +421,7 @@ class Step3(unittest.TestCase):
         said = "AAA1: mgr=1 adj=1 => dsp_maindtl caseid=6000000 extid=5"; why = "STOP: AAA1 no case in the worklist after the submit: the page after Next named case 6000000, which is "
         self.assertEqual(self.one([[self.DRY], [said]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5"); self.assertEqual(self.ids, [self.W1])      # its own new row counts
         self.assertEqual(self.one([[self.DRY], [said]], [[self.OTHER]]), "exit 1"); self.assertEqual(self.ids, []); self.assertIn(why + "the one of ZZZ9 (a case may exist", self.out)
-        self.assertEqual(self.one([[self.DRY], [said]], [["AAA1 6000000 e0"]]), "exit 1"); self.assertIn(why + "an older one of this plate (a case may exist", self.out)
+        self.assertEqual(self.one([[self.DRY], [said]], [["AAA1 6000000 e0"]], marks={"create_ok_AAA1": "6000000"}), "exit 1"); self.assertIn(why + "an older one of this plate (a case may exist", self.out)
         self.assertEqual(self.one([[self.DRY], [said]], [["YYY8 5000000 e0"], ["YYY8 5000000 e0", self.OTHER]]), "exit 1"); self.assertEqual(self.ids, []); self.assertIn(why + "the one of ZZZ9", self.out)      # it shows only after the submit
         # the next run looks and never sends the form again
         self.assertEqual(self.one([["never"]], [[self.OTHER]], marks={"create_submitted_AAA1": {"before": []}, "create_next_AAA1": 1}), "exit 1"); self.assertEqual(self.runs, []); self.assertIn("AAA1 not created again", self.out)

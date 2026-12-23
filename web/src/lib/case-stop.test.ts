@@ -20,6 +20,7 @@ const NOW: [string, string, string | null][] = [
   ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate (playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: another website case (c2) pressed Create for this plate and its result is not known: this one may be the same claim (playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2) (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 not created: another Merimen case of this plate is open already: 6500000 (playbook 02)", "check", null],
   ["Stopped: a step tab reached another Merimen case. A person checks this case and that one in Merimen", "check", null],
   // ours
   [`Phase A stopped on our side after ${TRIES}. STOP: XX1 not created: Merimen did not accept the form: ["Branch is required"]`, "ours", null],

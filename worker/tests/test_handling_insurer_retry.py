@@ -56,6 +56,20 @@ def test_fails_twice_then_succeeds_one_case_two_waits(pa):
     assert pa.new_rows(PLATE, {}) == ["777"]  # the mark holds the case the third try made
 
 
+def test_an_older_case_a_person_released_does_not_hold_the_next_try_back(pa):
+    """worker/README.md: its number in create_ok_<PLATE> = another accident of the car, whoever made that case"""
+    batch = sys.argv[1]
+    json.dump({"before": ["500"]}, open(os.path.join(batch, f"create_submitted_{PLATE}"), "w"))
+    other = os.path.join(os.path.dirname(batch), "case2")
+    os.mkdir(other)
+    open(os.path.join(other, "ids.txt"), "w").write(f"{PLATE} 500 9005\n")
+    wl = f"{PLATE} 500 9005\n" + WL
+    assert run(pa, REFUSED, [MADE], wl)[2] == []  # not released: another website case of the plate
+    open(os.path.join(batch, f"create_ok_{PLATE}"), "w").write("500\n")
+    lines, n, subs, waits = run(pa, REFUSED, [MADE], wl)
+    assert subs == [[PLATE]] and n[PLATE] == 2 and lines[-1] == MADE
+
+
 def test_always_refused_stops_after_5_tries_with_the_message(pa):
     lines, n, subs, waits = run(pa, REFUSED, [REFUSED])
     assert n[PLATE] == 5 and len(subs) == 4 and waits == [20] * 4

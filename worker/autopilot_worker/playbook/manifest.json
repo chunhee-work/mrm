@@ -1,5 +1,5 @@
 {
- "version": "09494e7daa08",
+ "version": "b4c2291d48db",
  "files": {
   "01-read-documents.md": "c508d5b2fdca5070a549c54afcbdce6724c900b7066d251d5c51e6a145ba450e",
   "03-photo-naming.md": "a9c767e0b2cb8252c601d816b6589d06b8e24dfd66bbbd51efde572af936a4b1",
@@ -8,7 +8,7 @@
   "08-estimate-details.md": "25cb97d537a3d91333da2a019364e26463e53a6ffd729d073731a575d83f68f8",
   "10-car-models.md": "14d748bdc07ec2afada3f2e3b45be7d1732200894e6ee28b5c79a005808f87d7",
   "11-car-logos.md": "45a7d31e529da8d98c22119fe2654bc551d2af38ea0ef40c66a7924c8e5caccf",
-  "02-create-case.md": "26424edb74dde25bc632a44bcc6371b549cbc3ea6928d15acbac2e1b4a2dca6e",
+  "02-create-case.md": "52a61b945540ab43825c74869637807162d66670e10788bce4b169e9869a9b91",
   "04-adjuster-report.md": "dd132bc8c90e2452143f2bb72b54174b35001dc3d40b068f90fff08bdf311f32",
   "12-model-choices.rules.md": "a82819d9699a18a81d5753db7958d7f56d0dcdd4ae25ed96b78118f6077218e3",
   "step1-brief.md": "212749fb0ce8b219cdc5f8291d9d2516e2889aeb605aae14d38bcf3a96b16ea7",

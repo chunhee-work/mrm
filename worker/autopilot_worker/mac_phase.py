@@ -634,7 +634,7 @@ class NoDocuments(Exception):
 # Manager / Adjuster / workshop name saved on the website is not in Merimen (the firm's user corrects it), or Merimen may already hold
 # this claim (we look).
 _NAMES = r"Merimen's list has no |workshop not matched"
-_USER = re.compile(_NAMES + r"|another website case already made|new open cases of this plate")
+_USER = re.compile(_NAMES + r"|another website case already made|another Merimen case of this plate|new open cases of this plate")
 # Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
