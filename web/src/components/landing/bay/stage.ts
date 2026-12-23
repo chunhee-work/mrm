@@ -61,23 +61,31 @@ export function viewOf(s: Shot): View {
   };
 }
 
-/** When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the form rises until the last row is ticked. */
-const LEGS = [[0, 0.2], [0.226, 0.37], [0.45, 0.635], [0.818, 1]] as const;
+/**
+ * When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the
+ * form rises until the last row is ticked. A phone sees little of the room beside the machine, so there it leaves the machine
+ * later: the last sheet is in before the machine is out of the picture.
+ */
+const LEGS = { wide: [[0, 0.2], [0.222, 0.35], [0.45, 0.635], [0.818, 1]], tall: [[0, 0.2], [0.24, 0.36], [0.45, 0.635], [0.818, 1]] };
 
 /** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
 export function viewAt(t: number, narrow: boolean): View {
   const keys = shots(narrow);
   let i = 0;
-  while (i < 3 && t > LEGS[i + 1][0]) i++;
-  const f = smooth(clamp01((t - LEGS[i][0]) / (LEGS[i][1] - LEGS[i][0])));
+  const legs = narrow ? LEGS.tall : LEGS.wide;
+  while (i < 3 && t > legs[i + 1][0]) i++;
+  const f = smooth(clamp01((t - legs[i][0]) / (legs[i][1] - legs[i][0])));
   const a = keys[i], b = keys[i + 1];
   const mix = (x: number, y: number) => lerp(x, y, f);
-  // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it
+  // on a phone the car in pieces is wider than the frame while it turns its side to you, so the viewer steps back for it and
+  // keeps the middle of the pieces in the middle; and the car stays low until the form comes up for the lower half
   const back = narrow ? 1 + 0.25 * pulse(t, 0.47, 0.53, 0.6, 0.65) + 0.05 * pulse(t, 0.82, 0.855, 0.875, 0.93) : 1;
+  const aside = narrow ? 0.025 * pulse(t, 0.5, 0.54, 0.6, 0.65) : 0;
+  const rise = narrow && i === 2 ? seg(t, 0.585, 0.65) : f;
   return viewOf({
     az: mix(a.az, b.az), el: mix(a.el, b.el), dist: mix(a.dist, b.dist) * back, fov: mix(a.fov, b.fov),
     look: [mix(a.look[0], b.look[0]), mix(a.look[1], b.look[1]), mix(a.look[2], b.look[2])],
-    shift: [mix(a.shift[0], b.shift[0]), mix(a.shift[1], b.shift[1])],
+    shift: [mix(a.shift[0], b.shift[0]) - aside, lerp(a.shift[1], b.shift[1], rise)],
   });
 }
 
@@ -109,11 +117,10 @@ function glide(x: number) {
 // ── the mark: the five damaged parts turn amber one after another, and give it up as the car closes again
 export const amberAt = (t: number, i: number) => seg(t, 0.468 + i * 0.0085, 0.488 + i * 0.0085) * (1 - seg(t, 0.85, 0.9));
 
-// ── apart, front first, and together again, back first
-const LAG = 0.034;
+// ── apart, front first, and together again, back first: the last panels are home before the lamps come on
 export function apartAt(t: number, lag: number) {
-  const out = clamp01((t - 0.5 - lag * LAG) / 0.086);
-  const home = clamp01((t - 0.828 - (1 - lag) * LAG) / 0.07);
+  const out = clamp01((t - 0.5 - lag * 0.034) / 0.086);
+  const home = clamp01((t - 0.828 - (1 - lag) * 0.028) / 0.062);
   return ease(out) * (1 - ease(home));
 }
 const ease = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);

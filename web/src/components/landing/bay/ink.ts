@@ -9,7 +9,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Bay } from "./index";
 import { BOT_R } from "./bot";
 import { buildFaceBot } from "./bot-face";
-import { CAR_FILE, buildCar, soundNormals, type Part } from "./car";
+import { buildCar, soundNormals, type Part } from "./car";
 import { darkBacks, type Finishes } from "./car-looks";
 import { CAPPED, capSurfaces, guardBloom, guardMirror, guardOutput } from "./hdr";
 import { clamp01, lerp, rng, smooth } from "./math";
@@ -17,11 +17,14 @@ import { bake, keepReflections } from "./reflections";
 
 /**
  * The picture behind the account pages, and only that: the car in its net of light under the ball, one moment of the
- * scan, held still. The page shows it as its negative, in ink on white, so it has its own light, paint, net and room;
- * the landing page's scene (index.ts) can change without touching it. The page's css knows where the ball sits in this
- * frame (24.4 % / 19.4 %): keep the camera and the ball where they are.
+ * scan, held still. The page shows it as its negative, in ink on white, so it has its own light, paint, net and room,
+ * and its own car file: the landing page's scene (index.ts) and its car can change without touching it. The page's css
+ * knows where the ball sits in this frame (24.4 % / 19.4 %): keep the camera and the ball where they are.
  * The car turns by hand (`setSpin`), the ball drifts a little round it on its own (`setBotDrift`).
  */
+
+/** The car this picture was drawn with. It is older than the one on the landing page, and it stays: the net shows every edge of it. */
+const CAR_FILE = "/landing/car-ink.glb";
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
@@ -644,7 +647,7 @@ export async function createInkBay(canvas: HTMLCanvasElement): Promise<Bay> {
       return true;
     },
     dispose() {
-      composer.dispose(); bloom.dispose(); output.dispose(); target.dispose(); env.dispose();
+      composer.dispose(); bloom.dispose(); bloom.materialHighPassFilter.dispose(); output.dispose(); target.dispose(); env.dispose();
       bay.dispose(); bot.dispose(); car.dispose();
       for (const x of [net, moteGeo, moteMat, fanGeo, fanMat, beamGeo, beamMat, spark.material, sparkTex, key.shadow]) x.dispose();
       renderer.dispose();

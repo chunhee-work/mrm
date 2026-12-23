@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { finishName, makeFinish, type Finishes } from "./car-looks";
-import { openEdges, outlinePiece } from "./outlines";
+import { longLines, openEdges, outlinePiece } from "./outlines";
 
 /**
  * The car: modelled in body parts, one node per part, around an inner frame.
@@ -240,7 +240,7 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
       const v = new THREE.Vector3();
       for (let i = 0; i < out.length / 3; i++) v.fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(line.matrixWorld).sub(j.middle).toArray(out, i * 3);
       line.geometry.dispose();
-      return out;
+      return longLines(out);
     }
     const piece = outlinePiece(name);
     const g = piece ? j.finishes.indexOf(piece) : -1;

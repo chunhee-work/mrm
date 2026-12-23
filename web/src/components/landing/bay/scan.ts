@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Part } from "./car";
 import type { Look } from "./looks";
 import { light } from "./looks";
+import { BOT_R } from "./bot";
 import { CAPPED } from "./hdr";
 import { clamp01, lerp } from "./math";
 
@@ -64,7 +65,11 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
         vAt = vec2( position.x, position.y * REACH );
         float a = mix( uSpan.x, uSpan.y, position.x );
         vec3 p = uFrom + vec3( uLean, - cos( a ), sin( a ) ) * vAt.y;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 );
+        vec4 eye = modelViewMatrix * vec4( p, 1.0 );
+        gl_Position = projectionMatrix * eye;
+        // where it leaves the ball it counts as in front of it, or the round shell would cut the light off with a sharp edge
+        vec4 before = projectionMatrix * vec4( eye.xy, eye.z + ${(BOT_R * 2).toFixed(2)} * ( 1.0 - step( 0.5, vAt.y ) ), 1.0 );
+        gl_Position.z = before.z / max( before.w, 0.05 ) * gl_Position.w;
       }`,
     fragmentShader: `
       uniform vec3 uColor; uniform float uOn; uniform float uK; varying vec2 vAt;
@@ -81,7 +86,7 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = 5;
+  mesh.renderOrder = 7; // after the ball's face, which it starts on
   mesh.visible = false;
   return {
     mesh,

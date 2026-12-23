@@ -34,6 +34,13 @@ for (const narrow of [false, true]) {
   });
 }
 
+test("phone: the car stays in the lower half of the picture until the form comes up there, and is out of its way by then", () => {
+  const low = viewAt(0.45, true).shift[1], high = viewAt(0.7, true).shift[1];
+  assert.ok(low - high > 0.1);
+  for (const t of [0.5, 0.55, 0.585]) assert.ok(Math.abs(viewAt(t, true).shift[1] - low) < 1e-9, `t ${t}`);
+  for (const t of [0.65, 0.66, 0.8]) assert.ok(Math.abs(viewAt(t, true).shift[1] - high) < 1e-9, `t ${t}`);
+});
+
 test("a window narrower than the picture sees the same width of the room, a wider one the same height", () => {
   assert.equal(squeezeFor(16 / 9, false), 1);
   assert.equal(squeezeFor(21 / 9, false), 1);
@@ -50,6 +57,7 @@ test("the car is whole before the scan is over and at the end, and wholly apart 
   }
   assert.ok(apartAt(0.54, 0) > apartAt(0.54, 1), "the front sets off first");
   assert.ok(apartAt(0.87, 1) < apartAt(0.87, 0), "the back is home first");
+  assert.ok(apartAt(0.9, 0) < 0.2 && apartAt(0.92, 0) === 0, "the last panels are home before the lamps come on");
 });
 
 test("the turntable makes one full turn as the car comes apart, and ends with the nose to the viewer", () => {

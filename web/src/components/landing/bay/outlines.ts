@@ -16,6 +16,8 @@ const GRID = 1.5e-4; // points closer than this are the same point
 const HALF = 16384;
 /** a chain of edges shorter than this is a hole for a screw or a slip of the model, not an outline */
 export const SHORTEST = 0.25;
+/** the same for the lines a model brings: among them is the rim of a slip of trim, which shows as a lone little arc on the door */
+const LONE = 0.5;
 /** a bend smaller than this, in metres, is not worth a point of its own */
 const FLAT = 0.0012;
 
@@ -135,7 +137,7 @@ function calm(chain: number[]): number[] {
   return out;
 }
 
-const dist = (at: number[], a: number, b: number) => Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]);
+const dist = (at: ArrayLike<number>, a: number, b: number) => Math.hypot(at[a * 3] - at[b * 3], at[a * 3 + 1] - at[b * 3 + 1], at[a * 3 + 2] - at[b * 3 + 2]);
 
 /** Leaves out every point that lies on the straight line between its neighbours; gives the places of those that stay. */
 function simplify(at: number[], flat = FLAT): number[] {
@@ -159,6 +161,22 @@ function simplify(at: number[], flat = FLAT): number[] {
     if (worst > flat) { keep[where] = 1; stack.push([a, where], [where, b]); }
   }
   return Array.from({ length: n }, (_, i) => i).filter((i) => keep[i]);
+}
+
+/** Of a model's own lines (pairs of points, like those above) the ones that hang together over at least `shortest` metres. */
+export function longLines(edges: Float32Array, shortest = LONE): Float32Array {
+  const ids = new Map<string, number>(), to: number[] = [];
+  const idOf = (i: number) => {
+    const key = [0, 1, 2].map((k) => Math.round(edges[i * 3 + k] / GRID)).join();
+    let id = ids.get(key);
+    if (id === undefined) { id = to.length; ids.set(key, id); to.push(id); }
+    return id;
+  };
+  const chainOf = (id: number) => { while (to[id] !== id) id = to[id] = to[to[id]]; return id; };
+  const n = edges.length / 6, chain = new Int32Array(n), long = new Map<number, number>();
+  for (let i = 0; i < n; i++) { chain[i] = idOf(i * 2); to[chainOf(chain[i])] = chainOf(idOf(i * 2 + 1)); }
+  for (let i = 0; i < n; i++) { chain[i] = chainOf(chain[i]); long.set(chain[i], (long.get(chain[i]) ?? 0) + dist(edges, i * 2, i * 2 + 1)); }
+  return edges.filter((_, i) => long.get(chain[Math.floor(i / 6)])! >= shortest);
 }
 
 // ── which piece of a part has the outline worth drawing

@@ -94,6 +94,7 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     keep(new THREE.MeshPhysicalMaterial({ color: 0x020304, roughness: 0.22, metalness: 0, specularIntensity: 0.3, clearcoat: 0.14, clearcoatRoughness: 0.05, alphaMap: mask(0), transparent: true, depthWrite: false })),
   );
   visor.renderOrder = 5;
+  if (look) visor.material.roughness = visor.material.clearcoatRoughness = 0.42; // so the logo's lamp leaves no bright dot between the eyes
   if (ink) { visor.material.emissive.set(0xffffff); visor.material.emissiveIntensity = 0.95; }
   tilt.add(visor);
 
@@ -110,6 +111,18 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
   // in ink the eyes are a dark drawing on the bright glass: the same texture, used as its own cut-out
   if (ink) { eyes.material.map = null; eyes.material.alphaMap = eyeTex; eyes.material.blending = THREE.NormalBlending; eyes.material.color.set(0x000000); }
   tilt.add(eyes);
+
+  // seen from above, a straight face on a ball looks like a smile, and from below like a frown: every column of the drawing
+  // slides up or down by just that much, so the visor and what is in it stay straight to the viewer
+  const uBend = { value: 0 };
+  const straighten = (m: THREE.Material, at: string) => {
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uBend = uBend;
+      shader.vertexShader = "uniform float uBend;\n" + shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>\n${at}.y += uBend * ( 1.0 - cos( ( uv.x - 0.5 ) * ${(LON * 2).toFixed(3)} ) );`);
+    };
+    m.customProgramCacheKey = () => `face ${at}`;
+  };
+  if (look) { straighten(rim.material, "vAlphaMapUv"); straighten(visor.material, "vAlphaMapUv"); straighten(eyes.material, "vMapUv"); }
 
   const light = new THREE.PointLight(look ? look.lightColor : ICE, 1, 5.5, 1.6);
   group.add(light);
@@ -137,8 +150,8 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     // the open eyes can glance: they slide inside the visor, a little, never out of it
     const lx = f.mode === 0 && f.look ? Math.round(Math.max(-1, Math.min(1, f.look[0])) * LOOK_X) : 0;
     const ly = f.mode === 0 && f.look ? Math.round(Math.max(-1, Math.min(1, f.look[1])) * LOOK_Y) : 0;
-    const bend = f.mode === 1 ? Math.round((f.bend ?? 0) * 50) / 50 : 0;
-    const key = `${f.mode}|${open.toFixed(2)}|${f.mode === 0 ? `${lx},${ly}` : f.mode === 3 ? 0 : f.phase.toFixed(2)}|${bend}`;
+    uBend.value = ((f.bend ?? 0) * PX) / TH;
+    const key = `${f.mode}|${open.toFixed(2)}|${f.mode === 0 ? `${lx},${ly}` : f.mode === 3 ? 0 : f.phase.toFixed(2)}`;
     if (key === drawn) return;
     drawn = key;
     g.globalCompositeOperation = "source-over";
@@ -160,20 +173,9 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
       const L = CX - PILL_W / 2 + 52; // where the bar ends, inside the visor
       const x0 = EX[0] - EYE_W / 2 + (L - (EX[0] - EYE_W / 2)) * open;
       const x1 = EX[0] + EYE_W / 2 + (CX + 2 - (EX[0] + EYE_W / 2)) * open;
-      if (bend) {
-        // a straight bar on a ball seen from above looks like a smile: it is drawn hanging down at its ends by just that much
-        const y = (x: number) => CY + PX * bend * (1 - Math.cos((x - CX) / PX));
-        g.strokeStyle = EYE; g.lineWidth = 12; g.lineCap = "round"; g.lineJoin = "round";
-        for (const [a, b] of [[x0 + 6, x1 - 6], [TW - x1 + 6, TW - x0 - 6]]) {
-          g.beginPath();
-          for (let i = 0; i <= 16; i++) { const x = a + ((b - a) * i) / 16; if (i) g.lineTo(x, y(x)); else g.moveTo(x, y(x)); }
-          g.stroke();
-        }
-      } else {
-        pill(g, x0, CY - 6, x1 - x0, 12);
-        pill(g, TW - x1, CY - 6, x1 - x0, 12);
-      }
-      if (open > 0.6 && !bend) {
+      pill(g, x0, CY - 6, x1 - x0, 12);
+      pill(g, TW - x1, CY - 6, x1 - x0, 12);
+      if (open > 0.6) {
         const hx = L + f.phase * (TW - L * 2);
         const hgr = g.createLinearGradient(hx - 46, 0, hx + 46, 0);
         hgr.addColorStop(0, "rgba(255,255,255,0)"); hgr.addColorStop(0.5, `rgba(255,255,255,${((open - 0.6) / 0.4).toFixed(2)})`); hgr.addColorStop(1, "rgba(255,255,255,0)");

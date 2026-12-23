@@ -25,8 +25,8 @@ export type Surface = {
   dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
 };
 
-/** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing */
-const TAKES: Record<string, number> = { tyre: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, seat: 0.3 };
+/** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing. What is inside the car gets none, or it would twinkle through the seams of the closed car */
+const TAKES: Record<string, number> = { tyre: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, seat: 0 };
 
 /** the finishes that show their back when the car is apart, in a file whose panels have no inside of their own */
 const SHEETS = ["paint", "glass", "gloss", "satin", "alloy", "darkChrome", "chrome", "mesh"];
@@ -88,7 +88,8 @@ export function buildSurface(look: Look): Surface {
         #endif`);
       // the scan is light on top of the finished surface, so it comes last, just before the cap
       f = f.replace("#include <opaque_fragment>", `
-        float along = max( fwidth( vCarAt.x ), 1e-5 ); // metres of car length under one pixel
+        // metres of car length under one pixel; where a surface is seen edge-on that grows without end, and the light would run along the roof's far rim in white specks
+        float along = clamp( fwidth( vCarAt.x ), 1e-5, 0.02 );
         if ( uScan.y > 0.001 ) {
           vec3 nCar = mat3( uToCar ) * inverseTransformDirection( normal, viewMatrix );
           // measured along the skin, not along the car: the line is as thin on the nose as it is on a door
@@ -96,6 +97,10 @@ export function buildSurface(look: Look): Surface {
           float d = vCarAt.x - uScan.x;
           vec3 toBall = uBall - vCarAt;
           float faces = smoothstep( -0.04, 0.3, dot( nCar, toBall ) / max( length( toBall ), 1e-3 ) );
+          // low on the far side the car itself stands in the way: without this its inner faces show lit under the near sill, and
+          // the ledge of its windows in specks through the seams of the near ones. Beside the cabin that reaches up to the glass
+          float top = mix( 0.75, 0.95, smoothstep( -1.7, -1.45, vCarAt.x ) * ( 1.0 - smoothstep( 0.0, 0.2, vCarAt.x ) ) );
+          faces *= 1.0 - smoothstep( 0.1, 0.3, vCarAt.z ) * smoothstep( 0.0, 0.2, max( - nCar.z, nCar.y ) ) * ( 1.0 - smoothstep( top, top + 0.15, vCarAt.y ) );
           float wide = max( uScanLine.y * slope, 1.0 * along );
           float line = exp( - sq( d / wide ) );
           float beside = exp( - abs( d ) / ( uScanLine.w * slope * ( d > 0.0 ? 0.6 : 1.4 ) + along ) );

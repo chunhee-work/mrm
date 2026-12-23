@@ -17,7 +17,7 @@ import { capSurfaces, ditherOutput, guardBloom, guardMirror, guardOutput } from 
 import { buildLamps } from "./lamps";
 import { buildLogo } from "./logo";
 import { light, LOOKS, type LookName } from "./looks";
-import { clamp01, lerp, pulse, seg, smooth } from "./math";
+import { clamp01, lerp, pulse, seg, smooth, softMin } from "./math";
 import { buildOutlines } from "./outlines";
 import { keepReflections } from "./reflections";
 import { buildEnvironment, buildRoom } from "./room";
@@ -85,10 +85,18 @@ const FORM_TALL: typeof FORM_WIDE = { frame: [0.03, 0.655, 0.97, 0.885], depth: 
 /** where the ball sets out from on its scan, in the car's space: over the tail, on the viewer's side */
 const SET_OUT = new THREE.Vector3(SCAN_FROM, 1.95, -1.3);
 const DOCK_DEPTH = 2.6;
+/** how much of the top of the frame the page's menu bar covers, in pixels */
+const MENU = 46;
+/** how much of the bottom of the frame is left to the page's round chat button, with a little air over it, in pixels */
+const CORNER = 84;
+/** how far to the right the ball may stand while it scans, in fractions of the frame */
+const EDGE = 0.955;
 
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   if (opts.ink) return (await import("./ink")).createInkBay(canvas);
   const narrow = opts.mobile;
+  // a phone on its side shows the wide picture, but it is still a phone: it gets the lighter drawing
+  const small = narrow || window.matchMedia("(pointer: coarse) and (max-height: 500px)").matches;
   const look = LOOKS[opts.look ?? "night"];
   const faceBot = (opts.bot ?? BOT_LOOK) === "face";
   // the models and the picture of the case file come first: without them there is no scene, and the caller shows the stills instead
@@ -103,7 +111,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   capSurfaces();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
-  let maxRatio = narrow ? 1.5 : 2;
+  let maxRatio = small ? 1.5 : 2;
   renderer.setClearColor(light(look.wall.color), 1);
   renderer.toneMapping = look.picture.tone;
   renderer.toneMappingExposure = look.picture.exposure;
@@ -148,7 +156,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const outlines = buildOutlines(car.parts, { width: look.lines.width, feather: look.lines.feather, color: light(look.lines.color), warm: light(look.lines.warm), add: look.picture.blend === "add" }, ABOVE);
   const wheel = (n: string) => car.parts.find((p) => p.name === n)?.home ?? new THREE.Vector3();
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
-  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow);
+  const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow, !small);
   scene.add(room.group);
   const machine = buildConsole(narrow, casefile, casefileHero, look, env, ABOVE);
   scene.add(machine.group);
@@ -176,7 +184,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── post
   const size = new THREE.Vector2();
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: narrow ? 0 : 4 });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const { strength, radius, threshold } = look.picture.bloom;
@@ -185,7 +193,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const output = new OutputPass();
   composer.addPass(output);
   // the graphics card's own smoothing of edges is too dear for a phone: there one cheap pass over the finished picture does it
-  const edges = narrow ? new ShaderPass(FXAAShader) : null;
+  const edges = small ? new ShaderPass(FXAAShader) : null;
   if (edges) composer.addPass(edges);
   // one pixel that is not a number must stay one pixel: see hdr.ts
   guardBloom(bloom);
@@ -204,6 +212,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   /** where the ball stops at the end of its scan, in the car's space; and where in the frame it leaves the car from */
   const perch = new THREE.Vector3(SCAN_REST, 1.9, -0.9);
   const left: Spot = { x: 0.46, y: 0.24, depth: 5 }, leftAim = new THREE.Vector3(0, -1, 0);
+  /** where in the frame it is on its way over the logo */
+  const hop: Spot = { x: 0, y: 0, depth: 1 };
   const slot = machine.slotWorld(new THREE.Vector3());
   const headQ = new THREE.Quaternion();
   const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), formAt.yaw);
@@ -248,6 +258,12 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       .addScaledVector(right, (fx - 0.5 - cur.shift[0]) * h * (W / H))
       .addScaledVector(up, -(fy - 0.5 - cur.shift[1]) * h);
   }
+  /** The other way round: where a point of the room shows in the frame, and how far away it is. */
+  function spotOf(p: THREE.Vector3, out: Spot) {
+    out.depth = vc.copy(p).sub(camera.position).dot(fwd);
+    vc.copy(p).project(camera);
+    out.x = 0.5 + vc.x * 0.5; out.y = 0.5 - vc.y * 0.5;
+  }
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
   const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up };
 
@@ -266,10 +282,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     aimCamera(cur);
     turnCar(headingAt(SCANNED) * RAD);
     overCar(SCANNED, ball);
-    va.copy(ball).sub(camera.position);
-    left.depth = va.dot(fwd);
-    va.copy(ball).project(camera);
-    left.x = va.x * 0.5 + 0.5; left.y = 0.5 - va.y * 0.5;
+    spotOf(ball, left);
     leftAim.copy(aimed);
     cur = keep;
   }
@@ -285,11 +298,15 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const cut = scanAt(tt);
     const f = smooth(clamp01((cut - SCAN_FROM) / (SCAN_REST - SCAN_FROM)));
     out.set(cut, lerp(SET_OUT.y, perch.y, f), lerp(SET_OUT.z, perch.z, f)).applyMatrix4(car.group.matrixWorld);
-    // it is turned from the viewer toward the car, a good half of the way and never past a profile, so its face stays in view
+    // the light starts on the tail, and over the tail is outside the picture: until the light has come to it, the ball waits at the edge
+    spotOf(out, hop);
+    hop.x = softMin(hop.x, EDGE - BOT_R / (tall(hop.depth) * (W / H)), 0.1);
+    spot(hop, out);
+    // it is turned from the viewer toward the car, but only so far that its face still is one: lower down on the ball the visor looks like a mouth
     va.set(cut * 0.6, 0.7, 0).applyMatrix4(car.group.matrixWorld).sub(out).normalize();
     vb.copy(camera.position).sub(out).normalize();
     const between = Math.max(-1, Math.min(1, va.dot(vb)));
-    const turn = Math.min(Math.acos(between) * 0.5, 38 * RAD);
+    const turn = Math.min(Math.acos(between) * 0.36, 26 * RAD);
     vc.copy(va).addScaledVector(vb, -between); // the side of the picture the car is on, seen from the ball
     if (vc.lengthSq() < 1e-6) vc.copy(right);
     vc.normalize();
@@ -310,7 +327,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the claim form rises beside the car, turned a little toward it
     const formUp = seg(t, 0.612, 0.658) * (1 - seg(t, 0.855, 0.888));
-    const [x0, y0, x1, y1] = formAt.frame;
+    const [x0, y0, x1, low] = formAt.frame;
+    const y1 = Math.min(low, 1 - CORNER / H);
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
     formMid.addScaledVector(up, (formUp - 1) * 0.07 * formH + Math.sin(wave + 1.1) * 0.008 * idle);
@@ -339,7 +357,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const toWatch = seg(t, 0.045, 0.165);
     const toScan = seg(t, 0.268, 0.316);
     const toDesk = seg(t, SCANNED, 0.6);
-    const toDock = seg(t, 0.9, 0.962);
+    const toDock = seg(t, 0.896, 0.954);
     const cut = scanAt(t); // where along the car the light stands
     spot(spots.rest, ball).lerp(spot(spots.watch, va), toWatch);
     ball.addScaledVector(up, Math.sin(toWatch * Math.PI) * 0.12);
@@ -356,14 +374,22 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       ball.lerp(desk, toDesk);
       scale = lerp(1, spots.deskSize, toDesk);
     }
-    if (toDock > 0) {
-      // into the logo: the ball is the word's first "o"
+    // into the logo: the ball is the word's first "o". White is lost behind white, so it goes up and over the letters while they stand up, and comes down into its gap among them
+    const over = dock ? seg(t, 0.889, 0.917) * (1 - seg(t, 0.937, 0.964)) : 0;
+    if (toDock > 0 || over > 0) {
       let sizeTo = 0.2;
       if (dock) { va.copy(logo.o).applyMatrix4(logo.group.matrixWorld); sizeTo = (logo.ballRadius * logo.group.scale.x) / BOT_R; }
       else inFrame(0.5, 0.2, DOCK_DEPTH, va);
       ball.lerp(va, toDock);
-      ball.addScaledVector(up, Math.sin(toDock * Math.PI) * 0.1);
-      scale = lerp(scale, sizeTo, toDock);
+      scale = lerp(scale, sizeTo, seg(t, 0.889, 0.919)); // small enough to pass between the letters and the page's menu
+      if (dock && over > 0) {
+        spotOf(ball, hop);
+        hop.depth -= 0.3 * over; // nearer than the letters: a low window has no room above them, there it passes in front of their tops
+        const r = (BOT_R * scale) / tall(hop.depth);
+        const clear = Math.max((dock.cy - (dock.w * logo.rise) / logo.width) / H - 1.25 * r, MENU / H + r);
+        hop.y = lerp(hop.y, Math.min(hop.y, clear), over);
+        spot(hop, ball);
+      }
     }
     // it is never quite still; more so when the page is
     ball.y += Math.sin(wave + 0.6) * 0.035 * scale * (time ? 0.4 + 0.6 * breath : 0) * (1 - toDock) * (1 - toScan * (1 - toDesk) * 0.7);
@@ -403,9 +429,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
         lookY = lerp(0, Math.max(-1, Math.min(1, aim.y * 1.6)), led);
       }
     }
+    // from how far above, or below, the viewer looks at the face: it is drawn so that it is straight from there
     va.copy(camera.position).sub(ball).applyQuaternion(headQ.copy(bot.group.quaternion).invert());
     const bend = Math.max(-1.2, Math.min(1.2, va.y / Math.max(va.z, 0.4 * va.length(), 1e-3)));
-    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY], bend: bend || 1e-3 };
+    const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY], bend };
     bot.setFace(face);
     bot.light.intensity = (look.ball.light + on * look.scan.lamp) * scale * scale;
     bot.halo.opacity = look.ball.halo * (1 - toDock);
@@ -416,9 +443,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the scan: a sheet of light from the ball's face across the car, and what it leaves on the paint and the floor
     car.group.worldToLocal(surface.ball.copy(muzzle));
-    const ahead = scanAhead(t), at = (on > 0 ? surface.ball.x : cut) + ahead;
+    const at = cut + scanAhead(t);
     surface.scan(at, on);
-    sheet.set(surface.ball, on, ahead);
+    sheet.set(surface.ball, on, at - surface.ball.x);
     room.scan(at, on);
 
     // ── the car comes apart, is keyed, and goes back together
@@ -438,7 +465,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     car.group.updateMatrixWorld(true);
     car.damaged.forEach((p, i) => surface.amber(p.name, amberAt(t, i)));
-    outlines.set(t > 0.5 ? 9 : cut + ahead + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
+    outlines.set(t > 0.5 ? 9 : at + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
     // each damaged part sends its light to its row, one after another
     const pixel = tall(1) / H;
     car.damaged.forEach((p, i) => {
@@ -480,6 +507,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     inFrame(0.42, 0.02, DOCK_DEPTH * 0.55, spare.position);
     spare.intensity = wordUp * look.logo.key;
+    // the word is as bright as a lamp at rest, but it must not glow: its letters stay sharp
+    bloom.threshold = lerp(look.picture.bloom.threshold, look.logo.glows ?? look.picture.bloom.threshold, Math.min(1, wordUp * 1.5));
   }
 
   function resize() {
@@ -510,9 +539,18 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       const want = smooth((time - lastMove - 140) / 650);
       breath += (want - breath) * (1 - Math.exp(-dt / 240));
     } else { breath = 0; moved = false; aim.copy(aimTo); }
+    // a phone on its side is so low that the words reach down to the car: where they stand above it, it stands further off and lower
+    const wanted = cur;
+    const low = narrow || W < H * 1.7 ? 0 : clamp01((470 - H) / 140);
+    if (low) {
+      const early = 1 - seg(t, 0, 0.2), late = seg(t, SCANNED, 0.635);
+      const further = 1 - 0.2 * low * (early + late);
+      cur = { ...cur, fov: (2 * Math.atan(Math.tan((cur.fov * RAD) / 2) / further)) / RAD, shift: [cur.shift[0], cur.shift[1] + low * (0.105 * early + 0.06 * late)] };
+    }
     // idle: a breath of drift, never enough to change what the frame says
     aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 : 0);
     pose(time);
+    cur = wanted;
     composer.render();
   }
 
@@ -576,7 +614,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     resize,
     degrade() {
       if (steps >= 2) return false;
-      steps++;
+      // fewer pixels first; a screen that has no more than one for each css pixel goes straight to the second step
+      steps = steps === 0 && renderer.getPixelRatio() > 1 ? 1 : 2;
       if (steps === 1) maxRatio = 1;
       else { bloom.enabled = false; room.plain(); }
       W = 0; // force the next resize() to rebuild the buffers

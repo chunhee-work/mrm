@@ -32,10 +32,11 @@ export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["st
       vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }",
       fragmentShader: `
         uniform vec3 uLight; uniform vec2 uSoft; varying vec2 vUv;
+        ${CAPPED}
         void main() {
           vec2 e = min( vUv, 1.0 - vUv ) * 2.0;
           vec2 k = smoothstep( vec2( 0.0 ), uSoft, e );
-          gl_FragColor = vec4( uLight * k.x * k.y, 1.0 );
+          gl_FragColor = capped( vec4( uLight * k.x * k.y, 1.0 ) );
         }`,
     });
     materials.push(m);
@@ -162,7 +163,8 @@ export type Room = {
 /** Where the car stands: half its footprint, and its wheels (their middle, half the wheelbase, half the track). */
 export type Stand = { foot: [number, number]; wheels: [number, number, number] };
 
-export function buildRoom(look: Look, stand: Stand, narrow: boolean): Room {
+/** `mirror`: whether the floor mirrors the car. A phone does without: it draws the whole room a second time. */
+export function buildRoom(look: Look, stand: Stand, narrow: boolean, mirror: boolean): Room {
   const group = new THREE.Group();
   const w = look.wall, f = look.floor;
   const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector4(w.wide, w.high, 0, w.up) } };
@@ -190,7 +192,7 @@ export function buildRoom(look: Look, stand: Stand, narrow: boolean): Room {
   const empty = { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } };
   const bare = lay(new THREE.Mesh(plate, new THREE.ShaderMaterial({ uniforms: { ...shared, textureMatrix: { value: new THREE.Matrix4() } }, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(false).replace("uniform vec3 color; uniform sampler2D tDiffuse;", "") })));
   let reflector: Reflector | null = null;
-  if (!narrow) { // a phone does without the mirror: it draws the whole room a second time
+  if (mirror) {
     reflector = new Reflector(plate, { textureWidth: 1024, textureHeight: 1024, clipBias: 0.002, multisample: 4, shader: { name: "Floor", uniforms: empty, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(true) } });
     Object.assign((reflector.material as THREE.ShaderMaterial).uniforms, shared);
     // the softer copies of the mirror picture are made by the graphics card
