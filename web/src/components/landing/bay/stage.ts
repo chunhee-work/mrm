@@ -56,12 +56,15 @@ export function viewOf(s: Shot): View {
   };
 }
 
+/** When the camera sets off from a stop, and when it is at the next. In front of the form it stands still, from the moment the form rises until the last row is ticked. */
+const LEGS = [[0, 0.2], [0.238, 0.45], [0.45, 0.635], [0.818, 1]] as const;
+
 /** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
 export function viewAt(t: number, narrow: boolean): View {
   const keys = shots(narrow);
   let i = 0;
-  while (i < 3 && t > STOPS[i + 1]) i++;
-  const f = smooth(clamp01((t - STOPS[i]) / (STOPS[i + 1] - STOPS[i])));
+  while (i < 3 && t > LEGS[i + 1][0]) i++;
+  const f = smooth(clamp01((t - LEGS[i][0]) / (LEGS[i][1] - LEGS[i][0])));
   const a = keys[i], b = keys[i + 1];
   const mix = (x: number, y: number) => lerp(x, y, f);
   return viewOf({
@@ -72,7 +75,7 @@ export function viewAt(t: number, narrow: boolean): View {
 }
 
 /** The turntable's heading in degrees: a little with every stretch, once all the way round while the car comes apart, then nose to the viewer. */
-export const headingAt = (t: number) => 30 + 4 * seg(t, 0.02, 0.2) + 8 * seg(t, 0.2, 0.45) + 360 * seg(t, 0.47, 0.655) + 48 * seg(t, 0.84, 0.975);
+export const headingAt = (t: number) => 30 + 4 * seg(t, 0.02, 0.2) + 8 * seg(t, 0.2, 0.45) + 360 * seg(t, 0.468, 0.64) + 48 * seg(t, 0.84, 0.975);
 
 // ── the scan: one pass, from the tail to the nose
 export const SCAN_FROM = -2.4;

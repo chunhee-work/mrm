@@ -116,7 +116,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const sky = new THREE.HemisphereLight(look.lights.sky, look.lights.ground, look.lights.fill);
   const key = new THREE.DirectionalLight(look.lights.keyColor, look.lights.key);
   key.position.set(...look.lights.keyAt);
-  // one lamp for small jobs: over the machine's slot while the file goes in, in front of the logo at the end
+  // one lamp in front of the logo, at the end
   const spare = new THREE.PointLight(0xffffff, 0, 7, 1.6);
   scene.add(sky, key, spare);
 
@@ -265,7 +265,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     surface.toCar.copy(car.group.matrixWorld).invert();
 
     // ── the claim form rises beside the car, turned a little toward it
-    const formUp = seg(t, 0.59, 0.655) * (1 - seg(t, 0.855, 0.888));
+    const formUp = seg(t, 0.612, 0.658) * (1 - seg(t, 0.855, 0.888));
     const [x0, y0, x1, y1] = formAt.frame;
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
@@ -429,7 +429,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     // the higher the viewer stands the more floor is behind the car, so the light goes there from the wall
     const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.86, 0.97));
     room.pool(slot.x * there, lerp(2.4 * above, slot.z, there), 1 + 0.3 * above, 1 + 0.5 * above, 1 + 0.2 * there + 1.5 * above, 0.8 * there);
-    room.wall(1 - 0.6 * above);
+    // and the light on the wall stays behind whatever the picture is about
+    va.set(slot.x * there, 0.6, slot.z * there).sub(camera.position).normalize();
+    room.wall(1 - 0.6 * above, va.x);
 
     // ── done: the turntable's line closes in green, the lamps come on
     room.done(seg(t, 0.9, 0.99));
@@ -441,10 +443,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const side = ve.set(0, 0, 1).transformDirection(car.group.matrixWorld).dot(right);
     lamps.set(lampsOn, facing, aim, side, { quat: camera.quaternion, right, up });
 
-    // the spare lamp
-    const slotLit = seg(t, 0.1, 0.18) * (1 - seg(t, 0.29, 0.33));
-    if (t < 0.5) { spare.position.copy(slot).addScaledVector(up, 0.3); spare.intensity = slotLit * 0.08; }
-    else { inFrame(0.42, 0.02, DOCK_DEPTH * 0.55, spare.position); spare.intensity = wordUp * look.logo.key; }
+    inFrame(0.42, 0.02, DOCK_DEPTH * 0.55, spare.position);
+    spare.intensity = wordUp * look.logo.key;
   }
 
   function resize() {

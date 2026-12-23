@@ -73,7 +73,7 @@ export function buildSheet(parts: Part[], look: Look): Sheet {
         // soft on both sides, hottest at the ball, thinning on the way, gone before its own end
         float side = smoothstep( 0.0, 0.5, vAt.x ) * ( 1.0 - smoothstep( 0.5, 1.0, vAt.x ) );
         float r = max( vAt.y, 0.0 );
-        float far = 0.16 / ( r + 0.16 ) + 0.16;
+        float far = 0.16 / ( r + 0.16 ) + 0.22;
         float gone = 1.0 - smoothstep( 1.5, 2.7, r );
         float born = smoothstep( 0.0, 0.03, r );
         gl_FragColor = capped( vec4( uColor, uK * uOn * side * far * gone * born ) );

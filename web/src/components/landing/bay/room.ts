@@ -15,8 +15,8 @@ export const GO = new THREE.Color(0x3ddc97);
 /** A colour brighter than white, so the bloom pass picks it up as a light. */
 export const glow = (c: THREE.Color, k: number) => c.clone().multiplyScalar(k);
 
-/** Radius of the turntable, in metres. */
-export const TABLE_R = 2.78;
+/** Radius of the turntable, in metres: a hand's width more than the car needs to turn on it. */
+export const TABLE_R = 2.4;
 
 /** What the car's paint and glass reflect: a few big soft boxes in a dark room, each one brightest in its middle. */
 export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["studio"]): THREE.Texture {
@@ -55,9 +55,9 @@ export function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Look["st
 
 // The wall, as a colour for every direction the viewer can look in. The floor uses the same lines to turn into it.
 const BACKDROP = `
-  uniform vec3 uWall; uniform vec3 uGlow; uniform vec3 uGlowAt;
+  uniform vec3 uWall; uniform vec3 uGlow; uniform vec4 uGlowAt;
   vec3 backdrop( vec3 d ) {
-    vec2 q = vec2( d.x / uGlowAt.x, ( d.y - uGlowAt.z ) / uGlowAt.y );
+    vec2 q = ( d.xy - uGlowAt.zw ) / uGlowAt.xy;
     return uWall + uGlow * exp( - dot( q, q ) ) * smoothstep( -0.2, 0.5, d.z );
   }`;
 
@@ -153,8 +153,8 @@ export type Room = {
   done(k: number): void;
   /** where the light on the floor is centred, how far it reaches across and away from the viewer, how strong it is, and how dark it is under something that floats there */
   pool(x: number, z: number, across: number, away: number, strength: number, under: number): void;
-  /** how much of the light on the wall behind there is */
-  wall(strength: number): void;
+  /** how much of the light on the wall there is, and which way it is: the `x` of the direction the viewer looks in to see its middle */
+  wall(strength: number, x: number): void;
   /** no mirror from here on: the same floor without it */
   plain(): void;
   dispose(): void;
@@ -166,7 +166,7 @@ export type Stand = { foot: [number, number]; wheels: [number, number, number] }
 export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
   const group = new THREE.Group();
   const w = look.wall, f = look.floor;
-  const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector3(w.wide, w.high, w.up) } };
+  const wall = { uWall: { value: light(w.color) }, uGlow: { value: light(w.glow) }, uGlowAt: { value: new THREE.Vector4(w.wide, w.high, 0, w.up) } };
   const shared = {
     ...wall,
     uFloor: { value: light(f.color) }, uPool: { value: light(f.pool) }, uPoolAt: { value: new THREE.Vector4(0, 0, f.poolWide, f.poolWide) }, uUnder: { value: new THREE.Vector2(0, 0.62) },
@@ -218,7 +218,7 @@ export function buildRoom(look: Look, stand: Stand, mirrored: boolean): Room {
       shared.uPool.value.copy(poolLight).multiplyScalar(strength);
       shared.uUnder.value.x = under;
     },
-    wall(strength) { wall.uGlow.value.copy(wallLight).multiplyScalar(strength); },
+    wall(strength, x) { wall.uGlow.value.copy(wallLight).multiplyScalar(strength); wall.uGlowAt.value.z = x; },
     plain() { if (reflector) { reflector.visible = false; bare.visible = true; } },
     dispose() {
       plate.dispose(); dome.geometry.dispose();
