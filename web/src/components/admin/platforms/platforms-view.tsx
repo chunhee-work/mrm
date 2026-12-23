@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AppleMark } from "@/components/admin/flow/explain";
 import { IconChip, IconClock, IconCode, IconComputer, IconCost, IconDb, IconErrors, IconGauge, IconGlobe, IconInfo, IconMail, IconNext, IconOk, IconPlatforms } from "@/app/admin/_icons";
 import { InfoTip } from "./info-tip";
-import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
+import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, myTime, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
 
 // The admin Platforms page: every outside service the product runs on. Server-rendered; the (i) tips are the only client part.
 // Layout: one list grouped by job (owner picked "B with 按用途分组", 2026-12-08).
@@ -89,6 +89,7 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
           {m.used === null ? <span>{m.missing ?? "Not measured"}</span> : <SourceTag s={m.source} />}
           {m.limit === null && m.used !== null ? <span>no limit</span> : null}
           {reset ? <span className="whitespace-nowrap">{m.expires ? "ends" : "resets"} {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
+          {m.asOf && m.used !== null ? <span className="whitespace-nowrap">{" · "}{m.expires ? "bill to" : "as of"} {myTime(m.asOf, now)}</span> : null}
         </p>
       ) : null}
     </div>
@@ -117,6 +118,7 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
         <p className="mt-0.5 pl-[7.125rem] text-[11px] leading-tight text-mute">
           {m.used === null ? (m.missing ?? "Not measured") : null}
           {reset && m.used !== null ? <span className="whitespace-nowrap">{m.expires ? "ends" : "resets"} {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
+          {m.asOf && m.used !== null ? <span className="whitespace-nowrap">{" · "}{m.expires ? "bill to" : "as of"} {myTime(m.asOf, now)}</span> : null}
         </p>
       ) : null}
     </div>
@@ -205,7 +207,7 @@ function Row({ p, now }: { p: Platform; now: Date }) {
 }
 
 export type Density = "a" | "b" | "c";
-const COLS_A = "lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,21rem)_7.5rem]";
+const COLS_A = "lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,21rem)_10rem]";
 
 /** A: no opening; every quota sits in the row on one line each, the cost note is an (i) by the price. */
 function RowA({ p, now, sv = "1" }: { p: Platform; now: Date; sv?: StatusLook }) {

@@ -132,7 +132,17 @@ def test_a_code_prompt_at_the_save_check_is_a_stop_not_a_wait_for_a_code():
 
     d = finish_verify(RESULT_OTP)
     assert d["verify_state"] == RESULT_UNKNOWN and d["blocked"] and d["pause"] and not d["resume"]
-    assert "Connection page" in d["event"]
+    assert "Fix login on the Cases page" in d["event"]
+
+
+def test_login_mails_name_the_page_that_has_the_form():
+    # the old Connection page only says "Not available yet": the login is saved under Fix login on the Cases page (login-alert.tsx)
+    from autopilot_worker.login_page import login_email
+    from autopilot_worker.relogin import relogin_email
+
+    for _, body in (login_email("locked"), login_email("unknown"), login_email("bad_credentials"), relogin_email("otp")):
+        assert "Fix login" in body and "Cases page" in body and "「修复登录」" in body and "「案件」页" in body
+        assert "onnection page" not in body and "连接" not in body
 
 
 def test_a_check_left_at_checking_counts_as_an_answer_that_could_not_be_read():

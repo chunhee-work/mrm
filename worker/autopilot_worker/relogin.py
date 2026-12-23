@@ -159,14 +159,14 @@ def block_statement(org_id: str, state: str, action: str, mail_kind: str | None,
     )
 
 
-EVENT_RELOGIN_OTP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到「连接」页重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again on the Connection page."
+EVENT_RELOGIN_OTP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到网站「案件」页，按「修复登录」重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again under Fix login on the Cases page."
 
 
 def relogin_email(kind: str) -> tuple[str, str]:
     """Subject and HTML of the one re-login mail left (a code prompt). No user name, no password, no address."""
     subject = "Merimen 自动登录 / Merimen automatic login"
     if kind == "otp":
-        body = "Merimen 显示了验证码，自动登录已停止，没有再输入任何东西。这不代表密码一定正确：请先确认用户名和密码在 Merimen 能用，再打开「连接」页重新保存登录。 / Merimen showed a code prompt. The automatic login stopped and nothing more was typed. This does not prove the password is right: check that the user name and password work on Merimen, then open the Connection page and save the login again."
+        body = "Merimen 显示了验证码，自动登录已停止，没有再输入任何东西。这不代表密码一定正确：请先确认用户名和密码在 Merimen 能用，再打开网站「案件」页，按「修复登录」重新保存登录。 / Merimen showed a code prompt. The automatic login stopped and nothing more was typed. This does not prove the password is right: check that the user name and password work on Merimen, then open the Cases page, press Fix login and save the login again."
     else:
         raise ValueError("mail kind")
     return subject, f"<p>{body}</p>"

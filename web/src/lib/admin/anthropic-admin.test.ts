@@ -7,7 +7,16 @@ const row = (day: string, key: string | null, cents: string) => ({ starting_at: 
 const analytics = (rows: unknown[], extra: object = {}) => new Response(JSON.stringify({ data: rows, has_more: false, data_refreshed_at: "2026-11-27T08:00:00Z", ...extra }), { status: 200 });
 const keysOk = () => new Response(JSON.stringify({ data: [{ id: "apikey_app", name: "autopilot app", partial_key_hint: "sk-ant-api03-Abc...WXYZ" }, { id: "apikey_other", name: "dev", partial_key_hint: "sk-ant-api03-Zzz...1234" }] }), { status: 200 });
 type Handler = (url: string) => Response | Promise<Response>;
-const f = (h: Handler) => (async (u: string) => h(String(u))) as unknown as typeof fetch;
+// like the real endpoint: a range longer than 31 days is refused, and only rows inside [starting_at, ending_at) come back
+const f = (h: Handler) => (async (u: string) => {
+  const res = await h(String(u)), q = new URL(String(u)).searchParams;
+  if (!String(u).includes("/analytics/cost") || res.status !== 200) return res;
+  const from = Date.parse(q.get("starting_at")!), to = Date.parse(q.get("ending_at")!);
+  if (to - from > 31 * 86400_000) return new Response("{}", { status: 400 });
+  const body = await res.json();
+  if (body.data) body.data = body.data.filter((x: { starting_at: string }) => Date.parse(x.starting_at) >= from && Date.parse(x.starting_at) < to);
+  return new Response(JSON.stringify(body), { status: 200 });
+}) as unknown as typeof fetch;
 const APP = "sk-ant-api03-Abc-middle-part-WXYZ";
 
 test("no key: not connected, no request", async () => {
@@ -25,7 +34,7 @@ test("splits spend per API key, converts cents, finds the app's own key, today's
   assert.equal(r.state, "ok");
   if (r.state !== "ok") return;
   assert.equal(r.split, true);
-  assert.equal(r.refreshedAt, "2026-11-27T08:00:00Z");
+  assert.equal(r.refreshedAt, "2026-11-27T08:00:00.000Z");
   assert.deepEqual(r.days.map((d) => [d.date, +d.usd.toFixed(2)]), [["2026-11-26", 10.1], ["2026-11-27", 3]]);
   const app = r.keys.find((k) => k.isApp);
   assert.equal(app?.id, "apikey_app"); assert.equal(app?.name, "autopilot app");
@@ -43,7 +52,7 @@ test("key names failing only costs the names", async () => {
 test("cached for 60 s", async () => {
   _resetCache();
   let n = 0;
-  const impl = f((u) => { if (u.includes("/analytics/cost")) n++; return u.includes("/analytics/cost") ? analytics([row("2026-11-27", "a", "100")]) : keysOk(); });
+  const impl = f((u) => { if (u.includes("time_bucket_width=1h")) n++; return u.includes("/analytics/cost") ? analytics([row("2026-11-27", "a", "100")]) : keysOk(); });
   await orgSpend({ key: "k", fetchImpl: impl, now: T });
   await orgSpend({ key: "k", fetchImpl: impl, now: T + 30_000 });
   assert.equal(n, 1);
@@ -56,7 +65,7 @@ test("follows next_page", async () => {
   const pages: string[] = [];
   const r = await orgSpend({ key: "k", now: T, fetchImpl: f((u) => {
     if (!u.includes("/analytics/cost")) return keysOk();
-    pages.push(u);
+    if (u.includes("time_bucket_width=1h")) pages.push(u);
     return u.includes("page=p2") ? analytics([row("2026-11-26", "b", "200")]) : analytics([row("2026-11-27", "a", "100")], { has_more: true, next_page: "p2" });
   }) });
   assert.equal(pages.length, 2);
@@ -105,4 +114,26 @@ test("a failure on a later page is an error, not a silent fallback", async () =>
   _resetCache();
   const r = await orgSpend({ key: "k", now: T, fetchImpl: f((u) => !u.includes("/analytics/cost") ? keysOk() : u.includes("page=p2") ? new Response("{}", { status: 400 }) : analytics([row("2026-11-27", "a", "100")], { has_more: true, next_page: "p2" })) });
   assert.ok(r.state === "unavailable" && r.reason.includes("400"));
+});
+
+test("ranges stay within 31 days, the last two days come in hour buckets, nothing counts twice", async () => {
+  _resetCache();
+  const now = Date.parse("2027-03-05T06:48:00Z"), urls: string[] = [];
+  const rows = [row("2026-12-24", "a", "100"), row("2027-03-01", "a", "200"), row("2027-03-04", "a", "300"),
+    { starting_at: "2027-03-05T03:00:00Z", group: { api_key_id: "a" }, cost: { amount: "400" } }, { starting_at: "2027-03-05T05:00:00Z", group: { api_key_id: "a" }, cost: { amount: "999" } }];
+  const impl = f((u) => { if (!u.includes("/analytics/cost")) return keysOk(); urls.push(u); return analytics(rows, { data_refreshed_at: "2027-03-05T05:20:00Z" }); });
+  const r = await orgSpend({ key: "k", now, fetchImpl: impl });
+  assert.ok(r.state === "ok" && r.split);
+  assert.equal(urls.length, 4); assert.match(urls[0], /starting_at=2026-12-23/); assert.match(urls[3], /2027-03-04T00.*2027-03-05T06.*1h/);
+  assert.equal(r.refreshedAt, "2027-03-05T05:00:00.000Z"); // whole hours only; our own count takes over from there, so the 05:00 row is left out
+  assert.deepEqual(r.creditDays?.map((d) => [d.date, d.usd]), [["2026-12-24", 1], ["2027-03-01", 2], ["2027-03-04", 3], ["2027-03-05", 4]]);
+  assert.equal(r.days[0].date, "2027-03-01"); // the page's own 30 days
+  await orgSpend({ key: "k", now: now + 61_000, fetchImpl: impl });
+  assert.equal(urls.length, 6); // the ranges that ended long ago are kept
+});
+test("the old report cannot give the credit once the Console reading is more than 30 days back", async () => {
+  const old = f((u) => u.includes("/analytics/") ? new Response("{}", { status: 404 }) : new Response(JSON.stringify({ data: [{ starting_at: "2027-03-04T00:00:00Z", results: [{ amount: "1250" }] }] }), { status: 200 }));
+  _resetCache();
+  const late = await orgSpend({ key: "k", now: Date.parse("2027-03-05T06:00:00Z"), fetchImpl: old });
+  assert.ok(late.state === "ok" && late.creditDays === null && late.days.length === 1);
 });

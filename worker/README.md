@@ -37,7 +37,7 @@
 
 ## 登录和密码
 
-用户在 `/connection` 勾选同意（PR #39：`EXT_CONNECT=on`、机构的 `ext_org_settings` 已启用且有同意编号、`ext_consents` 有记录）之后，才可以保存 Merimen 用户名和密码。
+用户在网站「案件」页的资料卡保存 Merimen 用户名和密码（登录失败时按「修复登录」打开同一张卡），保存前要先签好授权书（计划 #330）。网站的 `EXT_CONNECT` 不影响保存；`/connection` 是旧页面，那里没有登录表单。
 
 密码用 AES-256-GCM 信封加密。主密钥是环境变量 `MERIMEN_CRED_KEY`（32 字节的 base64）。每个机构一把数据密钥，由主密钥包起来。密码不会写进日志，也不会回到浏览器。审计表只记动作（save、delete、login_ok、login_bad_credentials），不记密码。
 
