@@ -1,6 +1,7 @@
 import "server-only";
 import type { CaseDataT } from "@/lib/read-docs";
 import { askJev } from "@/lib/typesafe";
+import { merimenInsurer } from "@/lib/insurers";
 
 // Jev (TypeSafe System One) second vote on the insurer and the Liberty branch, right after the documents are read (playbook 02, owner 2026-11-10).
 // Rules: text only (no image ever leaves here); Jev only WARNS, it never changes the case, never sets "pending" and never blocks. Any error or
@@ -10,29 +11,14 @@ export const MERIMEN_INSURERS = [
   "Zurich General Takaful", "Generali", "Berjaya Sompo", "MSIG", "RHB", "Tokio Marine", "AIG", "Pacific & Orient", "The Pacific",
 ] as const;
 
-// The code's own reading of an insurer name (most specific first). null = not one of the 16 Merimen insurers we know.
-const INSURER_RULES: [RegExp, (typeof MERIMEN_INSURERS)[number]][] = [
-  [/etiqa.*takaful|takaful.*etiqa|maybank.*takaful/i, "Etiqa General Takaful"],
-  [/etiqa|maybank.*general/i, "Etiqa General Insurance"],
-  [/zurich.*takaful|takaful.*zurich/i, "Zurich General Takaful"],
-  [/zurich/i, "Zurich General Insurance"],
-  [/allianz/i, "Allianz"],
-  [/liberty/i, "Liberty"],
-  [/ikhlas/i, "Takaful Ikhlas"],
-  [/takaful\s+malaysia|syarikat\s+takaful/i, "Syarikat Takaful Malaysia Am"],
-  [/generali/i, "Generali"],
-  [/sompo/i, "Berjaya Sompo"],
-  [/msig/i, "MSIG"],
-  [/\brhb\b/i, "RHB"],
-  [/tokio/i, "Tokio Marine"],
-  [/\baig\b/i, "AIG"],
-  [/pacific\s*(?:&|and)\s*orient|\bp\s*&\s*o\b/i, "Pacific & Orient"],
-  [/the\s+pacific|pacific\s+insurance/i, "The Pacific"],
-];
-export function localInsurer(text: string): string | null {
-  for (const [re, name] of INSURER_RULES) if (re.test(text)) return name;
-  return null;
-}
+// Our own reading of an insurer name = the one table the read and the create use (insurers.ts), by its COID. An insurer of that table which is not
+// one of the names asked above (Hong Leong MSIG Takaful, Lonpac, Tune...) gives null: there is nothing to compare.
+const BY_COID: Record<string, (typeof MERIMEN_INSURERS)[number]> = {
+  "35": "Allianz", "9517": "Etiqa General Insurance", "9516": "Etiqa General Takaful", "61": "Liberty", "72": "Syarikat Takaful Malaysia Am", "1713": "Takaful Ikhlas",
+  "70": "Zurich General Insurance", "9616": "Zurich General Takaful", "37": "Generali", "32": "Berjaya Sompo", "44": "MSIG", "67": "RHB", "64": "Tokio Marine", "29": "AIG",
+  "38": "Pacific & Orient", "57": "The Pacific",
+};
+export const localInsurer = (text: string): string | null => BY_COID[merimenInsurer(text)?.coid ?? ""] ?? null;
 
 // Liberty files by region, chosen from the accident place (a branch "HQ" fails the create with VDV9302).
 const REGIONS: Record<string, { states: RegExp; note: string }> = {

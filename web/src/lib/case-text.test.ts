@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { eventTr, eventKind, isWorkerStop, docKey, failTr, READ_AGAIN, scriptLine, userFixable, ZIP_WHY, badFileName, zipRefunded } from "./case-text";
 import { DICTS } from "./i18n";
+import { CHECK_FIELDS } from "./second-check";
 
 test("B09 events: every stored sentence maps to a key that exists in EN, 中文 and BM", () => {
   const msgs = ["Received 62 file(s)", "Received 2 more file(s)", "Queued again", "Reading documents", "Documents read", "Scan failed", READ_AGAIN, "Opened a.zip: 3 file(s)", "Pending: x; y"];
@@ -23,7 +24,27 @@ test("B09 missing docs: long AI sentences collapse to the fixed list", () => {
   assert.equal(docKey("client insurance schedule (policy no., period, cover type)"), "insurance");
   assert.equal(docKey("full JPJ RC (Sijil Pemilikan Kenderaan) with chassis/engine, registration date, owner NRIC and address"), "jpj_rc");
   assert.equal(docKey("something odd"), "other");
+  // whose police report: playbook 01 calls the at-fault party's one "other party police report"
+  assert.equal(docKey("other party police report"), "atfault_report");
+  assert.equal(docKey("police report of the third party"), "atfault_report");
+  assert.equal(docKey("our client's police report (third party claim)"), "client_report");
+  assert.equal(docKey("police report"), "client_report");
   for (const l of ["en", "zh", "ms"] as const) for (const k of ["police_result", "atfault_report", "isearch", "insurance", "jpj_rc", "client_report", "other"]) assert.ok((DICTS[l] as Record<string, string>)[`doc.${k}`], `${l} doc.${k}`);
+});
+
+test("a document our own code asks for gets its own name: every field of the worker's table, every locked field of the second check", () => {
+  const table = readFileSync(new URL("../../../worker/autopilot_worker/create_spec.py", import.meta.url), "utf8").match(/DOC_OF_FIELD = \{([\s\S]*?)\n\}/)![1];
+  const want: Record<string, string> = { "RC": "jpj_rc", "police report": "client_report", "JPJ SEARCH": "isearch", "at-fault police report": "atfault_report" };
+  const fields = [...table.replace(/#.*$/gm, "").matchAll(/"([^"]+)": "([^"]+)"/g)];
+  assert.ok(fields.length >= 25, String(fields.length));
+  for (const [, field, doc] of fields) {
+    assert.ok(want[doc], `${field}: ${doc}`);
+    assert.equal(docKey(doc), want[doc], field);
+    if (/^at-fault (driver|state|city)/.test(field)) assert.equal(docKey(doc), "atfault_report", field);
+  }
+  for (const f of CHECK_FIELDS.filter((x) => x.locked)) {
+    assert.equal(docKey(`${f.label} (unclear in the ${f.doc}, send a clearer copy)`), f.doc === "I-SEARCH" ? "isearch" : "police_result", f.key);
+  }
 });
 
 test("each zip refusal gets its own plain reason (not the generic 'could not be opened'), in every language", () => {
@@ -229,6 +250,7 @@ test("worker lines: what the batch-script worker writes now (2026-12-22), with a
     ["Phase A stopped. STOP: workshop not matched -> ['XX1 FILL ws=no rep=']", "stop.workshop", "Workshop not found in Merimen", "", "wait"],
     ["XX1 pending RC; TAY6075 JPJ SEARCH", "ev.pending", "Waiting for: RC; TAY6075 JPJ SEARCH", "", "wait"],
     ["XX1 pending RC + TAY6075 JPJ SEARCH", "ev.pending", "Waiting for: RC; TAY6075 JPJ SEARCH", "", "wait"], // a row from before
+    ["PUTRAJAYA1234 pending RC", "ev.pending", "Waiting for: RC", "", "wait"], // a plate may have 20 letters and digits
     ["Intake stopped: documents still missing", "dash.d.missingAny", "A document is missing.", "", "wait"],
   ];
   for (const [m, key, head, sub, kind] of cases) {
@@ -283,7 +305,7 @@ test("every sentence the website's own read puts on a case has a title: never ra
     for (const l of ["en", "zh", "ms"] as const) assert.ok(show(line, l).head && !/[{}]/.test(show(line, l).head), `${l} ${line}`);
   }
   // a new sentence in the read needs a line above
-  assert.deepEqual([SC, RD, CF].map((f) => src(f).match(/\b(?:notes|changes)\.push\(/g)?.length), [8, 4, 1]);
+  assert.deepEqual([SC, RD, CF].map((f) => src(f).match(/\b(?:notes|changes)\.push\(/g)?.length), [8, 3, 1]);
 });
 
 test("the batch scripts' own lines and notes stay out of the case's log (English, for us); what has a title and every other step stay in it", () => {

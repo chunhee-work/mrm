@@ -47,7 +47,7 @@ export function eventTr(message: string): EventTr {
   if ((m = message.match(/^Opened (.+): (\d+) file\(s\)$/))) return { key: "ev.opened", vars: { name: m[1], n: m[2] } };
   if ((m = message.match(/^Pending: (.*)$/))) return { key: "ev.pending", vars: { docs: m[1] } };
   // the same from the worker: "NCH5773 pending RC; TAY6075 JPJ SEARCH" (" + " between two documents until 2026-12-22)
-  if ((m = message.match(/^(?:[A-Z0-9]{2,10} )?pending (.+)$/))) return { key: "ev.pending", vars: { docs: m[1].replaceAll(" + ", "; ") } };
+  if ((m = message.match(/^(?:[A-Z0-9]{2,20} )?pending (.+)$/))) return { key: "ev.pending", vars: { docs: m[1].replaceAll(" + ", "; ") } };
   if (message === "Intake stopped: documents still missing" || message === "Phase stopped: document missing") return { key: "dash.d.missingAny" };
   // photos that could not go into the case (photos/import-files.ts): how many, and why
   if ((m = message.match(/^Photos left out: (\d+) \((?:(HEIC)|over (\d+) MB|more than (\d+) photos|(cannot be opened))\)$/))) {
@@ -98,11 +98,13 @@ export type DocKey = (typeof DOC_KEYS)[number];
 /** A missing-document sentence written by the reader (English, often long) -> one of a fixed list. */
 export function docKey(text: string): DocKey {
   const s = text.toLowerCase();
-  if (/keputusan|investigation result|penyiasatan/.test(s)) return "police_result";
+  if (/keputusan|investigation result|penyiasatan|police result/.test(s)) return "police_result"; // "police result" = the second check's word for it
   if (/i-?search|jpj search/.test(s)) return "isearch"; // "JPJ SEARCH" = the worker's and the playbook's name for it
   if (/jpj|rc\b|sijil pemilikan|log ?book|chassis|registration/.test(s)) return "jpj_rc";
   if (/insurance|schedule|policy|cover note|polisi/.test(s)) return "insurance";
   if (/at-?fault.*(police|report)|(police|report).*at-?fault|disalahkan/.test(s)) return "atfault_report";
+  // playbook 01's own words for it; "our client's report of a third party claim" is still ours
+  if (/(other|third) party/.test(s) && /police|report/.test(s) && !/\b(our|client|claimant)\b/.test(s)) return "atfault_report";
   if (/police|polis/.test(s)) return "client_report";
   return "other";
 }

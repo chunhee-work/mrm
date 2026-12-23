@@ -165,6 +165,15 @@ test("owner 2026-12-09: a 24.1 MB scanned PDF is read: it goes through the Files
   assert.deepEqual(gone, ["f1", "f1"]);
 });
 
+test("a missing document is one entry whatever its sentence holds, and a placeholder is no document (the case would wait for nothing)", async () => {
+  const read = async (missing: string[]) => {
+    const parse = (async () => ({ stop_reason: "end_turn", parsed_output: { plate: "X1", missing }, usage: {}, model: "m" })) as never;
+    return (await readCaseDocs([{ kind: "pdf", blobUrl: "a", originalName: "a.pdf" }], { userId: null, orgId: null, caseId: null }, { load: async () => "JVBERi0=", parse, check: false } as never)).data.missing;
+  };
+  assert.deepEqual(await read(["at-fault I-SEARCH page; the insurer line is cut off", "claimant RC"]), ["at-fault I-SEARCH page, the insurer line is cut off", "claimant RC"]);
+  assert.deepEqual(await read(["None", "N/A", " "]), []);
+});
+
 import { loadPdf } from "./read-docs";
 for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // the made-up Vercel store below, never R2
 test("S-U4: a stored PDF over the limit is refused as too big before it is held in memory, whatever size the case wrote down", async () => {

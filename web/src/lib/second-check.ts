@@ -277,16 +277,18 @@ const plateOf = (v: unknown) => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]
  * `kinds` = the page kinds the reader mapped. Applies only when no Keputusan page was mapped, no blamed plate was read, a JPJ SEARCH page
  * is there (mapped, or its plate supplied by the second reader) and the at-fault policy was read. Drops the Keputusan line(s) from
  * `missing` (and an at-fault-plate wait the page now settles), sets the at-fault plate to the page's plate when the second reader gave
- * one, and returns the notes for the case. Every other missing document stays (no at-fault insurance is still pending).
+ * one, and returns the notes for the case: `earlier` (what the check said before) without the sentences this rule made untrue, then its own.
+ * Every other missing document stays (no at-fault insurance is still pending).
  */
-export function jpjSearchForKeputusan(data: Loose, kinds: string[]): string[] {
+export function jpjSearchForKeputusan(data: Loose, kinds: string[], earlier: string[] = []): string[] {
   const police = getPath(data, ["police"]) as Loose | null | undefined, af = getPath(data, ["at_fault"]) as Loose | null | undefined;
-  if (!police || typeof police !== "object" || !af || typeof af !== "object") return [];
-  if (plateOf(police.blamed_plate) || kinds.includes("keputusan")) return []; // a Keputusan is there: the normal rules
+  if (!police || typeof police !== "object" || !af || typeof af !== "object") return earlier;
+  if (plateOf(police.blamed_plate) || kinds.includes("keputusan")) return earlier; // a Keputusan is there: the normal rules
   const page = plateOf(af.policy_plate);
-  if (!(kinds.includes("isearch") || page) || !af.policy || typeof af.policy !== "object") return [];
-  const notes: string[] = [];
+  if (!(kinds.includes("isearch") || page) || !af.policy || typeof af.policy !== "object") return earlier;
+  let notes = [...earlier];
   if (page && plateOf(af.plate) !== page) {
+    notes = notes.filter((n) => !n.startsWith("Please check at-fault plate:")); // it names the first read's plate as the one we used
     notes.push(`At-fault plate set to ${page}, the plate on the JPJ SEARCH page (first read ${JSON.stringify(String(af.plate ?? ""))}); no Keputusan in the bundle (playbook 01)`);
     af.plate = page;
   }
@@ -294,6 +296,8 @@ export function jpjSearchForKeputusan(data: Loose, kinds: string[]): string[] {
   const settled = !!page && plateOf(af.plate) === page;
   const kept = missing.filter((m) => !KEPUTUSAN.test(m) && !(settled && /^at-fault plate\b/i.test(m)));
   data.missing = kept;
+  // "… so the case waits for a clearer police result": said only while the case really waits for it
+  notes = notes.filter((n) => { const m = n.match(/^(.+?) cannot be changed after the case is saved/); return !m || kept.some((k) => k.startsWith(`${m[1]} (unclear in the `)); });
   notes.push(`No police result (Keputusan) but a JPJ SEARCH page: at-fault = ${plateOf(af.plate) || "the JPJ SEARCH plate"}, not pending; police report no., date, time and place from our client's own police report (playbook 01, owner 2026-12-10)`);
   return notes;
 }

@@ -101,7 +101,7 @@ def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n", prices_on=T
           "manual_prices": __import__("types").SimpleNamespace(on=lambda: prices_on),
           "_selcheck": lambda c, e, p: reads.pop(0) if reads else None,
           "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],   # a[3] = the apply file tickall gets
-          "nostop": lambda p, line: stops.append(line)}
+          "nostop": lambda p, line: (stops.append(line), True)[1]}   # True = the case stops here (a first run; PASS_UNSURE goes on)
     exec(body, ns)
     return ns["tick_readback"], calls, stops
 

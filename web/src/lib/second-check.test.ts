@@ -244,6 +244,25 @@ test("JPJ SEARCH instead of a Keputusan: not applied with a Keputusan, a blamed 
   }
 });
 
+test("JPJ SEARCH instead of a Keputusan: what the check said before about the replaced plate and about a wait that ended is not kept", () => {
+  const wait = "cannot be changed after the case is saved and the first read fails the code check, so the case waits for a clearer";
+  const d = base() as Record<string, any>;
+  d.police.blamed_plate = ""; d.at_fault.plate = "KLM5555"; d.at_fault.policy_plate = "WXY9999";
+  d.missing = ["at-fault plate (unclear in the police result, send a clearer copy)", "at-fault policy number (unclear in the I-SEARCH, send a clearer copy)"];
+  const plate = 'Please check at-fault plate: first read "KLM5555", check read "WXY9999" (police result)', phone = 'Please check claimant phone: first read "1", check read "2" (police report)';
+  const notes = jpjSearchForKeputusan(d, ["isearch"], ["state fixed", plate, `at-fault plate ${wait} police result`, phone, `at-fault policy number ${wait} I-SEARCH`]);
+  assert.deepEqual(notes.slice(0, 3), ["state fixed", phone, `at-fault policy number ${wait} I-SEARCH`]); // the policy number is still waited for
+  assert.match(notes[3], /^At-fault plate set to WXY9999/);
+  assert.equal(notes.length, 5);
+  assert.deepEqual(d.missing, ["at-fault policy number (unclear in the I-SEARCH, send a clearer copy)"]);
+  // the page's plate is the first read's: a second look that read another one is still worth a line
+  const same = base() as Record<string, any>; same.police.blamed_plate = ""; same.at_fault.policy_plate = "WXY9999";
+  assert.equal(jpjSearchForKeputusan(same, ["isearch"], [plate])[0], plate);
+  // a Keputusan is there: the rule says nothing, and takes nothing away
+  const k = base() as Record<string, any>; k.police.blamed_plate = "WXY9999";
+  assert.deepEqual(jpjSearchForKeputusan(k, ["isearch", "keputusan"], [plate, phone]), [plate, phone]);
+});
+
 test("second check supplies the schedule's model text as client_policy.vehicle_model, never over a value already there", async () => {
   const { r } = await run(base(), [[...same(base()), { key: "sched_model", value: "HONDA CITY S" }]]);
   assert.equal((r.data as { client_policy: Record<string, unknown> }).client_policy.vehicle_model, "HONDA CITY S");

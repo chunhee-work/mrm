@@ -86,8 +86,9 @@ DOC_OF_FIELD = {
     "claimant state": "RC", "claimant city": "RC",
     "police report no": "police report", "police report date": "police report", "police report time": "police report",
     "accident place": "police report", "accident state": "police report", "accident city": "police report",
-    "at-fault driver name": "police report", "at-fault driver NRIC": "police report", "at-fault state": "police report",
-    "at-fault city": "police report",
+    # (our client's own police report is usually in the bundle: the user must hear whose is missing, playbook 00)
+    "at-fault driver name": "at-fault police report", "at-fault driver NRIC": "at-fault police report",
+    "at-fault state": "at-fault police report", "at-fault city": "at-fault police report",
 }
 # the fields plan.plan_case checks before a phase starts, by their DOC_OF_FIELD name
 PLAN_FIELD = {"plate": "plate", "chassis_no": "chassis", "vehicle_model": "vehicle model", "police_report_no": "police report no",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jevInsurerWarnings, localInsurer, localRegion, type Ask } from "./jev-checks";
+import { jevInsurerWarnings, localInsurer, localRegion, MERIMEN_INSURERS, type Ask } from "./jev-checks";
 import { eventTr } from "./case-text";
 import { DICTS } from "./i18n";
 import type { CaseDataT } from "./read-docs";
@@ -16,6 +16,9 @@ test("the code reads insurer names and Liberty regions", () => {
   assert.equal(localInsurer("Etiqa General Takaful Berhad"), "Etiqa General Takaful");
   assert.equal(localInsurer("Zurich General Insurance Malaysia"), "Zurich General Insurance");
   assert.equal(localInsurer("Lonpac Insurance Bhd"), null);
+  // the insurer the case is created with is Hong Leong MSIG Takaful: never "our rules say MSIG"
+  assert.equal(localInsurer("Hong Leong MSIG Takaful Berhad"), null);
+  for (const name of MERIMEN_INSURERS) assert.equal(localInsurer(name), name);
   assert.equal(localRegion("Jalan Ampang, Kuala Lumpur"), "Klang Valley");
   assert.equal(localRegion("Kuantan, Pahang"), "East Coast");
   assert.equal(localRegion("Somewhere"), null);

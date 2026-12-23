@@ -434,6 +434,13 @@ def test_a_report_field_the_bundle_lacks_waits_for_its_document():
     d.workshop = lambda lock=False: {"slot": 1, "name": "W"}
     ok, retry, line = d._report(False, None, None)
     assert not ok and not retry and d.report_pending == "police report" and line == "BNN6055 pending police report"
+    # no at-fault police report in the bundle: the I-SEARCH page gives the owner, but nobody's address
+    data = report_case()
+    data["at_fault"]["driver"] = None
+    data["at_fault"]["owner"] = {"name": "MADE UP OWNER", "nric": "900101105555", "address": ""}
+    d.case = {**d.case, "case_data": data}
+    ok, retry, line = d._report(False, None, None)
+    assert not ok and not retry and d.report_pending == "at-fault police report" and line == "BNN6055 pending at-fault police report"
 
 
 def test_colour_final_is_not_tried_again(monkeypatch):

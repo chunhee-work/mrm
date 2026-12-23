@@ -63,7 +63,7 @@ OURS_MIN = 0.5
 def reader_missing(text: str) -> str | None:
     """A missing-document sentence written by the reader -> one of NEEDED (same reading as docKey() in web/src/lib/case-text.ts); None = not a needed one."""
     s = text.lower()
-    if re.search(r"keputusan|investigation result|penyiasatan", s):
+    if re.search(r"keputusan|investigation result|penyiasatan|police result", s):
         return "keputusan"
     if re.search(r"i-?search", s):
         return "isearch"
@@ -71,7 +71,8 @@ def reader_missing(text: str) -> str | None:
         return "rc"
     if re.search(r"insurance|schedule|policy|cover note|polisi", s):
         return "our_policy"
-    if re.search(r"at-?fault.*(police|report)|(police|report).*at-?fault|disalahkan", s):
+    if re.search(r"at-?fault.*(police|report)|(police|report).*at-?fault|disalahkan", s) or (
+            re.search(r"(other|third) party", s) and re.search(r"police|report", s) and not re.search(r"\b(our|client|claimant)\b", s)):
         return None  # the other party's police report is not one of the five
     if re.search(r"police|polis", s):
         return "police_report"

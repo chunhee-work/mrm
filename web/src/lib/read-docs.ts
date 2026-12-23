@@ -88,6 +88,12 @@ export function normalizeCaseData(raw: unknown): CaseDataT | null {
   return raw && typeof raw === "object" ? (walk(raw, "") as CaseDataT) : null;
 }
 
+/**
+ * One entry per missing document. The list is stored joined with "; " and counted by it on every page, so a "; " inside a sentence made two
+ * documents of one; "none" or "N/A" in the list (empty after normalizeCaseData) is no document, and a case must not wait for it.
+ */
+export const missingList = (list: string[]): string[] => list.map((m) => m.replace(/\s*;\s*/g, ", ").trim()).filter(Boolean);
+
 const SYSTEM = `You read a Malaysian motor-claim bundle for an adjuster (third-party property damage, TPPD).
 Claimant = OUR client = the not-at-fault party. The claim is against the at-fault party's insurer.
 THE LINES THAT ARE MOST OFTEN WRONG (batch 13), read these first:
@@ -302,7 +308,7 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
   delete (read as Partial<CaseDataT>).page_map; // only for the check below: not stored with the case
   const fixed = fixCaseData(read);
   let data = fixed.data;
-  const notes = [...fixed.changes];
+  let notes = [...fixed.changes];
   let usage: Anthropic.Messages.Usage = res.usage;
   let costUsd = costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0;
   if (opts.check !== false) {
@@ -324,8 +330,9 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
   }
   // owner 2026-12-10 (playbook 01): no Keputusan but a JPJ SEARCH page -> not pending, at-fault = that page's plate (after the check, which
   // supplies the page's plate)
-  notes.push(...jpjSearchForKeputusan(data as never, pageMap.map((m) => m.kind)));
+  notes = jpjSearchForKeputusan(data as never, pageMap.map((m) => m.kind), notes);
   data = fixCaseData(data).data; // a value the check changed gets the same format fixes as the first read
+  data = { ...data, missing: missingList(data.missing) };
   return { data, usage, costUsd, notes };
   } finally {
     // the customer's PDFs must not stay at the provider: delete every uploaded file, whatever the read ended in

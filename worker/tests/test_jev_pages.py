@@ -368,6 +368,9 @@ def test_reader_missing_mapping():
     assert jp.reader_missing("police investigation result (Keputusan)") == "keputusan"
     assert jp.reader_missing("JPJ RC") == "rc" and jp.reader_missing("claimant insurance schedule") == "our_policy"
     assert jp.reader_missing("our police report") == "police_report" and jp.reader_missing("at-fault police report") is None
+    assert jp.reader_missing("other party police report") is None  # playbook 01's words for the same one
+    assert jp.reader_missing("our client's police report (third party claim)") == "police_report"
+    assert jp.reader_missing("at-fault plate (unclear in the police result, send a clearer copy)") == "keputusan"  # the second check's words
 
 
 class Resp:
