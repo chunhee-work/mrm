@@ -4,8 +4,10 @@ import { light } from "./looks";
 
 /**
  * What the scene adds to the car's own surface, inside the surface's shader: the line of the scan and its slices, the
- * amber of a damaged part, and a dim back for a panel that is only a sheet. One program for the whole car, one set of
- * shared numbers; a damaged part only has an amber number of its own.
+ * amber of a damaged part, a dim back for a panel that is only a sheet, and the shade that was worked out with the model.
+ * That is one of two: how much light gets to a point on the shut car (dark in the seams and under the sills), and how much
+ * once its part hangs in the air on its own. One program for the whole car, one set of shared numbers; a damaged part only
+ * has an amber number of its own.
  */
 
 export type Surface = {
@@ -21,15 +23,14 @@ export type Surface = {
   reach(part: string, from: number, to: number): void;
   /** how clear the windows are, 0..1: black while the car is closed, see-through once it is open */
   clear(k: number): void;
-  /** hooks a material of the car up to all this */
-  dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean): void;
+  /** how far the car is apart, 0..1: the shade in its seams goes as they open */
+  apart(k: number): void;
+  /** hooks a material of the car up to all this; `sheet`: its back can be seen */
+  dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, sheet: boolean): void;
 };
 
 /** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing. What is inside the car gets none, or it would twinkle through the seams of the closed car */
-const TAKES: Record<string, number> = { tyre: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, seat: 0 };
-
-/** the finishes that show their back when the car is apart, in a file whose panels have no inside of their own */
-const SHEETS = ["paint", "glass", "gloss", "satin", "alloy", "darkChrome", "chrome", "mesh"];
+const TAKES: Record<string, number> = { tyre: 0.25, rubber: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, seat: 0, leather: 0 };
 
 const put = (src: string, chunk: string, add: string) => {
   if (!src.includes(chunk)) throw new Error("the surface shader has changed: " + chunk);
@@ -47,22 +48,26 @@ export function buildSurface(look: Look): Surface {
     uScanSlice: { value: new THREE.Vector3(s.slices, s.slicesEvery, s.slicesReach) },
     uCover: { value: look.picture.blend === "cover" ? 1 : 0 },
     uClear: { value: 0 },
+    uApart: { value: 0 },
     uAmberColor: { value: light(a.color) },
     uAmberIs: { value: new THREE.Vector4(a.roughness, a.metalness, a.coat, a.lift) },
   };
   const ambers = new Map<string, { k: { value: number }; reach: { value: THREE.Vector2 } }>();
 
-  function dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, closed: boolean) {
-    const sheet = !closed && SHEETS.includes(finish);
+  function dress(material: THREE.MeshStandardMaterial, finish: string, part: string | null, sheet: boolean) {
     material.side = sheet ? THREE.DoubleSide : THREE.FrontSide;
     const amber = (part && ambers.get(part)) || { k: { value: 0 }, reach: { value: new THREE.Vector2(0, 1) } };
     if (part) ambers.set(part, amber);
     const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 }, uPane: { value: finish === "glass" ? 1 : 0 } };
-    if (finish === "glass") material.transparent = true;
+    if (finish === "glass") { material.transparent = true; material.forceSinglePass = true; }
     material.customProgramCacheKey = () => "bay-car";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, own);
-      shader.vertexShader = "uniform mat4 uToCar; varying vec3 vCarAt;\n" + put(shader.vertexShader, "#include <project_vertex>", "vCarAt = ( uToCar * modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+      shader.vertexShader = "uniform mat4 uToCar; uniform float uApart; varying vec3 vCarAt;\n" + put(put(shader.vertexShader, "#include <project_vertex>", "vCarAt = ( uToCar * modelMatrix * vec4( transformed, 1.0 ) ).xyz;"),
+        "#include <color_vertex>", `
+        #ifdef USE_COLOR
+          vColor.rgb = vec3( mix( color.g, color.r, uApart ) ); // red: the shade of the open car, green: of the shut one
+        #endif`);
       let f = shader.fragmentShader;
       f = `
         uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
@@ -80,10 +85,15 @@ export function buildSurface(look: Look): Surface {
       f = put(f, "#include <metalnessmap_fragment>", "metalnessFactor = mix( metalnessFactor, uAmberIs.y, warm );");
       f = put(f, "#include <emissivemap_fragment>", "totalEmissiveRadiance = mix( totalEmissiveRadiance, uAmberColor * uAmberIs.w, warm );");
       f = put(f, "#include <lights_physical_fragment>", `
+        #ifdef USE_COLOR
+          // where little light gets to, there is little to mirror either: a metal has that in its colour already
+          material.specularColor *= mix( vColor.r, 1.0, metalnessFactor );
+          material.specularF90 *= vColor.r;
+        #endif
         #ifdef USE_CLEARCOAT
           material.clearcoat *= mix( 1.0, uAmberIs.z, warm );
           #ifdef USE_COLOR
-            material.clearcoat *= vColor.r; // the baked shade keeps the lacquer dark in the corners too
+            material.clearcoat *= vColor.r;
           #endif
         #endif`);
       // the scan is light on top of the finished surface, so it comes last, just before the cap
@@ -110,6 +120,9 @@ export function buildSurface(look: Look): Surface {
           float slice = exp( - sq( cut / thin ) ) * ( 1.0 - smoothstep( 0.14, 0.34, along / uScanSlice.y ) );
           float wake = smoothstep( 0.0, 0.05, - d ) * exp( min( d, 0.0 ) / uScanSlice.z );
           float lit = uScan.y * uTakes * faces * ( gl_FrontFacing ? 1.0 : 0.25 );
+          #ifdef USE_COLOR
+            lit *= vColor.r;
+          #endif
           float k = lit * ( uScanLine.x * line + uScanLine.z * beside + uScanSlice.x * slice * wake );
           outgoingLight = mix( outgoingLight + uScanColor * k, mix( outgoingLight, uScanColor, min( k, 1.0 ) ), uCover );
         }
@@ -126,6 +139,7 @@ export function buildSurface(look: Look): Surface {
     scan(at, on) { shared.uScan.value.set(at, on); },
     amber(part, k) { const u = ambers.get(part); if (u) u.k.value = k; },
     clear(k) { shared.uClear.value = k; },
+    apart(k) { shared.uApart.value = k; },
     reach(part, from, to) { ambers.get(part)?.reach.value.set(from, to); },
     dress,
   };

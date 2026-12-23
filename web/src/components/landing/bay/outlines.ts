@@ -182,7 +182,7 @@ export function longLines(edges: Float32Array, shortest = LONE): Float32Array {
 // ── which piece of a part has the outline worth drawing
 
 const PIECE: [string, string][] = [["lamp", "headCover"], ["tailgate", "paint"], ["tail", "tailCover"], ["glass", "glass"], ["windscreen", "glass"], ["rearGlass", "glass"], ["sill", "satin"]];
-const NONE = /^(wheel|under|mirror)/;
+const NONE = /^(wheel|brake|under|mirror)/;
 export const outlinePiece = (part: string) => (NONE.test(part) ? null : PIECE.find(([p]) => part.startsWith(p))?.[1] ?? "paint");
 
 // ── drawing them
@@ -202,6 +202,7 @@ const swap = (src: string, from: string, to: string) => {
 /** The library's wide line, with this scene's additions: it appears where the scan has been, its sides are soft, it stands a hair in front of its panel, and its light is capped. */
 export function lineMaterial(look: LineLook) {
   const m = new LineMaterial({ linewidth: look.width + 1, transparent: true, depthWrite: false, toneMapped: false, blending: look.add ? THREE.AdditiveBlending : THREE.NormalBlending });
+  m.side = THREE.DoubleSide; // on a part that is turned over, the line is turned over too
   m.uniforms.uColor = { value: look.color };
   m.uniforms.uWarmColor = { value: look.warm };
   m.uniforms.uWarm = { value: 0 };

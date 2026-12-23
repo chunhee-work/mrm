@@ -24,13 +24,14 @@ test("the car's surface: the scan and the amber find their places in the library
   capSurfaces();
   const surface = buildSurface(night);
   for (const m of [new THREE.MeshStandardMaterial(), new THREE.MeshPhysicalMaterial({ clearcoat: 1 })]) {
-    surface.dress(m, "paint", null, true);
+    surface.dress(m, "paint", null, false);
     const s = compiled(m); // it throws when a place is gone
     const f = s.fragmentShader;
     assert.ok(f.indexOf("float warm =") < f.indexOf("mix( roughnessFactor, uAmberIs.x, warm )"));
     assert.ok(f.indexOf("mix( roughnessFactor, uAmberIs.x, warm )") < f.indexOf("mix( totalEmissiveRadiance"));
     assert.ok(f.indexOf("uScanColor * k") < f.indexOf("#include <opaque_fragment>"), "the light of the scan is capped with the rest");
     assert.ok(s.vertexShader.includes("vCarAt = ( uToCar * modelMatrix"));
+    assert.ok(s.vertexShader.indexOf("#include <color_vertex>") < s.vertexShader.indexOf("mix( color.g, color.r, uApart )"), "the shade of the shut car and of the open one");
     for (const name of [...f.matchAll(/uniform \w+ (u[A-Z]\w*);/g)].map((x) => x[1])) assert.ok(name in s.uniforms, `${name} has a value`);
   }
 });
@@ -38,7 +39,7 @@ test("the car's surface: the scan and the amber find their places in the library
 test("a damaged part has an amber of its own, everything else is one shared set of numbers", () => {
   const surface = buildSurface(night);
   const a = new THREE.MeshPhysicalMaterial(), b = new THREE.MeshPhysicalMaterial(), c = new THREE.MeshPhysicalMaterial();
-  surface.dress(a, "paint", "bonnet", true); surface.dress(b, "paint", "grille", true); surface.dress(c, "paint", null, true);
+  surface.dress(a, "paint", "bonnet", false); surface.dress(b, "paint", "grille", false); surface.dress(c, "paint", null, false);
   assert.equal(a.customProgramCacheKey(), c.customProgramCacheKey(), "one program for the whole car");
   const [ua, ub, uc] = [a, b, c].map((m) => compiled(m).uniforms);
   surface.amber("bonnet", 0.7);
@@ -47,14 +48,16 @@ test("a damaged part has an amber of its own, everything else is one shared set 
   assert.equal(ua.uScan, uc.uScan);
   surface.scan(1.2, 1);
   assert.deepEqual([ub.uScan.value.x, ub.uScan.value.y], [1.2, 1]);
+  surface.apart(0.4);
+  assert.deepEqual([ua.uApart.value, uc.uApart.value], [0.4, 0.4]);
 });
 
 test("a panel that is only a sheet is drawn from both sides, a closed shell from one", () => {
   const surface = buildSurface(night);
   const m = new THREE.MeshPhysicalMaterial();
-  surface.dress(m, "paint", null, false);
-  assert.equal(m.side, THREE.DoubleSide);
   surface.dress(m, "paint", null, true);
+  assert.equal(m.side, THREE.DoubleSide);
+  surface.dress(m, "paint", null, false);
   assert.equal(m.side, THREE.FrontSide);
 });
 

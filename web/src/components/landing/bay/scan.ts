@@ -30,7 +30,7 @@ function section(parts: Part[]) {
     const at = p.mesh.geometry.getAttribute("position");
     const step = Math.max(1, Math.floor(at.count / 900));
     for (let i = 0; i < at.count; i += step) {
-      v.fromBufferAttribute(at, i).add(p.home);
+      v.fromBufferAttribute(at, i).multiply(p.mesh.scale).add(p.home); // a right-hand part is the left-hand one turned over
       const b = Math.floor(((v.x - x0) / (x1 - x0)) * BINS);
       if (b >= 0 && b < BINS) pts[b].push([v.y, v.z]);
     }

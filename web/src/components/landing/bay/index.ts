@@ -9,7 +9,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { BOT_R, buildBot, type Face } from "./bot";
 import { buildFaceBot } from "./bot-face";
-import { buildCar, CAR_FILE, soundNormals } from "./car";
+import { buildCar, CAR_FILE, CAR_FILE_SMALL, soundNormals } from "./car";
 import { buildCarried } from "./carry";
 import { buildConsole, type Viewer } from "./console";
 import { buildForm } from "./form";
@@ -103,7 +103,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const [carFile, botFile, casefile, casefileHero] = await Promise.all([
-    loader.loadAsync(CAR_FILE),
+    loader.loadAsync(small ? CAR_FILE_SMALL : CAR_FILE),
     faceBot ? Promise.resolve(null) : loader.loadAsync("/landing/bot.glb"),
     new THREE.TextureLoader().loadAsync("/landing/casefile.webp"),
     new THREE.TextureLoader().loadAsync("/landing/casefile-hero.webp"),
@@ -177,7 +177,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   logo.group.traverse((o) => o.layers.set(ABOVE));
   scene.add(logo.group);
   // parts that stand on the floor slide; everything else is in the air and breathes
-  const floats = car.parts.map((p) => !/^(wheel|under)/.test(p.name));
+  const floats = car.parts.map((p) => !/^(wheel|brake|under)/.test(p.name));
 
   // every mesh in the room, once it has its final normals: no point is left without a direction
   scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && g.isBufferGeometry) soundNormals(g); });
@@ -449,14 +449,17 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     room.scan(at, on);
 
     // ── the car comes apart, is keyed, and goes back together
-    let apart = 0;
+    let apart = 0, sum = 0;
     for (let i = 0; i < car.parts.length; i++) {
       const p = car.parts[i];
       const e = apartAt(t, p.lag);
       apart = Math.max(apart, e);
+      sum += e;
       p.mesh.position.copy(p.home).addScaledVector(p.out, e);
       if (floats[i] && time) p.mesh.position.y += Math.sin(wave + p.phase * 0.35) * 0.018 * breath * e;
     }
+    car.open(apart > 0);
+    surface.apart(seg(sum / car.parts.length, 0, 0.5));
     if (car.frame) {
       // inside a closed car nothing is lit: the frame comes out of the dark as the panels leave it, and the windows clear up (below).
       // An older file's frame is a little larger than the shell in places, so that one waits until the panels are well off it
