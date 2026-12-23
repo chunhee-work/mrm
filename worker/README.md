@@ -86,7 +86,7 @@
 - 被放回的核对不会每 2 秒再领一次：同一机构先等 2 秒，每次加倍，最长 60 秒（只记在进程里），其它机构不受影响。原因在 stderr 打一行，并在 `merimen_cred_audit` 写一行 `login_released_<原因>`；同一原因只写一次，不是每个 tick 一行。状态先单独改回 `queued`，审计行之后另写：审计写不进去（例如缺权限）只在 stderr 打一行错误类名，核对照样放回；`login_session_live` 也一样。查法：`SELECT org_id, action, at FROM merimen_cred_audit WHERE action LIKE 'login_released_%' ORDER BY at DESC LIMIT 20;`
 - 一个核对因为我们这边的原因（`offline`、`not_login_page`、`key_mismatch`、`holder_unknown`、`other_account_live`）连续放回 10 分钟，就寄一封邮件到 `WORKER_ALERT_EMAIL`，写明原因；用户不用做事，worker 照样一直试。`no_account` / `shared_chrome` 有自己的「没有 Chrome」邮件。
 
-之后某个案子登录失败（例如用户在 Merimen 改了密码）：该机构的登录标成无效，Phase A / B / checks 暂停，案子状态改为 `waiting_user`，时间线写中英两句。网站在案子页和连接页用当前语言显示横幅。用户重新保存并且核对成功后，暂停的 job 自动回到 `queued`。可选：配置了 `RESEND_API_KEY` 和 `EMAIL_FROM` 时发一封双语邮件，正文里没有密码。
+之后某个案子登录失败（例如用户在 Merimen 改了密码）：该机构的登录标成无效，Phase A / B / checks 暂停，案子状态改为 `waiting_user`，时间线写中英两句。网站在「案件」页（横幅，按钮「修复登录」）和案子页用当前语言说明。用户重新保存并且核对成功后，暂停的 job 自动回到 `queued`。可选：配置了 `RESEND_API_KEY` 和 `EMAIL_FROM` 时发一封双语邮件，正文里没有密码。
 
 ## 数据库连接（`DB_TRANSPORT`）
 

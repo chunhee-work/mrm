@@ -1,13 +1,12 @@
 """Owner 2026-12-05: a second case of one plate waits until the first is finished, and a finished case's customer files leave
 the Mac mini at once."""
 import os
-import re
 import types
 
 from autopilot_worker import loop, mac_phase, mac_plan, pipeline
 from autopilot_worker.db import to_numbered
 from autopilot_worker.pipeline import Outcome
-from autopilot_worker.store import MAY_EXIST, PLATE_AHEAD_SQL, PLATE_BUSY, PgRepo
+from autopilot_worker.store import CREATE_PRESSED_SQL, PLATE_AHEAD_SQL, PLATE_BUSY, PgRepo
 from test_claim import needs_pg, run
 
 ORG = "INSERT INTO organizations (id, name) VALUES ('o1', 'One'), ('o2', 'Two')"
@@ -58,7 +57,7 @@ def test_a_deleted_or_failed_first_case_holds_nothing():
 def test_a_case_whose_create_has_no_known_result_goes_before_the_firms_other_case():
     """Review 2026-12-23: such a case has no Merimen number yet, so it held nobody. The firm's other case of the plate ran up to the create
     guard of phase_a.py, stopped there too, and three days later the guard let it make what may be the second case of one claim."""
-    pressed = mac_phase.PRESSED_LINE
+    pressed = "'create_submitted','Create pressed in Merimen'"
     seed = [ORG,
             "INSERT INTO cases (id, org_id, plate, status, merimen_caseid, created_at) VALUES "
             # a (Create pressed, stopped) and b, the same claim uploaded again; c is another firm's
@@ -72,31 +71,44 @@ def test_a_case_whose_create_has_no_known_result_goes_before_the_firms_other_cas
             # j and k: pressed, both; the first one uploaded goes first
             "('j','o1','P5','phase_a', NULL, now() - interval '1 day'), ('k','o1','P5','phase_a', NULL, now())",
             "INSERT INTO case_events (case_id, step, message) VALUES "
-            f"('a','phase_a','{pressed}'), ('e','create_submitted','Create pressed in Merimen'),"
-            f"('f','phase_a','{pressed}'), ('f','create_cleared','checked in Merimen: no case'), ('h','phase_a','{pressed}'),"
-            "('j','phase_a','Phase A stopped. P5 not created again: an earlier submit of this batch did not report its result'),"
-            f"('k','phase_a','{pressed}')",
+            f"('a',{pressed}), ('e',{pressed}), ('f',{pressed}), ('f','create_cleared','checked in Merimen: no case'), ('h',{pressed}), ('j',{pressed}), ('k',{pressed})",
             "INSERT INTO jobs (id, case_id, step, state, locked_at) SELECT row_number() OVER (ORDER BY id), id, 'phase_a', 'running', now() FROM cases"]
     ids = "abcdefghijk"
     got = run([_ahead(x, ids.index(x) + 1) for x in ids], seed=seed)
     assert got == [[], [["p 1", True]], [], [["P2", True]], [], [], [], [["P4", True]], [], [], [["P5", True]]]
 
 
-def test_the_pressed_create_text_is_the_websites_and_is_still_printed():
-    """One text, two readers: the website never refunds such a case without a warning (case-delete.ts), the worker keeps its plate."""
-    root = os.path.join(os.path.dirname(__file__), "..", "..")
-    with open(os.path.join(root, "web", "src", "lib", "case-delete.ts"), encoding="utf-8") as f:
-        assert re.search(r'export const MAY_EXIST = "([^"]+)"', f.read()).group(1) == MAY_EXIST
-    with open(os.path.join(root, "tools", "batch", "phase_a.py"), encoding="utf-8") as f:
-        printed = f.read() + mac_phase.PRESSED_LINE
-    assert [x for x in MAY_EXIST.split("|") if x not in printed] == []
+@needs_pg
+def test_a_pressed_create_leaves_one_mark_at_the_case_until_somebody_ends_it():
+    """The mark goes out with the outcome, once, and before its event: what reads a case's newest row still finds the stop or the wait there."""
+    rec, job = _Rec(), {"id": 7, "case_id": "c1", "org_id": "o1", "attempts": 9, "step": "phase_a"}
+    stop = "Phase A stopped. STOP: A1 no case in the worklist after the submit: Merimen gave no answer (a case may exist, playbook 02)"
+    for pressed in (True, True, False):
+        PgRepo("", db=rec).apply(job, Outcome("failed", event=stop, create_pressed=pressed, script_lines=["== 3 create"]))
+    send = lambda b: [dict(zip(("sql", "params"), to_numbered(*st))) for st in b]  # noqa: E731
+    look = {"sql": "SELECT step, message FROM case_events ORDER BY id"}
+    PgRepo("", db=rec).create_marks("c1").clear()
+    steps = [x for b in rec.batches[:3] for x in send(b)] + [look] + [dict(zip(("sql", "params"), to_numbered(*rec.calls[0])))] + send(rec.batches[0]) + [look]
+    got = run(steps, seed=[ORG, "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a')"])
+    own, mark, end = ["phase_a", "== 3 create"], ["create_submitted", "Create pressed in Merimen"], ["phase_a", stop]
+    first = [own, mark, end, own, end, own, end]
+    assert got[len(steps) - len(send(rec.batches[0])) - 3] == first
+    assert [r[0] for r in got[-1][len(first):]] == ["create_cleared", "phase_a", "create_submitted", "phase_a"]
+
+
+def test_the_website_reads_the_marks_the_worker_writes():
+    with open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "src", "lib", "case-delete.ts"), encoding="utf-8") as f:
+        src = f.read()
+    for step in ("create_submitted", "create_cleared"):
+        assert f"step = '{step}'" in src and f"'{step}'" in CREATE_PRESSED_SQL
 
 
 class _Rec:
     def __init__(self):
-        self.batches = []
+        self.batches, self.calls = [], []
 
     def execute(self, sql, params=()):
+        self.calls.append((sql, params))
         return []
 
     def batch(self, statements):

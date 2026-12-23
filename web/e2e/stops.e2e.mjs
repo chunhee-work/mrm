@@ -36,6 +36,8 @@ async function seed(plate, status, step, message, o = {}) {
   await db.query(`INSERT INTO cases (id, org_id, plate, status, car_model, insurer, photos_done_at, created_at) VALUES ($1,$2,$3,$4,'Perodua Myvi 1.5 AV (FAKE)','Fake Insurance Bhd',${o.done ? "now() - interval '10 minutes'" : "NULL"}, now() - ($5 || ' minutes')::interval)`, [id, orgId, plate, status, String(60 - n)]);
   await db.query(`INSERT INTO case_files (case_id, kind, blob_url, original_name, size) VALUES ($1,'pdf',$2,'claim_bundle_FAKE.pdf',333000)`, [id, `local:${id}/claim.pdf`]);
   if (step) {
+    // the worker writes the mark of a pressed Create right before the stop, in the same run
+    if (o.pressed) await db.query(`INSERT INTO case_events (case_id, step, message) VALUES ($1,'create_submitted','Create pressed in Merimen')`, [id]);
     await db.query(`INSERT INTO jobs (case_id, step, state, attempts, not_before) VALUES ($1,$2,$3,$4, now() + ($5 || ' minutes')::interval)`, [id, step, o.state ?? "failed", o.tries ?? 3, String(o.wait ?? 0)]);
     if (message) await db.query(`INSERT INTO case_events (case_id, step, message) VALUES ($1,$2,$3)`, [id, step, message]);
   }
@@ -45,7 +47,7 @@ const C = {
   manager: await seed("STP1001", "phase_a", "phase_a", "Phase A stopped. STP1001: Merimen's list has no Manager with the name saved on the Details page: correct the name there, then run the case again"),
   workshop: await seed("STP1002", "phase_a", "phase_a", "Phase A blocked. workshop not matched: Merimen has no workshop named 'Bengkel Fake Satu'"),
   ours: await seed("STP1003", "phase_a", "phase_a", "Phase A stopped. STP1003: createpar2 crashed: Target closed"),
-  check: await seed("STP1004", "phase_a", "phase_a", "Phase A stopped. STP1004 not created again: an earlier submit of this batch did not report its result", { done: true }),
+  check: await seed("STP1004", "phase_a", "phase_a", "Phase A stopped. STP1004 not created again: an earlier submit of this batch did not report its result", { done: true, pressed: true }),
   merimen: await seed("STP1005", "phase_b", "phase_b", "Phase B stopped. Parts and labour could not be ticked (x). Check the Select Parts page in Merimen.", { done: true }),
   late: await seed("STP1008", "phase_b", "phase_b", "Phase B stopped on our side after 9 tries over about 12 hours. STP1008: phase_b.py ended with code 1", { done: true }),
   working: await seed("STP1006", "phase_a", "phase_a", null, { state: "running" }),

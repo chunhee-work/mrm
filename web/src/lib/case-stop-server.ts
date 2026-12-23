@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { classifyStop, STOP_HEAD, STOP_LINE, type Stop } from "./case-stop";
+import { classifyStop, STOP_LINE, type Stop } from "./case-stop";
 
 const rowsOf = <T,>(r: unknown) => (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as T[];
 const PHASES = sql`('phase_a', 'phase_b', 'checks')`;
@@ -26,7 +26,7 @@ type Row = { id: string; step: Stop["step"]; message: string | null; slot: numbe
 export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
   if (!ids.length) return new Map();
   const r = await db.execute(sql`SELECT c.id, j.step,
-      (SELECT e.message || CASE WHEN e.message ~ ${STOP_HEAD} THEN ' ' || COALESCE((SELECT n.message FROM case_events n WHERE n.case_id = c.id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE} AND e.step IS DISTINCT FROM 'photo_model'\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message,
+      (SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE} AND e.step IS DISTINCT FROM 'photo_model'\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message,
       (SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id LIMIT 1) AS slot
     FROM cases c ${newestJob}
     WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${stoppedSql}`);

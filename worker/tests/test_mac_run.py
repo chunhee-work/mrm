@@ -151,11 +151,11 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
         own = mac_plan.private_path(str(out))   # review r11: the planner writes only its private copy; plan() moves it
         assert own in prompt_ and str(out) not in prompt_.replace(own, "")
         os.makedirs(os.path.dirname(own), exist_ok=True)
-        open(own, "w").write("{}")
+        open(own, "w").write('{"CP": []}')
         return R()
 
     ok, note = mac_plan.plan("/b", "BNN6055", runner=writes)
-    assert out.read_text() == "{}"
+    assert out.read_text() == '{"CP": []}'
     assert ok and note.startswith("12 parts")
     ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R(), now=lambda: 4e9)  # the file is older than this run
     assert not ok and "no final plan" in note
@@ -172,11 +172,14 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
     ('{"CP": ["100@A1",], "manual": []}', "no valid JSON ("),                     # one comma too many
     ('{"CP": ["100@A1"], "manual": [["70", "Wheel [16"X6JJ]", "0"]]}', "no valid JSON ("),   # the inch mark of a catalogue label
     ("[]", "no JSON object"),
+    ("{}", 'it has no "CP"'),   # apply_plan.py would take it for an estimate without parts (review 2026-12-23)
+    ('{"BNN6055": {"CP": ["100@A1"], "manual": []}}', 'it has no "CP"'),
     ('{"CP": ["100@A1"], "manual": [{"name": "Bumper Clips"}]}', '"manual" has another form than the brief asks for'),
     ('{"CP": ["100@A1"], "manual": [["70", "Bumper Clips"], ["Bumper Clips"]]}', '"manual" has another form than the brief asks for'),
     ('{"CP": "100@A1"}', '"CP" has another form than the brief asks for'),
     ('{"CP": [], "qty": [["Bumper Clips", 15]]}', '"qty" has another form than the brief asks for'),
     ('{"CP": ["100@A1"], "N": null, "CM": null, "manual": null, "qty": null, "cmt": null, "delete": null}', ""),   # null = empty
+    ('{"CP": null}', ""),   # and no part at all, when the planner says so
 ])
 def test_a_plan_file_step_2_cannot_work_with_is_no_plan(tmp_path, monkeypatch, text, why):
     """review round 2 (2026-12-22): such a file broke apply_plan.py the same way in every try over 12 hours; now the plan is made again."""
@@ -824,6 +827,26 @@ def test_a_later_try_that_fails_too_adds_only_its_last_lines_to_the_timeline(tmp
         o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: run)
         got = [x for x in o.script_lines if x.startswith("== ")]
         assert len(got) == n and got[-1] == "== 29 step"
+
+
+def test_a_later_phase_b_that_puts_itself_back_adds_only_its_last_lines_too(tmp_path):
+    """Its scripts ended clean (code 0, no stop), so it did not count as a failed run: up to 36 rows for each of nine tries."""
+    d = FakeDriver()
+    for d.attempts, n in ((1, 30), (2, mac_phase.AGAIN_LINES)):
+        run = mac_run.MacRun(phase="B", code=0, lines=[f"== {i} step" for i in range(30)], again=True, again_why="the Select Parts page did not load")
+        o = mac_phase.phase_b(_case(merimen_caseid="22549300", merimen_extid="998877", photos_done_at="2026-11-29T10:00:00"), writes=True, driver=d,
+                              base=str(tmp_path / "s"), runner=lambda *a, **k: run)
+        assert o.job_state == "requeue" and "the Select Parts page did not load" in o.event
+        got = [x for x in o.script_lines if x.startswith("== ")]
+        assert len(got) == n and got[-1] == "== 29 step"
+
+
+def test_only_the_run_that_finishes_its_phase_writes_the_notes():
+    """The note count of the 10-case run reads the NOTE rows of the finishing run; a run that was put back said the same ones before it."""
+    run = lambda **k: mac_run.MacRun(phase="B", **{"code": 0, "lines": ["== 1 x", "NOTE BNN6055 a", "NOTE BNN6055 b"], **k})  # noqa: E731
+    assert mac_phase._lines(run(code=1)) == ["== 1 x"] and mac_phase._lines(run(again=True)) == ["== 1 x"]
+    assert mac_phase._lines(run(), notes=["NOTE BNN6055 a"]) == ["== 1 x", "NOTE BNN6055 b"]  # `a` has its own row, `b` is nobody's yet
+    assert mac_phase._lines(run(), notes=[]) == ["== 1 x", "NOTE BNN6055 a", "NOTE BNN6055 b"]
 
 
 def test_a_case_that_is_not_in_merimen_yet_or_a_worker_without_its_chrome_waits_by_itself(tmp_path):
@@ -1829,7 +1852,7 @@ def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
     assert first.ok and first.again and not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
     assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))   # round 16: the next run makes a full plan
     assert first.again_why == "the plan named a part code this case's catalogue does not have"   # also the reason of a stop after the last try
-    assert first.lines[-1].endswith("Phase B runs again by itself with a new plan")
+    assert first.lines[-1].endswith("the next run makes a new plan")
     # owner 2026-12-22 ("never stop and ask user"): the plan made again still names it: apply_plan.py is told to leave that part out
     asked = []
 
@@ -1999,13 +2022,24 @@ def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
         _s.path.remove(root)
 
 
-def test_the_create_pressed_line_is_one_the_website_reads_as_may_exist_r11():
-    """review r11: the Mac path's Create press reaches the website only through this line (case-delete.ts MAY_EXIST)."""
-    import re as _re
+def test_a_create_press_with_no_case_id_back_is_marked_at_the_case_r11(tmp_path):
+    """review r11: phase_a.py keeps the press in the batch folder (create_next_<P>); the website and the firm's other case of the plate read it
+    from the case. Whatever ends the run: a stop, a put-back, a logout, a deploy. Not once the number is known, not for a TEST run."""
+    d = FakeDriver()
+    d.attempts = 1
 
-    from autopilot_worker import mac_phase
+    def go(name, run, *, pressed=True, writes=True, case=None):
+        def runner(batch, plate, **k):
+            if pressed:
+                open(os.path.join(batch, "create_next_BNN6055"), "w").close()
+            return run
+        return mac_phase.phase_a(case or _case(), writes=writes, driver=d, base=str(tmp_path / name), runner=runner)
 
-    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "src", "lib", "case-delete.ts")).read()
-    pat = _re.search(r'export const MAY_EXIST = "([^"]+)"', src).group(1)
-    assert _re.search(pat, mac_phase.PRESSED_LINE, _re.I)
-    assert "pressed = [PRESSED_LINE]" in open(mac_phase.__file__).read()
+    run = lambda **k: mac_run.MacRun(phase="A", **{"code": 1, "lines": [], "stops": ["STOP: BNN6055 no case in the worklist after the submit: x"], **k})  # noqa: E731
+    assert go("stop", run()).create_pressed is True
+    assert go("logout", run(logged_out=True)).create_pressed is True
+    assert go("cut", run(code=-15, stops=[])).create_pressed is True
+    assert go("none", run(), pressed=False).create_pressed is False
+    assert go("made", run(case_id="22549300", ext_id="998877")).create_pressed is False
+    assert go("had", run(), case=_case(merimen_caseid="22549300")).create_pressed is False
+    assert go("test", run(), writes=False).create_pressed is False

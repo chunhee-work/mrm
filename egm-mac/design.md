@@ -238,7 +238,7 @@ Two rules decide (owner: "It all should be automatic, should never stop and ask 
 | 「完成」 | Checks the photo names, presses the button | The press |
 | No Merimen login saved yet, or something is missing on the website's Details page (company, Manager, Adjuster, workshops) or on the signed authorisation that lets us log in for the firm | Completes them | Saving: cases that wait start by themselves |
 | A Manager, Adjuster or workshop name that Merimen's list, once loaded, does not have, or none saved | Corrects it on the website's Details page | Saving: every case of the firm that stopped for it runs again |
-| The Merimen login: password rejected, account locked, a code asked for, or a newly saved login that got no clear answer in 3 checks over about 21 minutes | Saves the login again on the website's Connection page | The login works |
+| The Merimen login: password rejected, account locked, a code asked for, or a newly saved login that got no clear answer in 3 checks over about 21 minutes | Saves the login again under "Fix login" on the website's Cases page | The login works |
 | No credit left when a case is started or its documents are read again | Buys credits | The user starts the case, or presses Read again |
 
 ### Somebody on our side looks at the case
@@ -284,12 +284,11 @@ Until then the case goes on holding its plate.
 - **Phase B estimate:** a press on Select Parts that Merimen did not confirm for the second time; a part that is not on the page although it
   loaded; a part code the catalogue does not have (planned again once, then left out); a row, quantity, comment or price that was not
   written; a price with no exact reference, or from fewer than 5 reference rows (`PRICE CHECK`); a door hinge whose side no photo shows
-  (`HINGE CHECK`); parts an earlier run may have ticked for other photo names when there is no record of it; the findings of the last
-  checks, or that they did not run and why; the planner's doubts.
+  (`HINGE CHECK`); the findings of the last checks, or that they did not run and why; the planner's doubts.
 
 ### What the pages show
 
-A stop is one event line (a long one is stored in two rows and read as one); `web/src/lib/case-stop.ts` sorts it into four kinds. `names`
+A stop is one event line, however long; `web/src/lib/case-stop.ts` sorts it into four kinds. `names`
 and `workshop` show a button to the field to correct. `check` (somebody on our side looks) and `ours` show a sentence and ask for nothing;
 `ours` also offers Try again and Delete once the case is opened. Each missing document is named by its own name. A case that is being
 retried looks like any case that is worked on. A case that waits for another case of its plate says "Queued"; one whose firm's Chrome has

@@ -202,6 +202,8 @@ def _unusable(path: str) -> str:
         return f"no valid JSON ({e})"
     if not isinstance(plan, dict):
         return "no JSON object"
+    if "CP" not in plan:   # {}, or the plan under the plate: apply_plan.py takes a missing key for "nothing to do" (review 2026-12-23)
+        return 'it has no "CP"'
     fits = {**dict.fromkeys(("CP", "N", "R", "CM", "delete"), lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),
             "manual": lambda v: isinstance(v, list) and all(isinstance(x, list) and len(x) > 1 for x in v),   # at least [group, name]
             **dict.fromkeys(("qty", "cmt"), lambda v: isinstance(v, dict))}

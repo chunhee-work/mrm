@@ -120,7 +120,7 @@ EVENT_OTP = "Merimen 需要验证码。请到网站「案件」页，按「修�
 EVENT_OTP_STOP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到网站「案件」页，按「修复登录」重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again under Fix login on the Cases page."
 EVENT_OK = "Merimen 登录已通过，暂停的工作会继续。 / Merimen login succeeded. Paused work will continue."
 # The form was sent VERIFY_TRIES times and the answer could not be read. Not "wrong password": we do not know. Same meaning as the site's own line (w.unknown).
-EVENT_UNKNOWN = "我们试了 3 次，Merimen 都没有明确回复这个登录。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新保存。 / We tried this login 3 times and Merimen gave no clear answer. Check that the user name and password work on Merimen, then save the login again on the Connection page."
+EVENT_UNKNOWN = "我们试了 3 次，Merimen 都没有明确回复这个登录。请先确认用户名和密码在 Merimen 能用，再到网站「案件」页，按「修复登录」重新保存。 / We tried this login 3 times and Merimen gave no clear answer. Check that the user name and password work on Merimen, then save the login again under Fix login on the Cases page."
 
 # A saved login whose answer could not be read is tried again by itself (owner 2026-12-11: "always auto-login until success", 2026-12-15: only a
 # rejected password, a locked account and a code prompt stop it, 2026-12-22: "should never stop and ask user"). This password has never been
@@ -138,7 +138,7 @@ def finish_verify(result: str, tries: int = VERIFY_TRIES) -> dict:
     if result == RESULT_OTP:
         # review 2026-12-18: never 'otp'. No worker code reads a code the user types, so the website showed "checking" for ever and
         # every job of the firm stayed queued with no stop. Same as the re-login path (relogin.py): unknown + blocked + paused, and
-        # saving the login again on the Connection page starts a new check (owner 2026-12-15: a code prompt is a stop)
+        # saving the login again under Fix login on the Cases page starts a new check (owner 2026-12-15: a code prompt is a stop)
         return {"verify_state": RESULT_UNKNOWN, "blocked": True, "pause": True, "resume": False, "event": EVENT_OTP_STOP, "email": "unknown"}
     if result == RESULT_LOCKED:
         return {"verify_state": "locked", "blocked": True, "pause": True, "resume": False, "event": EVENT_LOCKED, "email": "locked"}

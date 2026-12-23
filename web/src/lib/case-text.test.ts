@@ -318,6 +318,8 @@ test("the batch scripts' own lines and notes stay out of the case's log (English
   for (const m of ["Trying again", "Trying again: the details were corrected", "Worker error", "Phase A done by the batch scripts. 照片命名台 ready.", "Phase B stopped on our side after 9 tries over about 12 hours. x",
     "Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."]) assert.ok(!scriptLine("phase_b", m), m);
   for (const step of ["second_check", "read_docs", "photo_model", "upload", "intake"]) assert.ok(!scriptLine(step, "something new"), step);
+  // the marks of a pressed Create (the worker's store.py, or the operator by hand) are read by programs only
+  assert.ok(scriptLine("create_submitted", "Create pressed in Merimen") && scriptLine("create_cleared", "checked in Merimen: no case"));
 });
 
 test("any other long line shows its first sentence only", () => {

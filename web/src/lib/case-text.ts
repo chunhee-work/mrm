@@ -72,8 +72,9 @@ export function eventTr(message: string): EventTr {
 /**
  * A line of the batch scripts themselves (step headings, timings, what the plan counted, the notes about a finished step): English, kept in the
  * case's record for us and never shown on the page. Whatever the user should know has a title above (a test holds every sentence of the worker to that).
+ * The two marks of a pressed Create are for the worker and the delete rule (case-delete.ts), not for the page either.
  */
-export const scriptLine = (step: string, message: string) => /^(?:phase_[ab]|checks)$/.test(step) && !eventTr(message).key;
+export const scriptLine = (step: string, message: string) => /^(?:phase_[ab]|checks|create_submitted|create_cleared)$/.test(step) && !eventTr(message).key;
 
 /** How an activity line stands, for its status mark: done, being worked on, waiting on the user, failed, or just a note. */
 export type EventKind = "ok" | "work" | "wait" | "fail" | "note";

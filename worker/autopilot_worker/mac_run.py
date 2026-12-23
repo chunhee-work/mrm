@@ -1092,7 +1092,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     if why:
         applied.again, applied.again_why = True, why
         applied.stops = [x for x in applied.stops if "STOP: " not in x]
-        applied.lines.append(f"{why}: Phase B runs again by itself" + (" with a new plan" if no_code else ""))
+        applied.lines.append(f"{why}: the next run " + ("makes a new plan" if no_code else "applies the plan again"))
     elif went and not no_code:
         # it ran to its end, and what did not land will not land the next time either (a part code not on the page, a row Merimen stores in
         # other words). Applied again it would tick back what a person removed and add the manual row once more -> the next 完成 of these
@@ -1100,8 +1100,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if not clean:
             applied.notes.insert(0, f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker "
                                     "went on: check the estimate before submitting")
+        shutil.copyfile(copy, done_plan)   # first: the mark says that this file is the plan of the finished estimate
         _write(done_mark, names)
-        shutil.copyfile(copy, done_plan)
     if done_branch is False and not applied.again and os.environ.get("FINISH", "1") != "1":
         applied.notes.append(f"{plate}: {_FINISH_OFF}")
     if done_branch and applied.code != 0 and not cut and not any("ended with code" in x or " crashed: " in x for x in applied.stops):

@@ -30,7 +30,7 @@ from .jobs import MAX_TRIES, tried
 # ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
 TIMELINE_HEADERS = 4
 TIMELINE_LINES = 36
-AGAIN_LINES = 8  # of a later try that failed too: the case page shows the newest 100 rows; the whole output stays in <batch>/logs/
+AGAIN_LINES = 8  # of a later try that did not go through either: the case page reads the newest 500 rows; the whole output stays in <batch>/logs/
 NOTE_LINES = 24  # inside TIMELINE_LINES: the rows of _note_rows
 _KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \(|.*(?:LABOUR NOT TICKED|planned but not on the page))")
 
@@ -930,11 +930,12 @@ def _to_check(notes: list[str]) -> str:
     return f" {len(notes)} to check in Merimen before submitting, one line each." if notes else ""
 
 
-def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None, notes=()) -> list[str]:
+def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None, notes=None) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8.
-    # `notes` have their own rows (_note_rows), so the script's line that says the same goes
-    lines = [x for x in run.lines if x not in notes]
-    if not run.ok and (getattr(driver, "attempts", None) or 1) > 1:
+    # `notes` have their own rows (_note_rows), so the script's line that says the same goes. None = the run did not finish its phase: none of
+    # its NOTE lines is kept, the run that finishes says them again (review 2026-12-23)
+    lines = [x for x in run.lines if (not x.startswith("NOTE ") if notes is None else x not in notes)]
+    if (run.again or not run.ok) and (getattr(driver, "attempts", None) or 1) > 1:
         return [mac_run.no_vendor(x)[:EVENT_MAX] for x in lines[-AGAIN_LINES:]]
     keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-limit:]
     room = limit - len(keep)
@@ -966,9 +967,6 @@ def phase_a(case: dict, **k):
 
 def phase_b(case: dict, **k):
     return _with_odo(case, _phase_b(case, **k))
-
-
-PRESSED_LINE = "Create was pressed in Merimen and no case id came back: a Merimen case may exist"
 
 
 def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
@@ -1041,13 +1039,11 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
                 json.dump(now, f)
         except OSError:
             pass
-    # review r11: phase_a.py keeps its Create press in the batch folder (create_submitted_<P>); with no case id back, the case says
-    # so in its events, which the website reads (case-delete.ts MAY_EXIST: never deleted with a refund, the pop-up warns)
-    pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
-        and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) \
-        and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}")) else []   # r12: Next was really pressed (phase_a.py next_pressed)
-    head, room = [prep, rules_line] + pressed + ([odo] if odo else []) + guesses, TIMELINE_LINES - len(guesses) - len(pressed)
-    common = dict(script_lines=head + _lines(run, room, driver), browser_minutes=_minutes(run), **ids)
+    # phase_a.py keeps its Create press in the batch folder (create_next_<P>: Next was really pressed, next_pressed()). With no case id back the
+    # store leaves the mark `create_submitted` at the case: the website warns before a delete, and the firm's other case of the plate waits
+    pressed = writes and not run.case_id and not case.get("merimen_caseid") and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}"))
+    head, room = [prep, rules_line] + ([odo] if odo else []) + guesses, TIMELINE_LINES - len(guesses)
+    common = dict(script_lines=head + _lines(run, room, driver), browser_minutes=_minutes(run), create_pressed=pressed, **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (gone := _chrome_gone(driver, case, port, run, "A", common)):

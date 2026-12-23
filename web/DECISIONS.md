@@ -345,8 +345,11 @@ Added in the third review round (2026-12-23):
   side. Every save raises `case_photos.version`, so no new column was needed.
 - **The step window ticks what the scripts say is done** (their own last lines), for a finished phase too. While Phase A runs it stays on its first
   Merimen steps, because the batch scripts write their lines at the end.
-- **A stop over 400 characters stands in two rows** of `case_events`, written in one transaction. The stop mail, the first page and the activity log
-  read them as one line. Cutting the text lost the reason.
+- **A stop is one row of `case_events`, however long** (up to 2,000 characters). It used to be cut at 400, which lost the reason, and for a day it
+  stood in two rows that the stop mail, the first page and the activity log had to put together again. Other long lines are still cut into rows.
+- **A pressed Create without a case number is a mark, not a sentence:** the worker writes one row with the step `create_submitted` beside the outcome
+  of the run. Whether a case may be deleted (`case-delete.ts`) and whether the plate is held (`store.py`) read that step; only a row
+  `create_cleared`, written by hand after a look in Merimen, ends it. Before, both searched the stop's English words.
 - **Report texts wait for the Manager and Adjuster lists** (up to 20 s). The Save on that tab posts the whole report form; sent before the lists were
   there, the report lost both names. When they never come nothing is saved: the step is done once more, then a note.
 - **One broken Chrome never holds the other firms.** The worker tries to start it as long as cases wait and never closes one that hangs (`CLAUDE.md`,

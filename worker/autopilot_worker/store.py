@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
-from .case_lines import event_rows
+from .case_lines import EVENT_MAX, event_rows
 
 SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
-from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_HEAD, STOP_LINE, TOUCH_SQL,
+from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, STOP_LINE, TOUCH_SQL,
                    backoff_seconds, claim_params, max_tries, tried)
 from .login_page import VERIFY_TRIES, VERIFY_WAITS
 from .pipeline import Outcome
@@ -21,16 +22,24 @@ VERIFY_WAIT_SQL = "CASE login_attempts " + " ".join(f"WHEN {i} THEN interval '{i
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); its own count of these is only for the log
 LOST_WINDOW = "6 hours"
 
-# Create was pressed for the case in Merimen and no case id came back, word for word MAY_EXIST of web/src/lib/case-delete.ts (a test pins
-# it): phase_a.py's two STOP lines and mac_phase.PRESSED_LINE. A later create_cleared row (the operator found nothing in Merimen) ends it
-MAY_EXIST = "not created again: an earlier submit|no case in the worklist after the submit|Create was pressed in Merimen and no case id came back"
+# Create was pressed in Merimen for the case (%s, twice) and no case id is known: a row of the step `create_submitted`, one at a time. A later
+# `create_cleared` row ends it: Merimen refused the form, or the operator found nothing in Merimen. web/src/lib/case-delete.ts reads the same two
+# steps (a test pins them): such a case is never refunded without the warning that Merimen may hold one
+CREATE_PRESSED_SQL = """
+INSERT INTO case_events (case_id, step, message)
+SELECT %s, 'create_submitted', 'Create pressed in Merimen'
+WHERE NOT EXISTS (
+  SELECT 1 FROM case_events s WHERE s.case_id = %s AND s.step = 'create_submitted'
+    AND NOT EXISTS (SELECT 1 FROM case_events c WHERE c.case_id = s.case_id AND c.step = 'create_cleared' AND c.id > s.id))
+RETURNING id
+"""
 
 
 def _plate_turn(x: str) -> str:
     """Whose turn it is among the open cases of one plate: 0 = it has its Merimen case, 1 = Create was pressed for it and nobody knows yet
     whether a case was made, 2 = neither."""
     return (f"(CASE WHEN {x}.merimen_caseid IS NOT NULL THEN 0 WHEN EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = {x}.id"
-            f" AND (e.step = 'create_submitted' OR e.message ~* '{MAY_EXIST}')"
+            " AND e.step = 'create_submitted'"
             " AND NOT EXISTS (SELECT 1 FROM case_events n WHERE n.case_id = e.case_id AND n.step = 'create_cleared' AND n.id > e.id)) THEN 1 ELSE 2 END)")
 
 
@@ -505,15 +514,15 @@ class PgRepo:
         return [(str(r[0]), str(r[1])) for r in rows if r and r[0]]
 
     def stop_lines(self) -> list[tuple[int, str, str, str]]:
-        """(event id, case, step, line) of the newest stop of the last 3 days of each case whose step is given up, for the stop mail
-        (alerts.py). A line over 400 characters stands in two rows with only its lead in the first (case_lines.event_rows, STOP_HEAD):
-        the next row is put behind it, as the website does."""
+        """(event id, case, step, line) of the newest stop of the last 3 days of each case whose newest Merimen step is given up, for the
+        stop mail (alerts.py). Its failed job stays when a new 完成 or new files make a newer one (Try again uses the same row): that case runs
+        again or is done, so its old stop is not mailed as one that waits (web/src/lib/case-stop-server.ts reads the newest job too)."""
         rows = self.db.execute(
-            "SELECT DISTINCT ON (e.case_id) e.id, e.case_id, e.step, e.message || CASE WHEN e.message ~ %s THEN ' ' ||"
-            " coalesce((SELECT n.message FROM case_events n WHERE n.case_id = e.case_id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END"
+            "SELECT DISTINCT ON (e.case_id) e.id, e.case_id, e.step, e.message"
             " FROM jobs j JOIN cases c ON c.id = j.case_id JOIN case_events e ON e.case_id = j.case_id AND e.step = j.step"
-            " WHERE j.state = 'failed' AND j.step IN ('phase_a', 'phase_b', 'checks') AND c.deleted_at IS NULL"
-            " AND e.at > now() - interval '3 days' AND e.message ~ %s ORDER BY e.case_id, e.id DESC", (STOP_HEAD, STOP_LINE))
+            " WHERE j.state = 'failed' AND j.step IN ('phase_a', 'phase_b', 'checks') AND c.deleted_at IS NULL AND c.status <> 'done'"
+            " AND NOT EXISTS (SELECT 1 FROM jobs n WHERE n.case_id = j.case_id AND n.id > j.id AND n.step IN ('phase_a', 'phase_b', 'checks'))"
+            " AND e.at > now() - interval '3 days' AND e.message ~ %s ORDER BY e.case_id, e.id DESC", (STOP_LINE,))
         return sorted((int(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows)
 
     def _chrome_work(self, ws_gate: str, mac: bool, same_car: str = SAME_CAR) -> dict[str, object]:
@@ -717,7 +726,12 @@ class PgRepo:
         # a same-plate wait is asked every 2 min for as long as the other case is open: its line is written once, not each time
         once = (" AND NOT EXISTS (SELECT 1 FROM case_events e1 WHERE e1.case_id = %s AND e1.message = %s"
                 " AND e1.id = (SELECT max(e2.id) FROM case_events e2 WHERE e2.case_id = %s))") if outcome.error in (PLATE_BUSY, SESSION_WAIT) else ""
-        for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
+        if outcome.create_pressed:  # before `event`: a stop stays the newest row of its case
+            st.append((CREATE_PRESSED_SQL, (job["case_id"], job["case_id"])))
+        event = (outcome.event or "").strip()
+        # a long event is cut into rows between its step lines (plan #178 §4), in order. A line that ends the step (STOP_LINE) stays ONE row,
+        # however long: the website and the stop mail read from that row why the case stands
+        for row in [event[:EVENT_MAX]] if re.match(STOP_LINE, event) else event_rows(event):
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")" + once,
                 (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1] + ((job["case_id"], row, job["case_id"]) if once else ()),
@@ -1096,17 +1110,7 @@ class PgRepo:
                 # its own insert for this case (a second runner then gets an empty answer and never reaches Next)
                 res = db.batch([
                     ("SELECT pg_advisory_xact_lock(113, hashtext(%s))", (case_id,)),
-                    (
-                        """
-                        INSERT INTO case_events (case_id, step, message)
-                        SELECT %s, 'create_submitted', 'Create pressed in Merimen'
-                        WHERE NOT EXISTS (
-                          SELECT 1 FROM case_events s WHERE s.case_id = %s AND s.step = 'create_submitted'
-                            AND NOT EXISTS (SELECT 1 FROM case_events c WHERE c.case_id = s.case_id AND c.step = 'create_cleared' AND c.id > s.id))
-                        RETURNING id
-                        """,
-                        (case_id, case_id),
-                    ),
+                    (CREATE_PRESSED_SQL, (case_id, case_id)),
                 ])
                 return bool(len(res) > 1 and res[1])
 

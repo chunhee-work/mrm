@@ -16,13 +16,6 @@ export const notDeleted = isNull(schema.cases.deletedAt);
  * in Merimen may be deleted too: only our copy is hidden, nothing is sent to Merimen. Never `done`; never while a read (`reading`) or a
  * worker job (`running`) is on it. Queued and paused jobs do not block: they are cancelled with the delete.
  */
-/** review r11: the Mac scripts' Phase A (production) records a Create press in its batch folder, not as a create_submitted event;
- * its stop sentences say so instead (phase_a.py): such a case may exist in Merimen. */
-// review r12: only this case's own sentences (phase_a.py's two STOP lines, mac_phase.py PRESSED_LINE), never the sibling stop
-// "another website case pressed Create for this plate" (that case made nothing) or the "not created again" info lines. A later
-// create_cleared row (the admin found nothing in Merimen) clears it, as for create_submitted.
-export const MAY_EXIST = "not created again: an earlier submit|no case in the worklist after the submit|Create was pressed in Merimen and no case id came back";
-const notCleared = (m: string) => `AND NOT EXISTS (SELECT 1 FROM case_events x WHERE x.case_id = ${m}.case_id AND x.step = 'create_cleared' AND x.id > ${m}.id)`;
 export const FAULT_LINE = "Worker error"; // = WORKER_ERROR in worker/autopilot_worker/jobs.py (loop.py crash, lease give-up); both sides pin it in a test
 
 /**
@@ -42,7 +35,6 @@ export const faultedSql = (c = sql.raw("c")) => sql`EXISTS (SELECT 1 FROM case_e
   AND NOT (e.step = 'photo_model' AND (${c}.merimen_caseid IS NOT NULL
     OR EXISTS (SELECT 1 FROM case_events s WHERE s.case_id = ${c}.id AND s.step = 'create_submitted'
       AND NOT EXISTS (SELECT 1 FROM case_events x WHERE x.case_id = s.case_id AND x.step = 'create_cleared' AND x.id > s.id))
-    OR EXISTS (SELECT 1 FROM case_events m WHERE m.case_id = ${c}.id AND m.message ~* ${MAY_EXIST} ${sql.raw(notCleared("m"))})
     OR EXISTS (SELECT 1 FROM jobs j2 WHERE j2.case_id = ${c}.id AND j2.step IN ('phase_a', 'phase_b') AND j2.created_at >= e.at))))`;
 /** SQL: something works on the case now: a document read, or a worker job. */
 export const busySql = (c = sql.raw("c")) => sql`(${c}.status = 'reading' OR EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.state = 'running'))`;
@@ -79,9 +71,7 @@ export async function createPendingIds(ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
   const r = await db.execute(sql`SELECT DISTINCT s.case_id AS id FROM case_events s WHERE s.step = 'create_submitted'
     AND s.case_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
-    AND NOT EXISTS (SELECT 1 FROM case_events x WHERE x.case_id = s.case_id AND x.step = 'create_cleared' AND x.id > s.id)
-    UNION SELECT DISTINCT m.case_id AS id FROM case_events m WHERE m.message ~* ${MAY_EXIST} ${sql.raw(notCleared("m"))}
-    AND m.case_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
+    AND NOT EXISTS (SELECT 1 FROM case_events x WHERE x.case_id = s.case_id AND x.step = 'create_cleared' AND x.id > s.id)`);
   return new Set(rowsOf<{ id: string }>(r).map((x) => x.id));
 }
 

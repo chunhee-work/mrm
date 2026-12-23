@@ -112,6 +112,7 @@ class Outcome:
     summary: str | None = None  # the playbook 09 completion line, written as its own timeline row after `event`
     created: str | None = None  # the create line of the run that made the case (car model, guesses): its own row, before `event`
     script_lines: list[str] | None = None  # WORKER_MAC_SCRIPTS: what the Mac batch scripts printed for the case, one timeline row each, before `event`
+    create_pressed: bool = False  # Create was pressed in Merimen and no case id is known: the store leaves the mark `create_submitted`, once, before `event`
     stale_event: str | None = None  # with require_snapshot: written instead of `event` when 完成 or the names changed meanwhile
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome

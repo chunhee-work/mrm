@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { classifyStop, joinStops, OUR_STOP, STOP_HEAD, STOP_LINE, stopHref, stopSay } from "./case-stop";
+import { classifyStop, OUR_STOP, STOP_LINE, stopHref, stopSay } from "./case-stop";
 import { DICTS } from "./i18n";
 
 const TRIES = "9 tries over about 12 hours";
@@ -96,19 +96,6 @@ test("the worker's own reason comes along for us, without the phase in front", (
   assert.equal(classifyStop("Phase B stopped. XX1: finish.py crashed: boom", "phase_b").note, "XX1: finish.py crashed: boom");
   assert.equal(classifyStop("Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2)", "phase_a").note, "STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2)");
   assert.equal(classifyStop(NOW[0][0], "phase_a").note, undefined);
-});
-
-test("a stop that stands in two rows is one line again (case_lines.event_rows cuts at 400 characters); nothing else is joined", () => {
-  const at = new Date("2026-12-23T04:00:00Z"), later = new Date("2026-12-23T04:00:01Z");
-  const row = (message: string, o: { at?: Date; step?: string } = {}) => ({ id: 0, at: o.at ?? at, step: o.step ?? "phase_a", message });
-  const said = (rows: ReturnType<typeof row>[]) => joinStops(rows).map((r) => r.message);
-  const why = "STOP: XX1 not created: workshop not matched: ACME MOTOR SDN BHD";
-  assert.deepEqual(said([row("== 1 create"), row("Phase A stopped."), row(why), row("Trying again", { at: later })]), ["== 1 create", `Phase A stopped. ${why}`, "Trying again"]);
-  assert.equal(classifyStop(said([row("Phase A stopped."), row(why)])[0], "phase_a").kind, "workshop"); // alone, the first row reads as our side
-  assert.deepEqual(said([row(`Phase A stopped on our side after ${TRIES}.`), row("XX1: boom")]), [`Phase A stopped on our side after ${TRIES}. XX1: boom`]);
-  for (const kept of [[row("Phase A stopped."), row("Trying again", { at: later })], [row("Phase A stopped."), row("Worker error", { step: "photo_model" })], // another write, another step
-    [row(`Phase A stopped. ${why}`), row("NOTE XX1: check")], [row("Phase A done by the batch scripts. x"), row("NOTE XX1: check")], [row("Phase A stopped.")], []]) assert.deepEqual(joinStops(kept), kept);
-  for (const [line] of [...NOW, ...BEFORE]) assert.doesNotMatch(line, new RegExp(STOP_HEAD), line); // a whole stop is never taken for the first half of one
 });
 
 test("lines that are not a stop are not found by the list query", () => {

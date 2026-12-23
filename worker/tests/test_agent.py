@@ -107,7 +107,7 @@ def test_secret_stores_outside_the_working_folder_are_denied_by_absolute_path(mo
     d = agent.deny("/opt/mrm-rules")
     for rule in ("Read(~/mrm-bot/session_*.txt)", "Read(//**/session_base.txt)", "Read(//**/Cookies)", "Read(//**/Login Data)",
                  "Read(//workspace/apc/tools/start-worker.sh)", "Read(//etc/mrm-worker.env)", "Read(~/.ssh/**)",
-                 "Read(~/.claude/.credentials.json)", "Read(~/.config/gh/**)", "Read(//var/lib/aw/**)", "Read(//proc/**)"):
+                 "Read(~/.claude/.credentials.json)", "Read(~/.config/gh/**)", "Read(//var/lib/aw/**)", "Read(//proc/**)", "Read(//System/Volumes/**)"):
         assert rule in d, rule
 
 

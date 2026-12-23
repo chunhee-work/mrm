@@ -54,12 +54,13 @@ test("not a stop: still running, queued again, done, a missing document, a photo
   assert.equal(stops.size, 0);
 });
 
-test("a stop over 400 characters stands in two rows: its reason is read from the second one", opts, async () => {
+test("a stop is read from its own row, however long, and a row written after it changes nothing", opts, async () => {
   const { m, db, schema } = await kit();
   for (const lead of ["Phase A stopped.", "Phase A stopped on our side after 9 tries over about 12 hours."]) {
-    const c = await mk({ message: lead });
-    await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: "XX1: createpar2_sinar.mjs crashed: boom" });
-    assert.deepEqual((await m.stopsOf([c.id])).get(c.id), { kind: "ours", step: "phase_a", retry: true, note: "XX1: createpar2_sinar.mjs crashed: boom" }, lead);
+    const c = await mk({ message: `${lead} XX1: createpar2_sinar.mjs crashed: ${"boom ".repeat(300)}` });
+    await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: "XX1: NOTE something else" });
+    const s = (await m.stopsOf([c.id])).get(c.id);
+    assert.deepEqual({ ...s, note: s?.note?.slice(0, 40) }, { kind: "ours", step: "phase_a", retry: true, note: "XX1: createpar2_sinar.mjs crashed: boom " }, lead);
   }
 });
 
@@ -154,11 +155,9 @@ test("a Details save runs a name stop again even when no name changed, and finds
   assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 0, held: 0 });
 });
 
-test("a reason too long for one line is read from the next line; a Details save says how many cases wait for the hourly limit", opts, async () => {
+test("a workshop stop with a long reason; a Details save says how many cases wait for the hourly limit", opts, async () => {
   const { m, db, schema, eq } = await kit();
-  // the worker cuts an event over 400 letters at a full stop: "Phase A stopped." and the reason on the line after it
-  const c = await mk({ message: "Phase A stopped." });
-  await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: "STOP: workshop not matched -> ['XX1 FILL ws=no rep=']" });
+  const c = await mk({ message: `Phase A stopped. STOP: workshop not matched -> ['${"XX1 FILL ws=no rep= ".repeat(40)}']` });
   const s = (await m.stopsOf([c.id])).get(c.id);
   assert.equal(s?.kind, "workshop");
   for (let i = 0; i < 4; i++) {

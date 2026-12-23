@@ -42,6 +42,7 @@ DENY = [
     "Read(**/session_base.txt)", "Edit(**/session_base.txt)", "Write(**/session_base.txt)",
     "Read(**/.env)", "Read(**/.env.*)", "Bash(printenv*)", "Bash(env)", "Bash(env *)",
     "Read(**/session_*.txt)", "Edit(**/session_*.txt)", "Write(**/session_*.txt)", "Read(//proc/**)",
+    "Read(//System/Volumes/**)",   # macOS: the same files once more, under /System/Volumes/Data/Users/... (review 2026-12-23)
     "Read(~/.config/gh/**)", "Read(**/.git-credentials)", "Read(**/.netrc)",
     # egm r3: the logged-in Chrome profiles (cookie and login stores), the CLI's own login, SSH keys, the worker's env file
     "Read(**/Cookies)", "Read(**/Cookies-journal)", "Read(**/Login Data)", "Read(**/Login Data-journal)", "Read(**/Local State)",
