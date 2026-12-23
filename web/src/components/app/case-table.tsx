@@ -8,7 +8,7 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
-import { systemBusy } from "@/lib/case-steps";
+import { systemBusy, WAIT_SAY, type ChromeWait } from "@/lib/case-steps";
 import { stopSay, type Stop } from "@/lib/case-stop";
 
 /** One case as the first page and the table need it. */
@@ -37,7 +37,7 @@ export type CaseRow = {
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
   again?: boolean; // a step of ours failed and its next try comes by itself (a document read, or a Merimen step from the third try on): "Trying again by itself"
   check?: boolean; // a finished case with notes of the worker: the closed list says to look at them before submitting (case-notes-server.ts)
-  chromeWait?: "full" | "broken" | "car"; // plan #254: its Merimen step waits (worker busy with other accounts / cannot open the Chrome now / an earlier case of the same car in another account)
+  chromeWait?: ChromeWait; // its Merimen step waits: for a Chrome (plan #254) or for another case of the same car (WAIT_SAY)
 };
 
 const REFRESH_MS = 20_000;
@@ -111,13 +111,13 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
       if (!r.deskTotal) return wait(t(alone ? "list.s.photosAddAlone" : "list.s.photosAdd"));
       return wait(r.deskConfirm ? t(alone ? "list.s.photosN" : "dash.d.photosN", { n: String(r.deskConfirm), total: String(r.deskTotal) }) : t(alone ? "list.s.photosPress" : "dash.d.photosPress", { total: String(r.deskTotal) }));
     }
-    if (r.stop) return wait(t(stopSay(r.stop)));
-    if (r.canDelete) return wait(t("ev.w.error"));
+    if (r.stop) return calm(t(stopSay(r.stop))); // ours: it asks the user for nothing
+    if (r.canDelete) return calm(t("ev.w.error"));
     // review r12: a Chrome wait comes before "checking", as on the first page (home.tsx useAct)
     if (r.again && !r.chromeWait) return calm(t("list.s.again"));
     if (r.status === "checking" && !r.chromeWait) return calm(t(alone ? "list.s.checkingAlone" : "list.s.checking"));
     if (!r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
-    return calm(t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen"));
+    return calm(t(r.chromeWait ? WAIT_SAY[r.chromeWait] : alone ? "list.s.merimenAlone" : "list.s.merimen"));
   };
 
   return (

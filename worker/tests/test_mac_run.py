@@ -280,6 +280,7 @@ def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(
 
 @pytest.mark.parametrize("say", [
     "BNN6055 MODEL NOT IN MERIMEN'S LIST: the RC says \"{}\", the closest TOYOTA was used (Vios 2019): check the model in Merimen before submitting",
+    "NOTE BNN6055: the car model is not certain: the RC says \"{}\", the closest was used (Vios 2019): check the model in Merimen before submitting",
     "NOTE BNN6055: the at-fault insurer '{}' was entered as Lonpac Insurance Bhd, a second check reads AIG Malaysia: check it in Merimen before submitting",
     "NOTE BNN6055: the Liberty branch for '{}' was entered as Johor, a second check reads Klang Valley: check it in Merimen before submitting"])
 def test_what_step_1_doubts_is_told_until_the_run_that_makes_the_case_and_kept_from_then_on(tmp_path, say):
@@ -1880,8 +1881,8 @@ def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
 
 def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     """The website shows every timeline row `NOTE …` of a finished case to the person who submits (web/src/lib/case-notes.ts): a script
-    prints the tag only for them (labour_table.py, the second check of phase_a.py step 1), and then it is counted and carried over like the other
-    notes."""
+    prints the tag only for them (labour_table.py, and step 1 of phase_a.py: an uncertain car model, its second check), and then it is counted
+    and carried over like the other notes."""
     line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
     run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
     assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)
@@ -1890,7 +1891,7 @@ def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
     tagged = [f.name for d in ("batch", "step2", "naming-desk", "mrm-bot") for f in sorted((tools / d).iterdir())
               if f.suffix in (".py", ".mjs") and not f.name.startswith("test_")
               for l in f.read_text(encoding="utf-8").splitlines() if re.search(r"""(print|console\.log|return|=>)\s*\(?\s*f?["'`]\s*NOTE """, l)]
-    assert tagged == ["phase_a.py", "apply_plan.py"]
+    assert tagged == ["phase_a.py", "phase_a.py", "apply_plan.py"]
 
 
 def test_a_photo_name_our_rules_never_use_is_kept_and_noted_never_a_stop(tmp_path):

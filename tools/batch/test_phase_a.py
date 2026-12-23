@@ -334,6 +334,9 @@ class Model(unittest.TestCase):
         self.assertEqual(self.main("TOYOTA", "TOYOTA / NEW VI0S 1.5G", cc="1496", body="4 DR SALOON", year="2020"), "wl.mjs")
         self.assertEqual((self.veh["modelValue"], self.veh["modelStatus"]), ("11", "CLOSEST")); self.assertIn("AAA1: closest match (name) Vios 2019", self.out)
         self.assertNotIn("STOP", self.out); self.assertNotIn("NOT IN MERIMEN'S LIST", self.out)
+        note = '   NOTE AAA1: the car model is not certain: the RC says "TOYOTA / NEW VI0S 1.5G", the closest was used (Vios 2019 To 2023 4 Dr Sal 1.5 G (A) [01/19-12/23]): check the model in Merimen before submitting\n'
+        self.assertIn(note, self.out)
+        self.main("TOYOTA", "TOYOTA / NEW VI0S 1.5G", worker=False, cc="1496", body="4 DR SALOON", year="2020"); self.assertNotIn("NOTE", self.out)      # the Mac: its car-model report says it
 
     def test_a_car_merimen_does_not_list_takes_the_option_that_fits_best_and_says_so(self):
         self.assertEqual(self.main("TOYOTA", "TOYOTA / FORTUNER 2.4 VRZ", cc="2393", body="PICKUP", year="2018"), "wl.mjs")

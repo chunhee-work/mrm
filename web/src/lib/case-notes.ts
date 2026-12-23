@@ -1,8 +1,9 @@
-// What the worker tried on a case and could not do, in plain words for the person who submits it in Merimen (owner 2026-12-22: "It all
-// should be automatic should never stop and ask user"; 2026-11-30: "never fail or skip silently"). None of these stops the case.
-// The worker writes one timeline row per note beside the finished step, `NOTE <plate>: <what>` (mac_phase.py _note_rows), in the English of
-// the script that said it. Each sentence gets a short line in the reader's language here; case-notes.test.ts holds every sentence and
-// checks that the script still prints those words. No server code: the closed case page and the timeline share it.
+// What nobody could settle about a case, in plain words for the person who submits it in Merimen (owner 2026-12-22: "It all should be
+// automatic should never stop and ask user"; 2026-11-30: "never fail or skip silently"). None of these stops the case. Two kinds of rows:
+// - what the worker tried and could not do: one row per note beside the finished step, `NOTE <plate>: <what>` (mac_phase.py _note_rows);
+// - what a second look at the documents reads another way (the website's second-check.ts and jev-checks.ts, the worker's jev_pages.py).
+// They are stored in the English of the code that said them. Each sentence gets a short line in the reader's language here; case-notes.test.ts
+// holds every sentence and checks that the code still says those words. No server code: the closed case page and the timeline share it.
 import type { Tr } from "./case-text";
 
 /** One thing to look at: `parts` are the names it is about, so two rows that say the same are shown as one line. */
@@ -33,7 +34,28 @@ const list: Rule[2] = (_, s) => ({ parts: listed(s) });
 const part: Rule[2] = (m) => ({ parts: [m[1].trim()] });
 const one = (name: string): Rule[2] => () => ({ parts: [name] });
 
-/** The first rule that fits says it. */
+/** Rows of a second look at the documents: they carry no NOTE tag. */
+const STR = String.raw`"(?:[^"\\]|\\.)*"`; // JSON.stringify
+/** A field's label as the second reading writes it (second-check.ts CHECK_FIELDS), without its name in the scripts. */
+export const fieldName = (s: string) => s.replace(" (collType)", "").replace(/^./, (x) => x.toUpperCase());
+const READ: Rule[] = [
+  [new RegExp(`^Please check (.+?): first read "", check read (${STR}) \\((.+)\\)$`), "note.readEmpty", (m) => ({ vars: { what: fieldName(m[1]), b: unquote(m[2]), doc: m[3] } })],
+  [new RegExp(`^Please check (.+?): first read (${STR}), check read (${STR}) \\((.+)\\)$`), "note.read", (m) => ({ vars: { what: fieldName(m[1]), a: unquote(m[2]), b: unquote(m[3]), doc: m[4] } })],
+  [/^(.+?) was empty in the first read; filled from the check read \((.+?)\), the check read was unsure of it: please look$/, "note.readFilled", (m) => ({ vars: { what: fieldName(m[1]), doc: m[2] } })],
+  [/^Jev check: at-fault insurer "(.*)": Jev says (.*), our rules say (.*)$/, "ev.jevAt", (m) => ({ vars: { text: m[1], jev: m[2], mine: m[3] } })],
+  [/^Jev check: client insurer "(.*)": Jev says (.*), our rules say (.*)$/, "ev.jevCli", (m) => ({ vars: { text: m[1], jev: m[2], mine: m[3] } })],
+  [/^Jev check: Liberty branch for "(.*)": Jev says (.*), our rules say (.*)$/, "ev.jevBranch", (m) => ({ vars: { place: m[1], jev: m[2], mine: m[3] } })],
+  [/^Jev check: no RC page found in the files$/, "ev.jevNoRc"],
+  [/^Jev check: no our insurance page found in the files$/, "ev.jevNoIns"],
+  [/^Jev check: no I-SEARCH page found in the files$/, "ev.jevNoIsearch"],
+  [/^Jev check: no our police report page found in the files$/, "ev.jevNoReport"],
+  [/^Jev check: no Keputusan page found in the files$/, "ev.jevNoKep"],
+  [/^Jev check: RC model "(.*)" not seen on the RC card by Jev$/, "ev.jevRcModel", (m) => ({ vars: { v: m[1] } })],
+  [/^Jev check: RC cc "(.*)" not seen on the RC card by Jev$/, "ev.jevRcCc", (m) => ({ vars: { v: m[1] } })],
+  [/^Jev check: RC registration date "(.*)" not seen on the RC card by Jev$/, "ev.jevRcDate", (m) => ({ vars: { v: m[1] } })],
+];
+
+/** Rows with the NOTE tag. The first rule that fits says it. */
 const RULES: Rule[] = [
   [/^(\d+) more to check: look over the whole estimate/, "note.more", (m) => ({ vars: { n: m[1] } })],
   // the photos in Merimen (mac_run.py _photos_off, naming.py)
@@ -57,7 +79,8 @@ const RULES: Rule[] = [
   [/^REPORT FIELD GUESSED: (.+?)(?: \(left empty.*)?$/, "note.reportGuessed", (m) => ({ vars: { what: m[1] } })],
   [/^the car's colour could not be read from the photos/, "note.colour"],
   [/^MODEL NOT IN MERIMEN'S LIST: the RC says "(.*?)", the closest .+? was used \((.+)\): check the model/, "note.model", (m) => ({ vars: { rc: m[1], used: m[2] } })],
-  // the second look at the insurers and the Liberty branch: the website's own words for the same finding (case-text.ts)
+  [/^the car model is not certain: the RC says "(.*?)", the closest was used \((.+)\): check the model/, "note.modelClose", (m) => ({ vars: { rc: m[1], used: m[2] } })],
+  // the second look at the insurers and the Liberty branch as they went into Merimen: the same words as for the website's own look (READ)
   [/^the at-fault insurer '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevAt", (m) => ({ vars: { text: m[1], mine: m[2], jev: m[3] } })],
   [/^the client insurer '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevCli", (m) => ({ vars: { text: m[1], mine: m[2], jev: m[3] } })],
   [/^the Liberty branch for '(.+?)' was entered as (.+?), a second check reads (.+?): check it/, "ev.jevBranch", (m) => ({ vars: { place: m[1], mine: m[2], jev: m[3] } })],
@@ -119,21 +142,23 @@ function note(message: string): Note | null {
     const text = message.replace(GUESS, "").replace(/\bJev /, "").replace(/: check it(?=\)?$)/, "");
     return { key: "note.guess", parts: [/^\d+ more, in the case data$/.test(text) ? "…" : text] };
   }
-  if (!NOTE.test(message)) return null;
-  const s = message.replace(NOTE, "").trim();
-  for (const [re, key, more] of RULES) {
+  const tagged = NOTE.test(message), s = tagged ? message.replace(NOTE, "").trim() : message;
+  for (const [re, key, more] of tagged ? RULES : READ) {
     const m = s.match(re);
     if (m) return { key, ...more?.(m, s) };
   }
-  return { key: "note.other", vars: { text: s.length > 200 ? `${s.slice(0, 199).trimEnd()}…` : s } }; // a sentence nobody mapped yet
+  return !tagged ? null : { key: "note.other", vars: { text: s.length > 200 ? `${s.slice(0, 199).trimEnd()}…` : s } }; // a sentence nobody mapped yet
 }
 
-/** The rows of a case as short lines: the same thing said about several parts is one line with all their names, and rows that are no note are left out. */
+/**
+ * The rows of a case as short lines: the same thing said about several parts is one line with all their names, and rows that are no note are
+ * left out. A case has one at-fault insurer, one Liberty branch, one RC: what a second look (`ev.jev…`) says about it is shown once, the first row wins.
+ */
 export function notesTr(messages: string[]): Tr[] {
   const out = new Map<string, Note>();
   for (const n of messages.map(note)) {
     if (!n) continue;
-    const id = n.parts ? n.key : JSON.stringify([n.key, n.vars]);
+    const id = n.parts || n.key.startsWith("ev.jev") ? n.key : JSON.stringify([n.key, n.vars]);
     const have = out.get(id);
     if (have?.parts) have.parts.push(...n.parts!);
     else if (!have) out.set(id, n);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { eventTr, eventKind, isWorkerStop, docKey, failTr, READ_AGAIN, userFixable, ZIP_WHY, badFileName, zipRefunded } from "./case-text";
+import { eventTr, eventKind, isWorkerStop, docKey, failTr, READ_AGAIN, scriptLine, userFixable, ZIP_WHY, badFileName, zipRefunded } from "./case-text";
 import { DICTS } from "./i18n";
 
 test("B09 events: every stored sentence maps to a key that exists in EN, 中文 and BM", () => {
@@ -249,6 +249,45 @@ test("every sentence mac_phase.py and loop.py can put on a case has a title: a n
     .map((s) => s.replace("{LOST_EVENT}", "Merimen logged out during Phase").replace(/\{tried\([^}]*\}/, "9 tries over about 12 hours").replace(/^\{[^}]*\}/, "NCH5773").replaceAll("{phase}", "A").replace(/\{(side|_[^}]*)\}/g, "").replace(/\{[^}]*\}/g, "x"));
   assert.ok(found.length >= 20, `found ${found.length}`);
   for (const line of found) assert.ok(eventTr(line).key, line);
+});
+
+test("every sentence the website's own read puts on a case has a title: never raw English on a Chinese page", () => {
+  const src = (f: string) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
+  const SC = "second-check.ts", RD = "read-docs.ts", CF = "case-fixes.ts", SN = "scan-case.ts";
+  const rows: [string, string, string, string][] = [ // the file, its words there, the line on the case, what the user reads (what the read doubts: case-notes.test.ts)
+    [SC, "was empty in the first read; filled from the check read (${f.doc})", "claimant phone was empty in the first read; filled from the check read (police report)", "Claimant phone: taken from police report"],
+    [SC, "the first read left the owner empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: the first read left the owner empty; the check read of the I-SEARCH says "900101115555", used (the same number as the driver's)`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
+    [SC, " is the driver's number or empty; the check read of the ${f.doc} says ", `at-fault owner NRIC / company no.: first read "900101115555" is the driver's number or empty; the check read of the I-SEARCH says "1234567-X", used`, "At-fault owner NRIC / company no.: taken from I-SEARCH"],
+    [SC, "Chain collision: claim against ", "Chain collision: claim against TAX9985, police blamed DCD4004 (playbook 01)", "Chain collision: the claim is against TAX9985, the car that hit ours. The police blamed DCD4004"],
+    [SC, "Second check: the deciding call did not finish for ", "Second check: the deciding call did not finish for 2 field(s); the first read is kept, please look at them", "The documents were read once: the second look did not finish"],
+    [SC, " cannot be changed after the case is saved and the first read fails the code check, so the case waits for a clearer ", "at-fault plate cannot be changed after the case is saved and the first read fails the code check, so the case waits for a clearer police result", "At-fault plate: too unclear to go on, a clearer police result is needed"],
+    [SC, "At-fault plate set to ${page}, the plate on the JPJ SEARCH page (first read ", `At-fault plate set to TAX9985, the plate on the JPJ SEARCH page (first read ""); no Keputusan in the bundle (playbook 01)`, "At-fault plate TAX9985, taken from the JPJ SEARCH page"],
+    [SC, "No police result (Keputusan) but a JPJ SEARCH page: at-fault = ", "No police result (Keputusan) but a JPJ SEARCH page: at-fault = TAX9985, not pending; police report no., date, time and place from our client's own police report (playbook 01, owner 2026-12-10)", "No Keputusan in the files: the car on the JPJ SEARCH page is the one at fault (TAX9985)"],
+    [SC, `"the JPJ SEARCH plate"}, not pending; `, "No police result (Keputusan) but a JPJ SEARCH page: at-fault = the JPJ SEARCH plate, not pending; police report no., date, time and place from our client's own police report (playbook 01, owner 2026-12-10)", "No Keputusan in the files: the car on the JPJ SEARCH page is the one at fault (?)"],
+    [RD, "Second check skipped: the reader named no pages to look at", "Second check skipped: the reader named no pages to look at", "The documents were read once: the second look did not finish"],
+    [RD, "Second check skipped: it could not run", "Second check skipped: it could not run", "The documents were read once: the second look did not finish"],
+    [CF, "${who} insurer written as Merimen names it", "at-fault insurer written as Merimen names it", "At-fault insurer written the way Merimen names it"],
+    [SN, "Photo names made again: the documents name another car model", "Photo names made again: the documents name another car model", "Photo names made again: the documents name another car model"],
+    [SN, "Photo model started while the documents are read", "Photo model started while the documents are read", "Naming the photos started while the documents are read"],
+  ];
+  for (const [file, words, line, want] of rows) {
+    assert.ok(src(file).includes(words), `${file} no longer says: ${words}`);
+    const got = show(line);
+    assert.deepEqual([got.head, got.sub, eventKind(line)], [want, "", "note"], line);
+    for (const l of ["en", "zh", "ms"] as const) assert.ok(show(line, l).head && !/[{}]/.test(show(line, l).head), `${l} ${line}`);
+  }
+  // a new sentence in the read needs a line above, or in case-notes.test.ts when it is something to check
+  assert.deepEqual([SC, RD, CF].map((f) => src(f).match(/\b(?:notes|changes)\.push\(/g)?.length), [8, 4, 1]);
+});
+
+test("the batch scripts' own lines stay out of the case's log; what has a title, a note and every other step stay in it", () => {
+  const own = ["== 5 Adjuster Report", "Rules: 5d314a4", "Prepared: files 2 s (3 fetched, 0 already here), case folder 1 s", "Step 2 plan: head-start plan used (no names changed after Phase A)",
+    "Odometer photo read a second time (agent cost US$0.01)", "BNN6055: OK  TOTAL RM9,120.50", `BNN6055 kept the N/R already ticked: ["R Door"]`, "BNN6055: closest match (name) Vios 2019; also close: Vios 2014"];
+  for (const m of own) for (const step of ["phase_a", "phase_b", "checks"]) assert.ok(scriptLine(step, m), `${step} ${m}`);
+  for (const m of ["Trying again", "Trying again: the details were corrected", "Worker error", "Phase A done by the batch scripts. 照片命名台 ready.", "Phase B stopped on our side after 9 tries over about 12 hours. x",
+    "Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "NOTE BNN6055: final check: NO PRICE Bonnet", "NOTE BNN6055: a sentence nobody mapped yet",
+    "Guessed: colour White (from the photo, Jev 83% sure)", "Step 2 plan to check: price Grille Clips 3 rows", `BNN6055 LABOUR NOT TICKED (Merimen took it off, check): ["N Bonnet"]`]) assert.ok(!scriptLine("phase_b", m), m);
+  for (const step of ["second_check", "read_docs", "photo_model", "upload", "intake"]) assert.ok(!scriptLine(step, "something new"), step);
 });
 
 test("any other long line shows its first sentence only", () => {

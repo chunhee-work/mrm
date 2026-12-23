@@ -1005,7 +1005,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     odo = _photo_cost.pop(str(case.get("id") or ""), "")
     guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
     # kept for the Phase B ready event (mac_run.phase_b reads phase_a_notes_<P>.json): every report field Phase A had to guess, a car model
-    # Merimen does not list and an insurer or branch the second check reads otherwise, on every outcome and never shrunk, because a later run
+    # that is only the closest and an insurer or branch the second check reads otherwise, on every outcome and never shrunk, because a later run
     # finds the field filled, the case made with that model, and cannot say it again (review r18; a run before the create picks them again);
     # and what the last whole run could not
     # put into Merimen in two tries (run.left). Never a test run's (r19)
@@ -1014,7 +1014,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         kept = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
     except (OSError, ValueError, TypeError):
         kept = []
-    locked = lambda n: "MODEL NOT IN MERIMEN" in n or ", a second check reads " in n  # noqa: E731  (what the create puts in for good: model, insurer, branch)
+    locked = lambda n: "MODEL NOT IN MERIMEN" in n or "the car model is not certain" in n or ", a second check reads " in n  # noqa: E731  (what the create puts in for good: model, insurer, branch)
     guess = lambda n: "REPORT FIELD GUESSED" in n or locked(n)  # noqa: E731
     now = kept if not writes else (list(dict.fromkeys([n for n in kept if guess(n) and (made or not locked(n))]
                                                       + [n for n in run.notes if guess(n)]))

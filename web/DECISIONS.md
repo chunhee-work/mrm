@@ -295,6 +295,12 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Notes are data:** one `NOTE` line per finding beside the finished event. The closed case page lists them ("Check before you submit") with
   the planner's doubts, the labour lines Merimen did not keep and, last, one line of what we worked out ourselves. Only the notes put
   "Check first" on the closed list, for 7 days. A failure inside our own scripts is not a note.
+- **Doubts of the read are notes too:** what a second look at the documents reads another way (`Please check …` of the last read, `Jev check: …`) and a
+  car model that is only the closest are listed on the closed case page and put "Check first" on its line, like the worker's own notes. Before, they
+  stood only on the timeline of the open case, which the person who submits never sees. One line per insurer, the newest answer.
+- **The batch scripts' own lines stay out of the user's log** (`scriptLine`): rows of the steps phase_a, phase_b and checks without a title in our
+  words (`== 5 …`, `Prepared: …`) say nothing to a user and were raw English on a Chinese page. They stay in the database and in the worker's log.
+- **A case that waits for another case of its plate** says so on its line, also while the worker sleeps.
 - **Stop kinds are four** (`case-stop.ts`): names, workshop, check, ours. A stop the user can mend is the button of the line. Any other stop is
   a calm sentence after the user's own jobs, with "Try again" only in the opened line. A `check` stop (a possible second case) has no button:
   the "close case" button of 2026-12-18 has its own plan.

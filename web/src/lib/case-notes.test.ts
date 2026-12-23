@@ -33,6 +33,7 @@ const ROWS: [string, string, string, string][] = [
   ["tools/mrm-bot/reportpar.mjs", "REPORT FIELD GUESSED: ", "NOTE BNN6055 REPORT FIELD GUESSED: Body Type, Transmission (left empty, Merimen required it: the first option was picked, check in Merimen)", "Adjuster Report: not in the documents, so the first choice was picked: Body Type, Transmission"],
   [M + "mac_phase.py", "the car's colour could not be read from the photos", "NOTE BNN6055: the car's colour could not be read from the photos: check it in the Adjuster Report before submitting", "Adjuster Report: the car's colour could not be told from the photos"],
   [B + "phase_a.py", "MODEL NOT IN MERIMEN'S LIST: the RC says ", "NOTE BNN6055 MODEL NOT IN MERIMEN'S LIST: the RC says \"E.MAS 7\", the closest PROTON was used (Exora 1.6 (A) [2009-2023]): check the model in Merimen before submitting", "Car model: the RC says E.MAS 7. Merimen's list does not have it, so the closest was used: Exora 1.6 (A) [2009-2023]"],
+  [B + "phase_a.py", "the car model is not certain: the RC says ", "NOTE BNN6055: the car model is not certain: the RC says \"TOYOTA / NEW VI0S 1.5G\", the closest was used (Vios 2019 To 2023 4 Dr Sal 1.5 G (A) [01/19-12/23]): check the model in Merimen before submitting", "Car model: not certain. The RC says TOYOTA / NEW VI0S 1.5G, the closest in Merimen's list was used: Vios 2019 To 2023 4 Dr Sal 1.5 G (A) [01/19-12/23]"],
   [B + "phase_a.py", " was entered as ", "NOTE BNN6055: the at-fault insurer 'LONPAC INS' was entered as Lonpac Insurance Bhd, a second check reads Liberty General Insurance: check it in Merimen before submitting", 'Please double-check the at-fault insurer "LONPAC INS": a second check reads it as Liberty General Insurance, our rules read Lonpac Insurance Bhd.'],
   [B + "phase_a.py", ", a second check reads ", "NOTE BNN6055: the client insurer 'TUNE' was entered as AIG Malaysia, a second check reads none of Merimen's insurers: check it in Merimen before submitting", 'Please double-check our client\'s insurer "TUNE": a second check reads it as none of Merimen\'s insurers, our rules read AIG Malaysia.'],
   [B + "phase_a.py", "Liberty branch for '", "NOTE BNN6055: the Liberty branch for 'JALAN AMPANG, KUALA LUMPUR' was entered as Johor, a second check reads Klang Valley: check it in Merimen before submitting", 'Please double-check the Liberty branch for "JALAN AMPANG, KUALA LUMPUR": a second check says Klang Valley, our rules say Johor.'],
@@ -108,6 +109,18 @@ const ROWS: [string, string, string, string][] = [
   [N + "sync_check.py", "has a photo but no estimate row", "NOTE BNN6055: ADD?    'Fog Lamp Front LH' has a photo but no estimate row", "Not on the estimate yet: Fog Lamp Front LH"],
   [N + "sync_check.py", "no photo any more, still selected", "NOTE BNN6055: final check: REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet', 'Bonnet Hinge']", "On the estimate, but no photo shows it: Bonnet, Bonnet Hinge"],
 ];
+// what a second look at the documents reads another way: rows without the tag, of the website (steps second_check, jev_check) and of the worker (jev_check)
+const W = "web/src/lib/", ASK = "Please check ${f.label}: first read ${JSON.stringify(a)}, check read ${JSON.stringify(b)} (${where})";
+const READS: [string, string, string, string][] = [
+  [W + "second-check.ts", ASK, `Please check at-fault plate: first read "DCD4004", check read "DCD4O04" (police result)`, `At-fault plate: we used "DCD4004", a second look reads "DCD4O04" (police result)`],
+  [W + "second-check.ts", ASK, String.raw`Please check claim type (collType): first read "KFK", check read "\"OD\", KFK" (our policy)`, `Claim type: we used "KFK", a second look reads ""OD", KFK" (our policy)`],
+  [W + "second-check.ts", ASK, `Please check claimant phone: first read "", check read "0123456789" (police report)`, `Claimant phone: not found at first, a second look reads "0123456789" (police report)`],
+  [W + "second-check.ts", ", the check read was unsure of it: please look", "JPJ log book no. was empty in the first read; filled from the check read (RC), the check read was unsure of it: please look", "JPJ log book no.: hard to read (RC), check it"],
+  [W + "jev-checks.ts", 'insurer "${t.text}": Jev says ', `Jev check: at-fault insurer "LONPAC INS": Jev says Liberty General Insurance, our rules say Lonpac Insurance Bhd`, `Please double-check the at-fault insurer "LONPAC INS": a second check reads it as Liberty General Insurance, our rules read Lonpac Insurance Bhd.`],
+  [W + "jev-checks.ts", 'Liberty branch for "${place}": Jev says ', `Jev check: Liberty branch for "JALAN AMPANG": Jev says Klang Valley, our rules say Johor`, `Please double-check the Liberty branch for "JALAN AMPANG": a second check says Klang Valley, our rules say Johor.`],
+  [M + "jev_pages.py", "Jev check: no {DOC_WORDS[doc]} page found in the files", "Jev check: no RC page found in the files", "A second check found no RC (JPJ ownership certificate) page in the files. Please check the files."],
+  [M + "jev_pages.py", "not seen on the RC card by Jev", `Jev check: RC cc "1,496" not seen on the RC card by Jev`, `Please double-check the engine capacity (cc) on the RC: a second check does not see "1,496" there.`],
+];
 // not notes: lines of the timeline that only the closed case page repeats
 const LINES: [string, string, string, string][] = [
   [S + "tick_check.py", "LABOUR NOT TICKED (Merimen took it off, check)", "BNN6055 LABOUR NOT TICKED (Merimen took it off, check): [\"N Front Pillar Outer RH\"]", "Labour lines Merimen did not keep: N Front Pillar Outer RH"],
@@ -122,7 +135,7 @@ const LINES: [string, string, string, string][] = [
 test("every note of the worker is one short line in plain words, and the script still prints those words", () => {
   const src = new Map<string, string>();
   const read = (f: string) => src.get(f) ?? (src.set(f, readFileSync(new URL(`../../../${f}`, import.meta.url), "utf8")), src.get(f)!);
-  for (const [file, words, row, want] of [...ROWS, ...LINES]) {
+  for (const [file, words, row, want] of [...ROWS, ...READS, ...LINES]) {
     assert.ok(read(file).includes(words), `${file} no longer prints: ${words}`);
     const lines = notesTr([row]);
     assert.deepEqual(lines.map(say), [want], row);
@@ -130,12 +143,12 @@ test("every note of the worker is one short line in plain words, and the script 
     for (const l of LANGS) assert.ok((DICTS[l] as Record<string, string>)[lines[0].key], `${l} ${lines[0].key}`);
   }
   // no text is left without a rule
-  const used = new Set([...ROWS, ...LINES].map(([, , row]) => notesTr([row])[0].key).concat("note.other"));
+  const used = new Set([...ROWS, ...READS, ...LINES].map(([, , row]) => notesTr([row])[0].key).concat("note.other"));
   assert.deepEqual(Object.keys(DICTS.en).filter((k) => k.startsWith("note.") && !used.has(k)), []);
 });
 
 test("the timeline says a note in the same words, whole, as a plain note", () => {
-  for (const [, , row, want] of [...ROWS, ...LINES]) {
+  for (const [, , row, want] of [...ROWS, ...READS, ...LINES]) {
     const { key, vars, sub, raw } = eventTr(row);
     assert.equal(translate("en", key, vars), want, row);
     assert.ok(!raw && !sub?.length && eventKind(row) === "note", row);
@@ -161,6 +174,15 @@ test("the same thing said about several parts is one line with all their names; 
     "The last check did not run: look over the whole estimate",
   ]);
   assert.deepEqual(notesTr([]), []);
+  // the second look at the insurers is done by the website and by the worker: one line for one insurer, the first one given
+  assert.deepEqual(notesTr([
+    "NOTE BNN6055: the at-fault insurer 'LONPAC INS' was entered as Lonpac Insurance Bhd, a second check reads Liberty General Insurance: check it in Merimen before submitting",
+    `Jev check: at-fault insurer "LONPAC INS": Jev says AIG Malaysia, our rules say Lonpac Insurance Bhd`,
+    `Jev check: client insurer "TUNE": Jev says -, our rules say AIG Malaysia`,
+  ]), [
+    { key: "ev.jevAt", vars: { text: "LONPAC INS", mine: "Lonpac Insurance Bhd", jev: "Liberty General Insurance" } },
+    { key: "ev.jevCli", vars: { text: "TUNE", mine: "AIG Malaysia", jev: "-" } },
+  ]);
 });
 
 test("a row cut at 400 characters ends with …, and a sentence nobody mapped is shown as it is, without the tag and the plate", () => {

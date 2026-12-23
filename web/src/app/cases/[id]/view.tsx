@@ -37,6 +37,7 @@ export type CaseDetail = {
   photos: number;
   facts: { owner: string; policyNo: string | null; policeReport: string | null; accidentAt: string | null; atFaultPlate: string | null; atFaultInsurer: string | null } | null;
   events: { at: string; message: string }[];
+  hold?: string | null; // the system's turn, and nothing runs now: the text that says why
   stale: boolean; // reading, but the last read died or failed on our side: the server starts it again by itself
   cred?: Cred | null;
   credConfigured?: boolean;
@@ -140,6 +141,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
   const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? (!c.cred?.complete ? "pf.needTitle" : loginLine(c.cred)) : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  const hold = yourTurn || merimenAsk || c.status === "naming" ? null : c.hold; // the photos are named meanwhile, a login the user must mend is said first
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")
@@ -244,9 +246,9 @@ export default function CaseView({ c }: { c: CaseDetail }) {
     // A: one line of what is happening now, one line of what comes next, and the button when it is the user's turn
     <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-band"}`} role="status" data-testid="case-next">
       <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-[3px]">{yourTurn ? <span aria-hidden="true" className="block h-[10px] w-[10px] rounded-full bg-amber" /> : Busy()}</span>
+        <span className="mt-[3px]">{yourTurn || hold ? <span aria-hidden="true" className={`block h-[10px] w-[10px] rounded-full ${yourTurn ? "bg-amber" : "bg-mute"}`} /> : Busy()}</span>
         <div className="min-w-0">
-          <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{t(nowKey!)}</p>
+          <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg" data-testid="case-now">{t(hold || nowKey!)}</p>
           {nextKey && <p className="mt-1 text-[14px] text-mute">{t(nextKey)}</p>}
           {!yourTurn && !merimenAsk && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
         </div>
@@ -298,7 +300,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         <div role="status" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-hair bg-ambertint px-5 py-4 sm:px-8" data-testid="ml-banner">
           <div className="min-w-0">
             <p className="text-[16px] font-semibold leading-snug text-fg">{t(c.cred && c.cred.complete ? "w.banner" : "pf.needTitle")}</p>
-            <p className="mt-1 text-[14.5px] leading-snug text-fg/80 [text-wrap:pretty]">{t("pf.needSub")}</p>
+            {!c.cred?.complete && <p className="mt-1 text-[14.5px] leading-snug text-fg/80 [text-wrap:pretty]">{t("pf.needSub")}</p>}
           </div>
           <Link href="/details" className="btn-primary !h-11">{t("pf.edit")}</Link>
         </div>

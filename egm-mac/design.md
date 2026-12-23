@@ -130,7 +130,7 @@ lane 1 = 5, 6, 12, head start, 7; lane 2 = 9, 8, 10, 11. Step 12 waits for step 
 
 | Step | Work | If it does not go through |
 |---|---|---|
-| 1 | Car model | Goes on with the closest option of Merimen's list; a guess across model families is a note. A make Merimen does not list stops the case, a model list that did not load puts the job back (see "What stops a case") |
+| 1 | Car model | Goes on with the closest option of Merimen's list and says so in a note. A make Merimen does not list stops the case, a model list that did not load puts the job back (see "What stops a case") |
 | 2 | Photo model | Nothing to do: job 3 did it |
 | 3 | Create the case. The scripts write the mark `create_submitted_*` before the submit and `create_next_*` right before Next is pressed | See "What stops a case" |
 | 4 | Read the case's two Merimen numbers from the worklist, or take the ones the create printed | See "What stops a case" |

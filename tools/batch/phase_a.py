@@ -609,6 +609,9 @@ def main():
                         if res.get("basis") == "facts":   # another car's catalogue and price: it must be seen at the end too (the worker's ready note)
                             print(f"   {p} MODEL NOT IN MERIMEN'S LIST: the RC says \"{v.get('rcModel', '')}\", the closest {v['make']} was used "
                                   f"({res.get('closest_text')}): check the model in Merimen before submitting")
+                        elif WORKER:   # nobody there sees the car-model report with its ⚠️ (playbook 12 rule 9)
+                            print(f"   NOTE {p}: the car model is not certain: the RC says \"{v.get('rcModel', '')}\", the closest was used "
+                                  f"({res.get('closest_text')}): check the model in Merimen before submitting")
                 v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.

@@ -8,13 +8,16 @@ const opts = { skip: local ? false : "needs a local Postgres" };
 const READY = "Ready to submit in Merimen by hand (Phase B done by the batch scripts).";
 let seq = 0;
 
-/** one finished case; each run is one write of the worker, so its rows share their time */
-async function mk(...runs: string[][]) {
+/** one finished case; each run is one write, so its rows share their time. A row is the worker's (phase_b), or [step, message] of the website's read */
+async function mk(...runs: (string | [string, string])[][]) {
   const { db, schema } = await import("../src/db");
   const tag = `${Date.now()}_${++seq}`, orgId = `org_cn_${tag}`, id = `cn_${tag}`;
   await db.insert(schema.organizations).values({ id: orgId, name: "T" });
   await db.insert(schema.cases).values({ id, orgId, plate: "BNN6055", status: "done" } as never);
-  for (const [i, rows] of runs.entries()) await db.insert(schema.caseEvents).values(rows.map((message) => ({ caseId: id, step: "phase_b", message, at: new Date(Date.now() - 60_000 * (runs.length - i)) })) as never);
+  for (const [i, rows] of runs.entries()) {
+    const at = new Date(Date.now() - 60_000 * (runs.length - i)); // taken once: the rows of one run share it to the millisecond
+    await db.insert(schema.caseEvents).values(rows.map((r) => ({ caseId: id, step: typeof r === "string" ? "phase_b" : r[0], message: typeof r === "string" ? r : r[1], at })) as never);
+  }
   return id;
 }
 
@@ -46,4 +49,31 @@ test("a clean last run asks for nothing and is not marked in the list, also with
   assert.deepEqual(await checksOf(none), []);
   assert.equal((await toCheck([clean, doubts, none])).size, 0);
   assert.equal((await toCheck([])).size, 0);
+});
+
+test("what a second look at the documents reads another way is listed on the finished case and marks it in the list, also when the worker's run was clean", opts, async () => {
+  const { checksOf, toCheck } = await import("../src/lib/case-notes-server");
+  const read: [string, string] = ["read_docs", "Reading documents"];
+  const plate = (b: string): [string, string] => ["second_check", `Please check at-fault plate: first read "DCD4004", check read "${b}" (police result)`];
+  const jev = (says: string): [string, string] => ["jev_check", `Jev check: at-fault insurer "LONPAC INS": Jev says ${says}, our rules say Lonpac Insurance Bhd`];
+  const guess = "Guessed: labour type 4 DR|SALOON (from the model)";
+  const id = await mk(
+    [read], [plate("DCD4O0A")], [jev("AIG Malaysia")],      // the first read: what it doubted was read again
+    [read], [plate("DCD4O04"), ["second_check", "claimant phone was empty in the first read; filled from the check read (police report)"]], [jev("Liberty General Insurance")],
+    [guess, "Phase A done by the batch scripts. 照片命名台 ready."],
+    [["jev_check", "Jev check: no RC page found in the files"]],
+    ["NOTE BNN6055: final check: NO PRICE Bonnet", `${READY} 1 to check in Merimen before submitting, one line each.`],
+  );
+  assert.deepEqual(await checksOf(id), [
+    { key: "note.price", vars: { parts: "Bonnet" } },
+    { key: "ev.jevNoRc" },
+    { key: "ev.jevAt", vars: { text: "LONPAC INS", jev: "Liberty General Insurance", mine: "Lonpac Insurance Bhd" } }, // one line for one insurer: the newest answer
+    { key: "note.read", vars: { what: "At-fault plate", a: "DCD4004", b: "DCD4O04", doc: "police result" } },
+    { key: "note.guess", vars: { parts: "labour type 4 DR|SALOON (from the model)" } },
+  ]);
+  const clean = await mk([read], [plate("DCD4O04")], [READY]);
+  const settled = await mk([read], [plate("DCD4O04")], [read], [["second_check", "At-fault plate set to TAX9985, the plate on the JPJ SEARCH page (first read \"\"); no Keputusan in the bundle (playbook 01)"]], [READY]);
+  assert.deepEqual((await checksOf(clean)).map((x) => x.key), ["note.read"]);
+  assert.deepEqual(await checksOf(settled), []);
+  assert.deepEqual([...(await toCheck([id, clean, settled]))].sort(), [id, clean].sort());
 });

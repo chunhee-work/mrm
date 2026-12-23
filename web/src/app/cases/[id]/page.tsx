@@ -24,7 +24,10 @@ import { credKeyReady } from "@/lib/crypto/merimen-cred";
 import { timelineFor } from "@/lib/screenshots/server";
 import { missingRelation } from "@/lib/ext/worker-gate";
 import { notDeleted } from "@/lib/case-delete";
-import { stopsOf } from "@/lib/case-stop-server";
+import { stopsOf, tryingAgain } from "@/lib/case-stop-server";
+import { chromeWaitIds } from "@/lib/ext/chrome-wait";
+import { WAIT_SAY } from "@/lib/case-steps";
+import { scriptLine } from "@/lib/case-text";
 import { checksOf } from "@/lib/case-notes-server";
 
 /** R4-B04: the tab says which case it is ("WXY9999 · Case · Autopilotclaim"), so several open cases can be told apart.
@@ -73,8 +76,9 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     if (stop) redirect(`/dashboard?open=${encodeURIComponent(id)}`); // r9: the case's own window opens there
   }
 
-  // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order
-  const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
+  // oldest first; rows written in one transaction share `at`, so the id keeps their order. A run of the worker writes up to some 75 rows, most of them
+  // the scripts' own, which the page leaves out (scriptLine): enough rows are read that the log still reaches back to the upload
+  const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(500)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
   const [ph] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
   // Self-heal, so no case waits forever: a dead read, or one that failed on our side and has waited, is started again, and a case that never
@@ -95,7 +99,11 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   const [same] = c.plate ? await db.select({ n: sql<number>`count(*)::int` }).from(schema.cases).where(and(eq(schema.cases.orgId, orgId), eq(schema.cases.plate, c.plate), sql`${schema.cases.id} <> ${id}`, notDeleted)) : [];
   const ws = await caseSlot(id);
   const wsList = await orgWorkshops(orgId);
+  // why nothing runs just now although it is the system's turn, as on the first page: another case of the car or a Chrome comes first, or the next try does
+  const wait = (await chromeWaitIds(orgId, [id])).get(id);
+  const again = await tryingAgain([id]).catch((e) => { console.error("try again flag failed", id, e); return new Set<string>(); });
   const detail: CaseDetail = {
+    hold: wait === "plate" ? "ev.w.samePlate" : wait ? WAIT_SAY[wait] : again.has(id) ? "list.s.again" : null,
     sameCount: Number(same?.n ?? 0),
     createdAt: c.createdAt.toISOString(),
     id: c.id,
@@ -122,7 +130,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     },
     desk: dk ? { total: Number(dk.total), confirm: Number(dk.confirm), edited: Number(dk.edited), doneAt: c.photosDoneAt ? c.photosDoneAt.toISOString() : null } : null,
     photoPlan: plan ? { mode: plan.mode, action: plan.action, upload: plan.would.upload ?? 0, relabel: plan.would.relabel ?? 0, reorder: plan.would.reorder ?? 0 } : null,
-    events: events.map((e) => ({ at: e.at.toISOString(), message: e.message })),
+    events: events.filter((e) => !scriptLine(e.step, e.message)).slice(-100).map((e) => ({ at: e.at.toISOString(), message: e.message })),
     stale: stale || (c.status === "reading" && readWaits(c.error)),
     cred: await credView(orgId),
     credConfigured: credKeyReady(),

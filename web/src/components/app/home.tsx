@@ -16,7 +16,7 @@ import { bucketOf, OPEN_BUCKETS, type Bucket } from "./status";
 import { stopHref, stopSay, type Stop } from "@/lib/case-stop";
 import { StepHeads, StepTrack } from "./case-steps";
 import type { CaseRow } from "./case-table";
-import { DESK_WAITS, systemBusy } from "@/lib/case-steps";
+import { DESK_WAITS, systemBusy, WAIT_SAY } from "@/lib/case-steps";
 import ProfileCard, { useServerCred, type Cred } from "./profile-card";
 import NewCasePick from "./new-case-pick";
 import NewCaseForm from "@/app/cases/new/form";
@@ -95,10 +95,11 @@ function StopGo({ r, stop, wide, relist }: { r: CaseRow; stop: Stop; wide?: bool
  */
 function StopCard({ r, stop, relist, onNames, onDelete }: { r: CaseRow; stop: Stop; relist: () => void; onNames?: () => void; onDelete?: () => void }) {
   const { t, lang } = useT();
+  const red = !!stop.field; // the user's to mend; a stop on our side asks for nothing
   return (
     <div data-testid="home-stop-card">
-      <div className="rounded-[14px] border border-[#dc2626]/30 bg-[#fef2f2] px-4 py-3">
-        <p className="text-[14.5px] text-fg/80 [text-wrap:pretty]"><span className="font-semibold text-[#991b1b]">{t(stopSay(stop))}{lang === "zh" ? "。" : ". "}</span>{t(`${stopSay(stop)}.why`)}</p>
+      <div className={`rounded-[14px] border px-4 py-3 ${red ? "border-[#dc2626]/30 bg-[#fef2f2]" : "border-hair bg-panel2"}`}>
+        <p className="text-[14.5px] text-fg/80 [text-wrap:pretty]"><span className={`font-semibold ${red ? "text-[#991b1b]" : "text-fg"}`}>{t(stopSay(stop))}{lang === "zh" ? "。" : ". "}</span>{t(`${stopSay(stop)}.why`)}</p>
       </div>
       {/* owner picked B (2026-12-01): every button on one row under the sentence, Delete apart on the left (last line on a phone) */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -143,8 +144,8 @@ function useAct() {
     if (r.stop) return { kind: null, say: t(stopSay(r.stop)), busy: false };
     if (r.canDelete) return { kind: null, say: t("ev.w.error"), busy: false };
     // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
-    // plan #254: every Chrome of the worker computer is busy with other accounts; this case waits its turn (nothing for the user)
-    if (r.chromeWait) return { kind: null, say: t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "car" ? "list.s.chromeCar" : "list.s.chromeBroken"), busy: false };
+    // plan #254: every Chrome of the worker computer is busy with other accounts, or another case of the car goes first; this case waits its turn (nothing for the user)
+    if (r.chromeWait) return { kind: null, say: t(WAIT_SAY[r.chromeWait]), busy: false };
     if (r.again) return { kind: null, say: t("list.s.again"), busy: false }; // it failed on our side a few times: the next try comes by itself
     return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
