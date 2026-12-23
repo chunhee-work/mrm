@@ -267,7 +267,7 @@ try {
       await p.goto(`${BASE}/dashboard?view=closed`);
       const row = (plate) => p.getByTestId("case-table").locator("li", { hasText: plate });
       await row("STP1009").waitFor();
-      const said = async (plate) => (await row(plate).innerText()).replace(plate, "");
+      const said = async (plate) => (await row(plate).innerText()).replace(plate, "").replace(/\d{1,2}:\d{2}/g, ""); // the two arrived a minute apart
       assert.match(await said("STP1009"), /已完成/);
       assert.equal(await said("STP1009"), await said("STP1010"));
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), name === "phone" ? 390 : 1440);
