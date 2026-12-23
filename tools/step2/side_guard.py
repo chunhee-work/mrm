@@ -107,8 +107,51 @@ def names_for(batch, plate, home):
     return got
 
 
+# A label on Select Parts reads `CODE [bracket] Name (part number)`; the code has a digit, "Windscreen [Tinted Glass]" has none in front
+LABEL = re.compile(r"^(\S*\d\S*) \[((?:[^\[\]]|\[[^\]]*\])*)\] (.*)$")
+ABOVE = re.compile(r"^-\s*as above\s*-$", re.I)
+
+
 def label(l):
-    return re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[[^\]]*\] ", "", l)).strip()
+    """The part's name in ONE label, without its code, its [bracket] in front and its part number. Of a whole catalogue: part_names()."""
+    m = LABEL.match(l)
+    return re.sub(r"\s*\([^()]*\)\s*$", "", m[3] if m else l).strip()
+
+
+def part_names(cat):
+    """{catalogue value: the part's name as its row on the estimate shows it}: "Name [bracket]", and only "Name" for [All] and for a bracket with
+    nothing but years ("[ [-06/10]]"). "- as above -" is another variant of the item with the same code, wherever that stands in the list; a value
+    whose item is not in the list is left out. cat = {"cat": [[value, label, ...]]}. Review 2026-12-23, read off 217 submitted estimates: until then
+    the bracket in front was cut off, so a planned "Door Regulator Motor [LHF & RHR same]" was not known as the row of that name."""
+    got, first = [], {}
+    for r in (cat or {}).get("cat") or []:
+        if len(r) < 2:
+            continue
+        v, l = str(r[0]), " ".join(str(r[1] if r[1] is not None else "").split())
+        m = LABEL.match(l)
+        code, br, name = (m[1], m[2], m[3]) if m else ("", "", l)
+        if "@" not in v or v.partition("@")[2].strip():   # a part without a number has none at the end of its label
+            name = re.sub(r"\s*\([^()]*\)\s*$", "", name)
+        name = "" if ABOVE.match(name.strip()) else name.strip()
+        if name and code:
+            first.setdefault((v.partition("@")[0], code), name)
+            first.setdefault(code, name)
+        got.append((v, code, re.sub(r"\s*\[[^\]]*\]", "", br).strip(), name))
+    out = {}
+    for v, code, br, name in got:
+        name = name or first.get((v.partition("@")[0], code)) or first.get(code)
+        if name:
+            out[v] = name if br.lower() in ("", "all") else f"{name} [{br}]"
+    return out
+
+
+def _judged(full):
+    """A catalogue part as guard() looks at it: without its [bracket], which mostly names a place on the car that says nothing about the hit ("Lamp
+    Assembly Rear RH [Inner - at Tailgate]", "Door Lock Cylinder RH [Frt. Door]"). Only a bumper part whose name does not say which bumper takes
+    the end from there: owner 2026-11-30, "Bumper Clips [FRT]" on a rear hit."""
+    name = base_name(full)
+    end = zone(full.partition("[")[2]) if re.search(r"\bbumper\b", name, re.I) and not zone(name) else None
+    return f"{name} {end}" if end else name
 
 
 def guard(P, cat, names):
@@ -120,11 +163,11 @@ def guard(P, cat, names):
     ph = photos_of(names)
     if not ph:
         return []
-    lab = {v: label(l) for v, l, *_ in (cat or {}).get("cat", [])}
+    lab = part_names(cat)
     out = []
     keep = []
     for v in P.get("CP", []):
-        r = why_not(lab.get(v, ""), "CP", ph) if v in lab else None
+        r = why_not(_judged(lab[v]), "CP", ph) if v in lab else None
         (out.append(("part", lab[v], r)) if r else keep.append(v))
     P["CP"] = keep
     for k, kind in (("N", "N"), ("R", "R"), ("CM", "misc")):
@@ -152,14 +195,15 @@ SENSOR = re.compile(r"^(Bumper (Front|Rear) Sensor|(Front|Rear) Bumper Sensor)$"
 
 def sensor_pairs(P, cat):
     """Playbook 07 Sensors (owner 2026-11-30, NCH5773 had Bumper Rear Sensor qty 1, no comment): ONE side-less bumper sensor row
-    for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone, and so is a planned
-    quantity of 3 or 4 (playbook 10, Jazz: the number of damaged sensors, their positions in the comment; review 2026-12-22)."""
+    for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone (also "Bumper Rear Sensor
+    [RH]"; "[LH/RH]" is the item for both sides), and so is a planned quantity of 3 or 4 (playbook 10, Jazz: the number of damaged sensors,
+    their positions in the comment; review 2026-12-22)."""
     man = [m for m in P.get("manual") or [] if len(m) > 1]
-    lab = [label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])] + [m[1] for m in man]
+    lab = [(base_name(x), side(x)) for x in [n for v, n in part_names(cat).items() if v in (P.get("CP") or [])] + [m[1] for m in man]]
     done = []
     for ax in ("Front", "Rear"):
-        one = [x for x in lab if SENSOR.match(x) and ax.lower() in x.lower()]
-        sided = [x for x in lab if re.search(r"sensor", x, re.I) and re.search(rf"\b{ax}\b", x, re.I) and side(x)]
+        here = [(x, s) for x, s in lab if re.search(r"sensor", x, re.I) and re.search(rf"\b{ax}\b", x, re.I)]
+        one, sided = [x for x, s in here if SENSOR.match(x) and not s], [x for x, s in here if s]
         if len(one) != 1 or sided:
             continue
         P["qty"], P["cmt"] = dict(P.get("qty") or {}), dict(P.get("cmt") or {})
@@ -215,8 +259,9 @@ def rear_pairs(rows, cmts=None):
 
 
 def cp_labels(home, plate):
-    """Labels of the CP values the case was ticked with: s2/apply_<P>.json (apply_plan's own list: suffix fixes, pair rule,
-    guard() removals applied), else s2/final_plan_<P>.json; labels from s2/cat_<P>.json. For thatcham_extra's keep."""
+    """The parts the case was ticked with, by the names their rows have (part_names, the [bracket] included): s2/apply_<P>.json (apply_plan's own
+    list: suffix fixes, pair rule, guard() removals applied), else s2/final_plan_<P>.json; then the plan's manual rows. For the keep of
+    thatcham_extra() and plan_deletes()."""
     cp = None
     for f in (f"{home}/s2/apply_{plate}.json", f"{home}/s2/final_plan_{plate}.json"):
         try:
@@ -225,8 +270,7 @@ def cp_labels(home, plate):
         except (OSError, ValueError, AttributeError):
             continue
     try:
-        cat = json.load(open(f"{home}/s2/cat_{plate}.json"))
-        lab = [label(l) for v, l, *_ in cat.get("cat", []) if v in (cp or set())]
+        lab = [n for v, n in part_names(json.load(open(f"{home}/s2/cat_{plate}.json"))).items() if v in (cp or set())]
     except (OSError, ValueError):
         lab = []
     try:   # the plan's own manual rows (a manual "Windscreen Front" is planned too)
@@ -249,7 +293,7 @@ def cp_labels(home, plate):
 def thatcham_extra(rows, names, keep=()):
     """Part rows Thatcham adds by itself that no photo asks for (playbook 07 "Thatcham"): Door Front/Rear LH/RH (from Quarter Panel
     Outer) and Windscreen Front (from N Front Pillar Outer, DCD4004 / WYP5152). rows = rows.mjs rows; names = names_for() (photo
-    names + Space extras). keep = labels of the plan's own CP (cat_<P>.json): a row the plan ticked is never deleted here.
+    names + Space extras). keep = the plan's own parts (cp_labels): a row the plan ticked is never deleted here.
     No names, or only view photos -> nothing (never delete blind; the same as guard())."""
     if not names or not photos_of(names):
         return []
@@ -257,15 +301,17 @@ def thatcham_extra(rows, names, keep=()):
     kept_full = {re.sub(r"\s+", " ", str(k)).strip().lower() for k in keep}
     out = []
     for x in rows:
-        nm = base_name(x[0])
+        full = " ".join(str(x[4] if len(x) > 4 and x[4] else x[0]).split())   # field 0 is cut at 45 characters, a bracket ends behind that
+        nm, br = base_name(full), full.partition("[")[2]
         # Mac b19 2026-12-16 (JYX3217 Civic): N "Lamp Assembly Rear LH (tts)" pulls in the INNER boot-lid lamp "[At Bootlid]" -> no
-        # Inner photo, out. Checked on the full row name (bracket kept): the plan's outer lamp has the same name without bracket.
+        # Inner photo, out. Checked on the full row name (bracket kept): the plan's outer lamp has the same name with another bracket or none
+        # ("[outer]", "[Outer - at Quarter panel]"); the inner one reads "[inner]", "[At Bootlid]", "[at Tailgate,Inner]"...
         m = re.match(r"Lamp Assembly Rear (LH|RH)", nm)
-        if m and re.search(r"\[(At )?Boot ?lid|\[Inner|Tailgate\]", str(x[0]), re.I) \
-                and re.sub(r"\s+", " ", str(x[0])).strip().lower() not in kept_full and not any(
+        if m and re.search(r"inner|boot ?lid|tailgate", br, re.I) and not re.search(r"outer|quarter", br, re.I) \
+                and full.lower() not in kept_full and not any(
                 re.search(rf"(Rear Lamp|Lamp Rear|Tail Lamp).*Inner.*{m.group(1)}|Inner.*(Rear Lamp|Tail Lamp).*{m.group(1)}", str(n), re.I)
                 for n in names):
-            out.append(str(x[0]).strip())
+            out.append(full)
             continue
         if nm.lower() in kept:
             continue

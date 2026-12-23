@@ -150,6 +150,13 @@ class ApplyPlan(Case):
                 self.assertIn('TST1234 MANUAL PRICE NOT SET: ["Bumper Clips 10.00"]', go(json.dumps(ROW), man("77.00")))
                 self.assertNotIn("MANUAL PRICE NOT SET", go(json.dumps(ROW), man("10.00")))
                 self.assertNotIn("MANUAL PRICE NOT SET", go(man("77.00"), man("77.00")), "it stood there before this run: a person's price wins")
+    # review 2026-12-23: "[Black] - as above -" is a variant of the item with the same code: the pair rule saw no Headlamp Panel in it and ticked a second one
+    def test_the_pair_rule_knows_the_variants_of_a_part(self):
+        cat = [["10@1", "LT0033 [All] Headlamp Panel LH (1)", ""], ["10@2", "LT0033 [Black] - as above - (2)", ""], ["20@3", "LT0040 [Upper] Fender Front Inner LH (3)", ""], ["20@4", "LT0040 [All] - as above - (4)", ""]]
+        def go(*cp):
+            self.go({"ok": True}, {"CP": list(cp)}, cat=cat, env={"APPLYALL": ""}); json.dump({"TST1234": "PERODUA MYVI 1.3"}, open(f"{self.t}/batch/meta.json", "w")); self.again()
+            return self.js("s2/apply_TST1234.json")["CP"]
+        self.assertEqual(go("10@2", "20@3"), ["10@2", "20@3"]); self.assertEqual(go("10@1"), ["10@1", "20@4"], "the one without a [bracket]"); self.assertEqual(go("20@3"), ["20@3", "10@1"])
     # owner 2026-12-22 ("never stop and ask user"): a part code the catalogue does not have
     CAT = [["10@11111AAA", "LT0001 [All] Bumper Front (11111AAA)", ""]]
     def test_a_code_not_in_the_catalogue_applies_nothing_the_first_time(self):
@@ -291,7 +298,7 @@ CLEAN = [row("Headlamp Assembly LH"), row("Number Plate Holder", "manual"), row(
 class ChangedNames(Case):
     def first(self, plan=OLD, **kw):
         """the first run: nothing was ticked before it, Thatcham added N Fender Front LH; a person added the Roof Rack row afterwards"""
-        n, _, out = self.go({"ok": True}, plan, cat=CATALOGUE, worker=True, **{"env": {"APPLYALL": ""}, "answers": {**ticked([BUM, LAMP], ["Bumper Front", "Fender Front LH"]), "rows.mjs": json.dumps(ALL)}, **kw})
+        n, _, out = self.go({"ok": True}, plan, worker=True, **{"cat": CATALOGUE, "env": {"APPLYALL": ""}, "answers": {**ticked([BUM, LAMP], ["Bumper Front", "Fender Front LH"]), "rows.mjs": json.dumps(ALL)}, **kw})
         self.assertNotIn("TAKEN OFF", out); return self.rec()
     def rec(self): return json.load(open(f"{self.t}/batch/ticked_TST1234.json"))
     def second(self, rows, **answers):
@@ -311,6 +318,15 @@ class ChangedNames(Case):
         by = {c[0]: c for c in calls}; self.assertEqual(json.loads(by["setqty.mjs"][4]), {"Headlamp Assembly LH#1": "1"}); self.assertEqual(by["delrow.mjs"][4], "=Bumper Clips#1")
         self.assertIn("TST1234 TAKEN OFF (only the earlier photo names needed it): Bumper Front, Bumper Clips", out); self.assertNotIn("NOT TAKEN OFF", out); self.assertNotIn("STOP", out)
         r = self.rec(); self.assertEqual(r["plan"], {"CP": [LAMP], "N": ["Headlamp Assembly LH"], "R": [], "CM": []}); self.assertEqual((r["manual"], r["qty"], r["added"]["N"]), (NEW["manual"], {}, []))
+
+    # review 2026-12-23: Select Parts writes "[inner] Name", the row "Name [inner]"; without the bracket no such part was ever found on the estimate
+    def test_a_part_with_a_bracket_is_found_on_the_estimate(self):
+        INN = "70@44444DDD"; cat = CATALOGUE + [["70@33333CCC", "LT0071 [outer] Lamp Assembly Rear RH (tts) (33333CCC)", ""], [INN, "LT0071 [Inner - at Tailgate] - as above - (44444DDD)", ""]]
+        name = "Lamp Assembly Rear RH (tts) [Inner - at Tailgate]"; page = lambda *names: [[n[:45], "1", "100", "Dented", n, "catalogue", ""] for n in names]; now = lambda *cp: ticked(cp, NEW["N"], [BUM, LAMP, INN], NEW["N"])
+        self.first({**OLD, "CP": [BUM, LAMP, INN]}, cat=cat, answers={**ticked([BUM, LAMP, INN], OLD["N"]), "rows.mjs": json.dumps(page("Bumper Front", "Headlamp Assembly LH", name) + ALL[2:])})
+        n, _, out = self.then({**NEW, "manual": [], "CP": [LAMP, INN]}, {**now(LAMP, INN), "rows.mjs": json.dumps(page("Headlamp Assembly LH", name))}); self.assertEqual(n.count("gonext.mjs"), 1, "it is there: " + out); self.assertNotIn("delrow.mjs", n)
+        n, calls, out = self.then({**NEW, "manual": []}, {**now(LAMP), "rows.mjs": [json.dumps(page("Headlamp Assembly LH", name)), json.dumps(page("Headlamp Assembly LH"))]})
+        self.assertEqual([c[4] for c in calls if c[0] == "delrow.mjs"], [f"={name}#1"], out); self.assertIn(f"TAKEN OFF (only the earlier photo names needed it): {name}", out)
 
     def test_a_row_that_stays_is_deleted_once_more_then_said(self):
         self.first(); stuck = CLEAN[:1] + ALL[2:]

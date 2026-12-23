@@ -11,12 +11,15 @@ SLIM=0 in autorun.py goes back to the old brief.
 Website worker (2026-12-11, web WUH1984: the brief.md prompt took 4 min 40 s; this one ~70 s, A/B on 6 b16 cases recall 95% vs 91%):
 worker/autopilot_worker/mac_plan.py builds its prompt with build(..., names_file=, revise_lines=, price_cmd=, extra=). WORKER_SLIM=off = brief.md.
 """
-import threading
+import importlib.util, threading
 import json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 H = os.path.expanduser("~/mrm-bot")
+# read from its file, not imported: the worker runs on over a pull of the rules and loads this file afresh for every plan; an import would stay the old one
+_spec = importlib.util.spec_from_file_location("slim_side_guard", os.path.join(REPO, "tools", "step2", "side_guard.py"))
+side_guard = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(side_guard)
 
 # `##` headings (prefix match) the planner needs. A heading that is not found is reported on stderr, never silently dropped.
 P07 = ["Rule 1", "Rule 2", "Group codes", "Quantity + comments", "Sensors", "Companion parts", "Labour N / R", "Misc ticks",
@@ -109,13 +112,14 @@ def case(B, p, names_file=None):
 def catalogue(p):
     C = jload(os.path.join(H, "s2", f"cat_{p}.json"))
     if not C: sys.exit(f"slim_brief: no catalogue ~/mrm-bot/s2/cat_{p}.json (Phase A head start / selcat2.mjs)")
-    lab, g, out = {}, None, []
+    lab, g, out, names = {}, None, [], side_guard.part_names(C)
     for v, l, _ in C["cat"]:
         lab[v] = l
         grp, _, no = v.partition("@")
         if grp != g: g = grp; out.append(f"-- group {g}@")
         s = re.sub(r"^[A-Z]{2,3}\d{3,4} ", "", l)                    # Thatcham code, not needed
         s = s[:-len(no) - 2].rstrip() if no and s.endswith(f"({no})") else s  # the part number is already the value
+        if v in names: s = s.replace("- as above -", side_guard.base_name(names[v]))   # another variant of the item with the same code, which is cut off here
         out.append(f"{no}|{s}")
     return "\n".join(out), [l for l, _ in C["labs"]], lab, (C.get("misc") or MISC)
 

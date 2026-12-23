@@ -341,6 +341,17 @@ def test_settle_matches_case_spaces_and_the_45_character_cut(tmp_path):
     assert st[f"manual|{long}|10"]["applied"] == "44.00"
 
 
+def test_fillprices_takes_the_list_price_of_the_rows_own_variant(monkeypatch):
+    """review 2026-12-23: the inner and the outer lamp have one name; the bracket (in front of it on Select Parts) says which part number is which."""
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    fp = importlib.util.module_from_spec(spec); spec.loader.exec_module(fp); monkeypatch.setattr(fp, "lookup", lambda *a: (None, 0))
+    L = "Lamp Assembly Rear RH (tts)"; cat = [["70@81551", f"LT0071 [outer] {L} (81551)", ""], ["70@81580", "LT0071 [Inner - at Tailgate] - as above - (81580)", ""]]
+    lists = [("PERODUA_MYVI.tsv", L, "81551", 300.0), ("PERODUA_MYVI.tsv", L, "81580", 120.0)]
+    get = lambda name: {k: v[0] for k, v in fp.plan("TST1", cat, [[name[:45], "1", "N/A", "Bent", name, "catalogue", ""]], lists, MYVI).items()}  # noqa: E731
+    assert get(f"{L} [Inner - at Tailgate]") == {f"{L} [Inner - at Tailgate]": "120.00"} and get(f"{L} [outer]") == {f"{L} [outer]": "300.00"}
+    assert get(L) == {L: "300.00"}   # the row says no variant: any part of that name
+
+
 def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
     spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
     sys.path.insert(0, str(ROOT / "tools" / "batch"))

@@ -179,11 +179,12 @@ def one(p):
     pair_q, pair_c = {}, {}
     Q, said = {}, []   # every quantity to set: written by ONE setqty.mjs below (2026-12-22: was up to four saves, each with its own page load)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
-    # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
+    # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH"). As side_guard.sensor_pairs on the plan:
+    # "Bumper Rear Sensor [LH/RH]" is the item for both sides, "[RH]" is one side, "Bumper Rear Sensor Bracket" is no sensor (review 2026-12-23)
     for ax in ("Front", "Rear"):
-        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I) and str(x[1]).strip() != "0"]   # r30: a row left at qty 0 stays 0
-        sided = [x for x in R if re.search(r"Sensor", x[0], re.I) and re.search(rf"\b{ax}\b", x[0], re.I) and re.search(r"\b(LH|RH)\b", x[0])]
-        if len(one) == 1 and not sided and str(one[0][1]).strip() in ("", "1"):   # 3 or 4 = the number of damaged sensors (playbook 10)
+        here = [(x, side_guard.side(str(x[4] if len(x) > 4 and x[4] else x[0]))) for x in R if re.search(r"Sensor", _key(x), re.I) and re.search(rf"\b{ax}\b", _key(x), re.I)]
+        one = [x for x, s in here if side_guard.SENSOR.match(_key(x)) and not s and str(x[1]).strip() != "0"]   # r30: a row left at qty 0 stays 0
+        if len(one) == 1 and not any(s for _, s in here) and str(one[0][1]).strip() in ("", "1"):   # 3 or 4 = the number of damaged sensors (playbook 10)
             Q[_key(one[0])] = pair_q[at[id(one[0])]] = "2"; said.append("sensor qty 2 " + _key(one[0]))
             one[0][1] = "2"
     # user 2026-12-11 (WUH1984 + 7 b16 cases): a catalogue row keeps its catalogue price, always. Price boxes that moved (rows shifted

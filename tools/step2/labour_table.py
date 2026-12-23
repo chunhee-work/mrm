@@ -142,7 +142,7 @@ def plan_labour(P, cat, *, plate, table=None, out=print):
     labour_extra / labour_drop (each needs photo numbers and a why; a "keep" rule's label cannot be dropped). A plan written
     before the switch (N / R and no labour_extra / labour_drop) gets the table and a case note. Returns the notes for the case."""
     table = table if table is not None else load()
-    lab = {v: l for v, l, *_ in (cat or {}).get("cat", [])}
+    lab = {v: side_guard.base_name(n) for v, n in side_guard.part_names(cat).items()}
     labs = [x[0] if isinstance(x, (list, tuple)) else x for x in (cat or {}).get("labs", [])]
     res = run([lab[v] for v in P.get("CP", []) if v in lab], labs, table)
     notes = []

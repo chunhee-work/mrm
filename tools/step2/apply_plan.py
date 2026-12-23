@@ -64,8 +64,8 @@ def pair_rule(p,P):
     try: mk=json.load(open(B+'/meta.json')).get(p,'')
     except Exception: mk=''
     if not os.path.exists(cf) or not mk.upper().startswith('PERODUA'): return   # Fender Inner is a Perodua part (other makes: Front Panel Assembly)
-    nm=lambda l: re.sub(r"\s*\([^)]*\)\s*$","",re.sub(r"^\S+ \[[^\]]*\] ","",l)).strip()
-    cat={nm(l):v for v,l,_ in json.load(open(cf))['cat']}; got={nm(l) for v,l,_ in json.load(open(cf))['cat'] if v in P['CP']}
+    names=side_guard.part_names(json.load(open(cf))); cat={}; got={side_guard.base_name(n) for v,n in names.items() if v in P['CP']}
+    for v,n in sorted(names.items(),key=lambda x: '[' in x[1]): cat.setdefault(side_guard.base_name(n),v)   # of several variants the one without a [bracket], else the first
     for sd in ('LH','RH'):
         hp=[f'Headlamp Panel {sd}',f'Front Panel Radiator Support {sd}'];   # CEW7805/JSF901: Headlamp Panel photo = Front Panel Radiator Support
         fi=[f'Fender Front Inner {sd}',f'Fender Front Inner Upper {sd}',f'Fender Front Inner Reinforcement {sd}']
@@ -240,7 +240,7 @@ def price_manual(p,c,e,P,C,rows=None):
         try: model=json.load(open(B+'/meta.json')).get(p,'')
         except (OSError,ValueError): model=''
         pn=side_guard.names_for(B,p,H)
-        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
+        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(n).lower() for n in side_guard.part_names(C).values()}
         R0=_rows(c,e) if rows is None else rows   # no page rows = no copy-row prices: priced without them, one to check, and priced again by the next apply
         P['_had'],P['_rows']=_manual_names(R0),R0
         manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,unread=not R0,replaced=P.get('_replaced') or ())
@@ -532,7 +532,7 @@ def one(p):
     if not tick_readback(p,c,e,o,P,C): return
     replan.save(rec,replan.both(was,P,b4,P['_now']))   # with what Thatcham added; before Next, which can stop too
     if not gonext(p,c,e): return
-    lab=tick_check.full_names(C); R=_rows(c,e) if was or p in PASSED else None
+    lab=side_guard.part_names(C); R=_rows(c,e) if was or p in PASSED else None
     if R and replan.missing(R,was,P,P['_now'],lab):   # a second save of Select Parts can lose a row (playbook 08): Next once more
         if not gonext(p,c,e): return
         R=_rows(c,e)

@@ -9,26 +9,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard  # noqa: E402
 
 
-def _labels(cat):
-    return {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
-
-
-def _row_name(label):
-    """A catalogue label -> its name, the same without the bracket, and the name its manual row gets ("" when there is no label)."""
-    full = re.sub(r"\s+", " ", _name(label or "")).strip()
-    cut = re.sub(r"\s*\[.*$", "", full).strip()
-    return full, cut, _playbook_name(cut)
-
-
-def full_names(cat):
-    """{catalogue value: its full name, the [bracket] included, as the estimate row shows it}; a value without a name is left out."""
-    got = {v: _row_name(l)[0] for v, l in _labels(cat).items()}
-    return {v: n for v, n in got.items() if n}
+def _row_name(full):
+    """A part's name (side_guard.part_names) -> it, the same without the bracket, and the name its manual row gets ("" when it has none)."""
+    cut = side_guard.base_name(full or "")
+    return full or "", cut, _playbook_name(cut)
 
 
 def names(items, cat):
     """"CP <value>" items as the names a person reads; an item the catalogue file does not name stays its code."""
-    lab = _labels(cat)
+    lab = side_guard.part_names(cat)
     return [_row_name(lab.get(i.partition(" ")[2]))[2] or i for i in items]
 
 
@@ -36,16 +25,16 @@ def manual_rows(items, cat, plan, copies=None, dups=None):
     """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP)
     that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
     items = "CP <value>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}, labels like "LT0095 [All] Quarter Panel Liner Rear LH
-    (6563858040)". The row name is the catalogue name without the code / group prefix, the part number and any bracket
-    (side_guard.label when the first word is a code, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
+    (6563858040)". The row name is the catalogue name without the code, the part number and the bracket (side_guard.part_names, cut):
+    "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
     -> (rows, skipped): rows = [group, name, "", qty, comment] (price "" = set by manual_prices, as every manual row); a name the
     plan already has as a manual row is left out (it is on the estimate already); a part whose cut name is already an
-    auto row of this run goes to `dups` (when given): a note, never merged, never a silent drop (review rounds 22-23); skipped = the items with no catalogue label
+    auto row of this run goes to `dups` (when given): a note, never merged, never a silent drop (review rounds 22-23); skipped = the items with no name
     (cat_<P>.json missing or without that value): the caller prints them, never a silent drop.
     copies (a list, filled when given): the items whose name the PLAN itself has as a manual row (playbook 07 "Same catalogue item
     needed twice": the catalogue row + a manual copy). Only the copy is on the estimate then, one of the two planned rows: the
     caller prints them (review round 12), and they are not auto rows (a re-apply ticks the catalogue row again)."""
-    lab = _labels(cat)
+    lab = side_guard.part_names(cat)
     have = {_playbook_name(str(m[1])).lower() for m in plan.get("manual") or [] if len(m) > 1}
     auto = {_playbook_name(str(m[1])).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
     own = have - auto   # the plan's own manual rows, before this call adds any (review round 13)
@@ -81,14 +70,6 @@ def manual_rows(items, cat, plan, copies=None, dups=None):
 def _playbook_name(name):
     """Playbook 07 manual-row names (review round 15): "a manual row is named Quarter Liner LH/RH, never 'Quarter Panel Liner'"."""
     return re.sub(r"^Quarter Panel Liner(?: Rear)? (LH|RH)$", r"Quarter Liner \1", name)
-
-
-def _name(label):
-    """side_guard.label, but the "<code> [<GROUP>] " prefix only comes off when its first word has a digit (a code): a label with no
-    code, "Windscreen [Tinted Glass] (123)", keeps its first word (review round 10)."""
-    if re.match(r"^\S*\d\S* \[[^\]]*\] ", label or ""):
-        return side_guard.label(label)
-    return re.sub(r"\s*\([^)]*\)\s*$", "", label or "").strip()
 
 
 def readback_lines(p, st):

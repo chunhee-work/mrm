@@ -56,7 +56,7 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
     # review r22: with MANUAL_PRICES on, a manual row's price may be one a person still has to check (other tier, copy tie): it is
     # never copied to the other side's catalogue row; only catalogue rows give an "other side" price
     priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00") and not (manual_prices.on() and len(x) > 5 and x[5] == "manual")}
-    pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
+    pn = {v: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for v, l, _ in cat}; nm = side_guard.part_names({"cat": cat})
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
             # review 2026-12-18: a catalogue twin that already holds a price (the other-tier value of the first run) still takes the
@@ -81,7 +81,8 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
         else:
             if side in priced:
                 out[key] = (priced[side].replace(",", ""), "other side in this case", 99); continue
-            nos = [n for l, n in pn.items() if n and base(re.sub(r"^\S+ \[[^\]]*\] ", "", l)) == b]
+            # the part numbers of the row's own variant ("[Inner - at Tailgate]"), else of every part of that name
+            own = [v for v in pn if nm.get(v, "").lower() == full.lower()] or [v for v in pn if base(nm.get(v, "")) == b]; nos = [pn[v] for v in own if pn[v]]
             mk = (model.split() or [""])[0].upper()   # 2026-11-04: a price list only for its own brand (a Suzuki got a Perodua Myvi price)
             RB = [rf for rf in R if rf[0].split("_")[0].upper() == mk]
             hit = [rf for rf in RB if rf[2] in nos] or [rf for rf in RB if rf[1].lower() == b.lower()]

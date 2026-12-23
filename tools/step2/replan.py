@@ -248,8 +248,9 @@ def _pair(want, have):
 
 def leftover(rows, was, P, now, lab, seen=(), found=None):
     """The rows only the earlier plan needed -> (delrow.mjs keys, {(name, kind): [(quantity, comment, goes)] of all rows of a name that loses
-    one}, names of rows a person changed: they are left). lab = {catalogue value: full name}, now = what is ticked, seen = the rows as the
-    worker last read them, found = filled with these rows for note_typed().
+    one}, names of rows that are left: a person changed them, or their text is no name of this catalogue). lab = {catalogue value: the name of its
+    row} (side_guard.part_names), now = what is ticked, seen = the rows as the worker last read them, found = filled with the changed rows for
+    note_typed().
     A catalogue row goes with its part, never one of a part that is still ticked. A manual row goes when it stands as the plan had it (its
     comment may be missing) or as the worker last read it; a row of that name that is neither is somebody else's, and stays that."""
     pg, go, left = page(rows), [], []
@@ -260,13 +261,17 @@ def leftover(rows, was, P, now, lab, seen=(), found=None):
     # rows.mjs calls a row manual when it has no part number, so a catalogue part without one is looked for there (not verified live)
     as_manual = lambda v: not str(v).partition("@")[2].strip() or _same(lab[v]) in unknown
     group = lambda v: int(str(v).split("@")[0]) if str(v).split("@")[0].isdigit() else 0
-    given = lambda d, n: (_norm((d.get("qty") or {}).get(_cut(n))) or "1", _norm((d.get("cmt") or {}).get(_cut(n))))
+    given = lambda d, n: tuple(_norm((d.get(f) or {}).get(n, (d.get(f) or {}).get(_cut(n)))) or none for f, none in FIELDS.items())
     for name in dict.fromkeys(_same(lab[v]) for v in out if not as_manual(v)):
         mine = [r for r in pg if r.name == name and r.kind == "catalogue"]
         vals = sorted((v for v in on + out if _same(lab[v]) == name and not as_manual(v)), key=group)   # the page has them in group order
         i = [k for k, v in enumerate(vals) if v in out]
         n = min(len(i), len(mine) - len(vals) + len(i))   # two ticked parts can share one row (playbook 07): it stays
         go += [mine[k] for k in (i if len(mine) == len(vals) else range(len(mine)))][:max(0, n)]
+    # the page may write a [bracket] another way than Select Parts: such a row is not deleted on a guess, it is named
+    there, known = {r.name for r in pg if r.kind == "catalogue"}, {_same(n) for n in lab.values()}
+    lost = {_same(_cut(lab[v])) for v in out if not as_manual(v) and _same(lab[v]) not in there}
+    left += [name_of(r) for r in pg if r.kind == "catalogue" and r.name not in known and _same(r.first) in lost]
     stay = [(m[1], _row(m)[1:]) for m in _manual(P)] + [(lab[v], given(P, lab[v])) for v in on if as_manual(v)]
     drop = [(m[1], _row(m)[1:]) for m in rows_gone(was, P)] + [(lab[v], given(was, lab[v])) for v in out if as_manual(v)]
     for name in dict.fromkeys(_same(n) for n, _ in drop):
@@ -305,12 +310,22 @@ def surplus(rows, of):
 
 def missing(rows, was, P, now, lab):
     """Names of the plan's ticked catalogue parts with no row on the page. Playbook 08: after Select Parts is saved again, a row whose N/A
-    price was set can vanish; one more gonext.mjs brings it back. By name: one item ticked in two groups is one row. A part without a number
+    price was set can vanish; one more gonext.mjs brings it back. By name: one item ticked in two groups is one row. A row whose text is no name of
+    this catalogue counts for a part that has the same name but for the [bracket]: Next is not pressed again for a spelling. A part without a number
     is a manual row to rows.mjs: it is there when the page has more of them than the worker added."""
-    pg = page(rows)
+    pg, known, out = page(rows), {_same(n) for n in lab.values()}, []
     have, man = {r.name for r in pg if r.kind != "manual"}, Counter(r.name for r in pg if r.kind == "manual")
     man.subtract(Counter(_row(m)[0] for m in _manual(was)))
-    return sorted({lab[v] for v in _list(P, "CP") if v in lab and v in _list(now, "CP") and _same(lab[v]) not in have and man[_same(lab[v])] <= 0})
+    other = Counter(_same(r.first) for r in pg if r.kind != "manual" and r.name not in known)
+    for n in sorted({lab[v] for v in _list(P, "CP") if v in lab and v in _list(now, "CP")}):
+        free = next(((c, k) for c, k in ((other, _same(_cut(n))), (man, _same(n)), (man, _same(_cut(n)))) if c[k] > 0), None)
+        if _same(n) in have:
+            continue
+        if free:
+            free[0][free[1]] -= 1   # one row stands for one part
+        else:
+            out.append(n)
+    return out
 
 
 def standing_first(rows, P):

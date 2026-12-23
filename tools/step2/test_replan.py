@@ -209,6 +209,25 @@ class Rows(unittest.TestCase):
     def test_the_page_writes_the_bracket_without_the_space(self):
         self.assertEqual(self.go([cat("Grille Front[Upper]")], plan([GRILLE]), plan([LAMP]), ticks([LAMP])), ["=Grille Front[Upper]#1"])
 
+    # review 2026-12-23: Select Parts writes "[bracket] Name", the row "Name [bracket]"; the two lamps of one side have one name
+    OUT, INN = "70@81551", "70@81580"; L = "Lamp Assembly Rear RH (tts) "; LAMPS = {OUT: L + "[outer]", INN: L + "[Inner - at Tailgate]"}
+
+    def test_the_bracket_says_which_of_two_lamps_goes(self):
+        A = plan([self.OUT, self.INN]); rows = [cat(self.L + "[outer]"), cat(self.L + "[Inner - at Tailgate]")]
+        self.assertEqual(self.go(rows, A, plan([self.OUT]), ticks([self.OUT]), lab=self.LAMPS), ["=" + self.L + "[Inner - at Tailgate]#1"])
+        self.assertEqual(self.go(rows, A, plan([self.INN]), ticks([self.INN]), lab=self.LAMPS), ["=" + self.L + "[outer]#1"])
+
+    def test_a_bracket_the_page_writes_another_way_is_named_never_guessed(self):
+        A = plan([self.OUT, self.INN]); odd = cat(self.L + "[Inner]"); go = lambda rows, B: self.left(rows, A, plan([B]), ticks([B]), lab=self.LAMPS)[::2]
+        self.assertEqual(go([cat(self.L + "[outer]"), odd], self.OUT), ([], [self.L + "[Inner]"]))
+        self.assertEqual(go([cat(self.L + "[outer]"), odd], self.INN), (["=" + self.L + "[outer]#1"], []), "that part stays: nothing is lost")
+        self.assertEqual(self.left([cat("Fog Lamp [RH]")], A, plan([self.OUT]), ticks([self.OUT]), lab=self.LAMPS)[::2], ([], []), "another part's row is not this one")
+
+    def test_the_quantity_a_plan_gives_by_the_name_with_or_without_the_bracket(self):
+        man_ = lambda q: [man("Badge [Black]", q)]; lab = {"20@": "Badge [Black]"}
+        for key in ("Badge [Black]", "Badge"): self.assertEqual(self.go(man_("2"), plan(["20@"], qty={key: "2"}), plan(), ticks(), lab=lab), ["=Badge [Black]#1"])
+        self.assertEqual(self.left(man_("3"), plan(["20@"], qty={"Badge": "2"}), plan(), ticks(), lab=lab)[::2], ([], ["Badge [Black]"]), "a person changed it")
+
     def test_old_row_reads_have_no_kind(self):   # rows.mjs before 2026-12-06: [name, qty, price, condition]
         rows = [["Bumper Front", "1", "100", "Dented"], ["Bumper Front", "1", "100", "Dented"]]
         A = plan([BUMPER], manual=[["10", "Bumper Front", "100", "1", ""]])
@@ -233,6 +252,12 @@ class Rows(unittest.TestCase):
         self.assertEqual(miss([cat("Headlamp Assembly LH")], now=ticks([LAMP])), [], "Merimen did not keep the tick: it is a manual row then")
         self.assertEqual(miss([cat("Bumper Front")], plan([BUMPER])), [], "Thatcham's own part is not looked for")
         self.assertEqual(miss([man("Roof Moulding")], plan(["20@"]), ticks(["20@"]), lab={"20@": "Roof Moulding"}), [], "a part without a number is a manual row to rows.mjs")
+
+    def test_a_ticked_part_with_a_bracket_is_looked_for_by_its_whole_name(self):
+        P = plan([self.OUT, self.INN]); miss = lambda *names, kind=cat: replan.missing([kind(self.L + n) for n in names], {}, P, ticks(P["CP"]), self.LAMPS)
+        self.assertEqual(miss("[outer]", "[Inner - at Tailgate]"), []); self.assertEqual(miss("[outer]"), [self.L + "[Inner - at Tailgate]"]); self.assertEqual(miss("[OUTER]", "[Inner  -  at Tailgate]"), [])
+        self.assertEqual(miss("[outer]", "[Inner]"), [], "the page writes it another way: Next is not pressed again for a spelling")
+        self.assertEqual(miss("[Inner]"), [self.L + "[outer]"], "one row stands for one part"); self.assertEqual(miss("[outer]", kind=man), [self.L + "[Inner - at Tailgate]"], "a part without a number reads as manual")
 
     def test_rows_that_stand_already_come_first_for_addparts(self):   # it takes the first plan rows of a name for the ones that are there
         rear = ["100", "Door Striker", "8.80", "1", "Rear RH"]; P = plan(manual=[STRIKER, CLIPS, rear])

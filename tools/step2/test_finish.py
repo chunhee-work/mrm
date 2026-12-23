@@ -41,9 +41,9 @@ SEL = {"CP": ["Bumper Front (111)"], "CL": [], "CLR": [], "CM": [], "btns": ["Sa
 
 
 class Finish(unittest.TestCase):
-    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, record=None, cat=(), ticked=None):
+    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, record=None, cat=(), ticked=None, names=()):
         """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads;
-        record = the rows of manual_prices_<P>.json; cat = the parts catalogue [[value, label], ...]; ticked = ticked_<P>.json (replan.py).
+        record = the rows of manual_prices_<P>.json; cat = the parts catalogue [[value, label], ...]; ticked = ticked_<P>.json (replan.py); names = the photo names.
         -> (names of the scripts called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
         for d in ("tools/step2", "tools/batch", "tools/naming-desk", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
@@ -55,6 +55,7 @@ class Finish(unittest.TestCase):
         cmt = [[x[0], x[6] if len(x) > 6 else ""] for x in rows]
         if cat: js(f"s2/cat_{P1}.json", {"cat": [[v, l, ""] for v, l in cat]})
         if ticked: json.dump(ticked, open(f"{t}/batch/ticked_{P1}.json", "w"))
+        if names: os.makedirs(f"{t}/batch/report"); json.dump([{"name": n} for n in names], open(f"{t}/batch/report/final_{P1}.json", "w"))
         if record: json.dump({"case_id": "7000001", "rows": record}, open(f"{t}/batch/manual_prices_{P1}.json", "w"))
         if fresh:
             js(f"state/rows_{P1}_now.json", rows); js(f"state/sel_{P1}_now.json", sel)
@@ -98,6 +99,12 @@ class Finish(unittest.TestCase):
         n, _, out = self.go([BUMPER, row("Bumper Rear Sensor", "4", cmt="Rear LH & Rear RH (Inner & Outer)")]); self.assertEqual(n, [], out)
         for q in ("", "1"):
             _, calls, out = self.go([BUMPER, row("Bumper Rear Sensor", q)]); self.assertEqual(json.loads(calls[0][4]), {"Bumper Rear Sensor": "2"}, out)
+    def test_the_bracket_of_a_sensor_row_says_one_side_or_both(self):   # review 2026-12-23: "[LH/RH]" stood for a side, "Bumper Rear Sensor Bracket" for a sensor
+        for names, want in ((["Bumper Rear Sensor [LH/RH]"], "Bumper Rear Sensor"), (["Bumper Rear Sensor", "Bumper Rear Sensor Bracket"], "Bumper Rear Sensor"), (["Bumper Rear Sensor [RH]"], None),
+                            (["Bumper Rear Sensor", "Bumper Rear Sensor [RH]"], None), (["Bumper Rear Sensor Bracket"], None), (["Bumper Rear Sensor", "Bumper Rear Proximity Sensor LH"], None)):
+            with self.subTest(names=names):
+                n, calls, out = self.go([BUMPER, *(row(x) for x in names)]); self.assertEqual([json.loads(c[4]) for c in calls if c[0] == "setqty.mjs"], [{want: "2"}] if want else [], out)
+                if want: self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {want: "Rear LH & Rear RH"})
     # review 2026-12-22 (M11): one row stands for both sides now; the next plan can have the other side's own row
     def test_what_one_row_for_both_sides_got_is_noted_before_it_is_written(self):
         R = [BUMPER, row("Bumper Rear Sensor"), row("Tailgate Hinge LH"), row("Bumper Clips")]; W = {"MRM_WORKER": "1"}; rec = {"plan": {"CP": ["1@111"]}, "since": 1}
@@ -168,7 +175,7 @@ class Finish(unittest.TestCase):
                             answers={"rows.mjs": ["", "", ""] + [json.dumps(R)] * 3, "delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'})
         self.assertEqual(self.js(f"state/deleted_{P1}.json")["names"], ["Door Regulator Motor"], out)
     # review 2026-12-22 (M4): the plan made again for changed photo names has another id, so nothing says any more that its delete is done
-    KEEP = {"plan": {"CP": ["50@1"], "delete": ["Door Regulator Motor"]}, "cat": [["50@1", "111 [DRR] Door Regulator Motor [LHF & RHR same] (111)"]]}
+    KEEP = {"plan": {"CP": ["50@1"], "delete": ["Door Regulator Motor"]}, "cat": [["50@1", "LE0048 [LHF & RHR same] Door Regulator Motor (111)"]]}
     def test_a_delete_never_takes_a_part_the_plan_ticks(self):
         n, _, out = self.go([BUMPER, self.TWIN], **self.KEEP); self.assertNotIn("delrow.mjs", n, out); self.assertNotIn("NOT DELETED", out)
         n, calls, out = self.go([BUMPER, self.MOTOR, self.TWIN], page=[BUMPER, self.TWIN], answers={"delrow.mjs": 'deleted rows ["2:Door Regulator Motor"]'}, **self.KEEP)
@@ -176,6 +183,13 @@ class Finish(unittest.TestCase):
         other = row("Door Regulator Motor [RHF & LHR same]")
         n, calls, out = self.go([BUMPER, self.TWIN, other], page=[BUMPER, self.TWIN], answers={"delrow.mjs": 'deleted rows ["3:' + other[0] + '"]'}, **self.KEEP)
         self.assertEqual([c[4] for c in calls if c[0] == "delrow.mjs"], [other[0]], "the other bracket is no part of the plan: " + out)
+    def test_the_inner_lamp_thatcham_added_goes_by_its_whole_name(self):   # the first field is cut at 45 characters: delrow.mjs found no such row
+        lamp = lambda b: row(f"Lamp Assembly Rear RH (tts) [{b}]"[:45], full=f"Lamp Assembly Rear RH (tts) [{b}]"); outer, inner = lamp("Outer - at Quarter panel"), lamp("Inner - at Tailgate"); self.assertNotEqual(inner[0], inner[4])
+        cat = [["70@1", "LT0071 [Outer - at Quarter panel] Lamp Assembly Rear RH (tts) (81551BZ120)"], ["70@2", "LT0071 [Inner - at Tailgate] - as above - (81580BZ120)"]]
+        n, calls, out = self.go([BUMPER, outer, inner], {"CP": ["70@1"]}, cat=cat, names=["Rear Lamp RH"], page=[BUMPER, outer], answers={"delrow.mjs": 'deleted rows ["3:' + inner[4] + '"]'})
+        self.assertEqual([c[4] for c in calls if c[0] == "delrow.mjs"], [inner[4]], out); self.assertNotIn("NOT DELETED", out)
+        n, _, out = self.go([BUMPER, outer, inner], {"CP": ["70@1", "70@2"]}, cat=cat, names=["Rear Lamp RH"]); self.assertNotIn("delrow.mjs", n, "the plan ticked it: " + out)
+        n, _, out = self.go([BUMPER, outer], {"CP": []}, cat=cat, names=["Rear Lamp RH"]); self.assertNotIn("delrow.mjs", n, "the outer one is no inner lamp: " + out)
     def test_a_delete_that_could_hit_a_part_of_the_plan_is_not_sent_blind(self):
         blind = lambda after: self.go([BUMPER], fresh=False, env={"ROWS_PAUSE": "0"}, answers={"rows.mjs": ["", "", ""] + [json.dumps(after)] * 3}, **self.KEEP)
         n, _, out = blind([BUMPER, self.MOTOR, self.TWIN]); self.assertNotIn("delrow.mjs", n, out); self.assertIn(f'{P1} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): ["Door Regulator Motor"]', out)

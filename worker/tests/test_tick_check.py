@@ -28,7 +28,7 @@ def test_labour_taken_off_is_reported_and_parts_become_manual_rows():
 def test_manual_rows_take_the_name_without_code_group_part_number_or_bracket():
     cat = {"cat": [["100@123", "Door Mirror RH (87910-0D)", ""],
                    ["130@7", "LT0095 [All] Quarter Panel Liner Rear LH (6563858040)", ""],
-                   ["10@1", "10 [GLASS] Windscreen Front [Tinted Glass]", ""]]}
+                   ["10@1", "CG0012 [Tinted Glass] Windscreen Front (1)", ""]]}
     plan = {"manual": [["10", "Bumper Clips", "", "15", ""]], "qty": {"Quarter Panel Liner Rear LH": 2}, "cmt": {"Windscreen Front": "x"}}
     rows, skipped = tc.manual_rows(["CP 100@123", "CP 130@7", "CP 10@1", "CM Number plate, rear", "CP 10@404"], cat, plan)
     assert rows == [["100", "Door Mirror RH", "", "1", ""],
@@ -37,6 +37,15 @@ def test_manual_rows_take_the_name_without_code_group_part_number_or_bracket():
     assert skipped == ["CP 10@404"]                                       # no catalogue label: printed by the caller, never silent
     assert tc.manual_rows(["CP 130@7"], cat, {"manual": [["130", "Quarter Panel Liner Rear LH"]]}) == ([], [])   # already a manual row
     assert tc.manual_rows(["CP 130@7"], {}, {}) == ([], ["CP 130@7"])     # cat_<P>.json missing
+
+
+def test_the_manual_row_of_another_variant_has_the_name_of_its_item():
+    """review 2026-12-23: "- as above -" is a variant of the item with the same code; its manual row was called "- as above -"."""
+    cat = {"cat": [["70@1", "CM1145 [FRT & RR Bumper Same] - as above - (9004468378)", ""], ["70@2", "CM1145 [FRT] Bumper Clips (9004467500)", ""],
+                   ["70@3", "CE0263 [Red] - as above - (89341BZ010D0)", ""]]}
+    assert tc.manual_rows(["CP 70@1"], cat, {"qty": {"Bumper Clips [FRT & RR Bumper Same]": 15}}) == ([["70", "Bumper Clips", "", "15", ""]], [])
+    assert tc.names(["CP 70@1", "CP 70@2"], cat) == ["Bumper Clips", "Bumper Clips"]
+    assert tc.manual_rows(["CP 70@3"], cat, {}) == ([], ["CP 70@3"]) and tc.names(["CP 70@3"], cat) == ["CP 70@3"]   # its item is not in the list: no row of a wrong name
 
 
 def test_all_ticked_says_nothing():

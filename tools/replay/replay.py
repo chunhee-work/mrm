@@ -60,25 +60,9 @@ def same(label, row, qty=""):
 
 
 def labels(cat):
-    """{value: label}. A "- as above -" row is another variant (colour, model) of the item with the same part code ("CM1145 [FRT &
-    RR Bumper Same] - as above -" = Bumper Clips): the dump is sorted by label, so the row above is NOT that item; look the code up,
-    same group first."""
-    rows = cat.get("cat", [])
-    by_code = {}
-    for v, l, *_ in rows:
-        t = side_guard.label(l)
-        if t and not re.match(r"^-\s*as above\s*-$", t, re.I):
-            code = (l.split() or [""])[0]
-            by_code.setdefault((v.split("@")[0], code), t)
-            by_code.setdefault(("", code), t)
-    out, last = {}, ""
-    for v, l, *_ in rows:
-        t = side_guard.label(l)
-        if re.match(r"^-\s*as above\s*-$", t, re.I):
-            code = (l.split() or [""])[0]
-            t = by_code.get((v.split("@")[0], code)) or by_code.get(("", code)) or last
-        out[v] = last = t
-    return out
+    """{value: the part's name without its [bracket]}. A "- as above -" row is another variant (colour, model) of the item with the same part
+    code ("CM1145 [FRT & RR Bumper Same] - as above -" = Bumper Clips); the dump is sorted by label, so the row above is NOT that item."""
+    return {v: side_guard.base_name(n) for v, n in side_guard.part_names(cat).items()}
 
 
 def find_cases(bundle):
@@ -132,7 +116,7 @@ def price_shadow(plan, key, model, names, cat):
     for r in key or []:
         final.setdefault(manual_prices.norm(r[4] if len(r) > 4 and r[4] else r[0]), r[2] if len(r) > 2 else "")
     known = None if names is None else ({manual_prices.base(n).lower() for n in names} |
-                                        {manual_prices.base(side_guard.label(l)).lower() for _, l, _ in (cat.get("cat") or [])})
+                                        {manual_prices.base(n).lower() for n in side_guard.part_names(cat).values()})
     P = copy.deepcopy(plan)
     agent = [str(m[2]) if len(m) > 2 else "" for m in P.get("manual") or []]
     lines = []

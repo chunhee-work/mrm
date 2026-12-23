@@ -83,10 +83,21 @@ def test_only_view_photos_or_a_planned_part_delete_nothing():
     assert "Windscreen Front" not in sg.thatcham_extra(ROWS, names, keep=["Windscreen Front [Tinted Glass]"])
 
 
+def test_an_inner_lamp_nobody_photographed_is_named_by_its_whole_text():
+    """review 2026-12-23: rows.mjs cuts its first field at 45 characters, and the brackets are written in many ways (labour_all.json)."""
+    lamp = lambda br: [f"Lamp Assembly Rear RH (tts) [{br}]"[:45], "1", "100", "Bent", f"Lamp Assembly Rear RH (tts) [{br}]", "catalogue", ""]  # noqa: E731
+    for br in ("inner", "Inner - at Tailgate", "Inner (at Bootlid)", "at Tailgate,Inner", "Inner,On Tailgate", "At Bootlid", "at Boot Lid"):
+        assert sg.thatcham_extra([lamp(br)], ["Rear Lamp RH"]) == [f"Lamp Assembly Rear RH (tts) [{br}]"]
+        assert sg.thatcham_extra([lamp(br)], ["Rear Lamp RH"], keep=[f"lamp assembly rear RH  (tts) [{br}]"]) == []   # the plan ticked it
+        assert sg.thatcham_extra([lamp(br)], ["Rear Lamp RH", "Rear Lamp Inner RH"]) == []   # it has its own photo
+    for br in ("outer", "Outer - at Quarter panel", "Quarter Panel,Outer", "Clear lens", "LH/RH,Gasket", "GUIDE"):
+        assert sg.thatcham_extra([lamp(br)], ["Rear Lamp RH"]) == []
+
+
 def test_cp_labels_come_from_what_was_ticked(tmp_path):
     import json
     (tmp_path / "s2").mkdir()
-    cat = {"cat": [["10@1", "10 [GLASS] Windscreen Front [Tinted Glass]", 1], ["20@1", "20 [DOOR] Door Rear LH", 1]]}
+    cat = {"cat": [["10@1", "CG0012 [Tinted Glass] Windscreen Front (1)", 1], ["20@1", "LT0030 [All] Door Rear LH (1)", 1]]}
     (tmp_path / "s2" / "cat_X1.json").write_text(json.dumps(cat))
     (tmp_path / "s2" / "final_plan_X1.json").write_text(json.dumps({"CP": ["10@1", "20@1"]}))
     assert sg.cp_labels(str(tmp_path), "X1") == ["Windscreen Front [Tinted Glass]", "Door Rear LH"]

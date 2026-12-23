@@ -70,6 +70,15 @@ def test_point4_lines_with_no_same_side_photo_are_taken_out():
     assert "Bumper Rear R&R" in P["N"] and "Number plate, rear" in P["CM"]
 
 
+def test_point4_the_clips_of_the_other_bumper_as_select_parts_names_them():
+    """review 2026-12-23: Select Parts writes the bracket in FRONT of the name ("CM1145 [FRT] Bumper Clips (number)"); it was cut off there, so
+    the owner's rule only held for names written as above."""
+    cat = {"cat": [["70@1", "CM1145 [FRT & RR Bumper Same] - as above - (9004468378)", False], ["70@2", "CM1145 [FRT] Bumper Clips (9004467500)", False],
+                   ["70@3", "LT0071 [Inner - at Tailgate] Lamp Assembly Rear LH (tts) (81590BZ120)", False]]}
+    P = {"CP": ["70@1", "70@2", "70@3"], "N": [], "R": [], "CM": []}
+    assert [l for _, l, _ in sg.guard(P, cat, PHOTOS)] == ["Bumper Clips [FRT]"] and P["CP"] == ["70@1", "70@3"]
+
+
 def test_point4_front_hit_keeps_both_side_r_and_bumper_pairs():
     P = {"CP": [], "N": ["Headlamp RH R&R"], "R": ["Fender Front Inner Upper RH", "Chassis Member Front End Closing RH", "Bonnet"],
          "CM": [], "manual": [["50", "Bumper Front Sensor RH", "120"]]}

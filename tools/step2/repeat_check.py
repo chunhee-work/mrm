@@ -54,7 +54,7 @@ def offline(plan, *, batch, plate, cat, rows, model, names, manual_on=True, hing
     plan = json.loads(json.dumps(plan))
     if manual_on:
         known = None if names is None else ({manual_prices.base(n).lower() for n in names} |
-                                            {manual_prices.base(side_guard.label(l)).lower() for _, l, _ in (cat.get("cat") or [])})
+                                            {manual_prices.base(n).lower() for n in side_guard.part_names(cat).values()})
         with tempfile.TemporaryDirectory() as tmp:  # never the case's real record
             manual_prices.apply(plan, plate=plate, batch=tmp, case_id="repeat-check", model=model, rows=rows, photo_names=known,
                                 env={}, out=lambda l: None)

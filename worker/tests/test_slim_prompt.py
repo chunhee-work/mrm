@@ -34,6 +34,16 @@ def test_the_short_prompt_carries_the_case_and_this_hosts_lines(tmp_path, monkey
     assert mac_plan._price() in p  # the price script by its absolute path (the only one the planner may run)
 
 
+def test_the_catalogue_of_the_prompt_names_every_variant(tmp_path, monkeypatch):
+    """review 2026-12-23: the codes are cut off in the prompt, so "- as above -" told the planner nothing."""
+    b, home = _case(tmp_path, monkeypatch)
+    _w(home / "s2" / "cat_ABC1.json", {"cat": [["70@468378", "CM1145 [FRT & RR Bumper Same] - as above - (468378)", False], ["70@467500", "CM1145 [FRT] Bumper Clips (467500)", False],
+                                               ["70@9", "CE0263 [Red] - as above - (9)", False]], "labs": [["Bumper Rear", "0/1@x"]]})
+    lines = mac_plan.prompt(b, "ABC1", "x.json").splitlines()
+    assert "468378|[FRT & RR Bumper Same] Bumper Clips" in lines and "467500|[FRT] Bumper Clips" in lines
+    assert "9|[Red] - as above -" in lines   # its item is not in the list: as Select Parts has it
+
+
 def test_the_head_start_plans_on_its_snapshot_names(tmp_path, monkeypatch):
     b, home = _case(tmp_path, monkeypatch)
     p = mac_plan.prompt(b, "ABC1", str(home / "s2" / "headstart_plan_ABC1.json"), head_start=True)
