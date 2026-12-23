@@ -88,7 +88,7 @@ const en: HomeCopy = {
     items: [
       { name: "Your Merimen login stays yours.", line: "You sign in yourself. We never see your password." },
       { name: "Private by company.", line: "Files and cases are isolated per company." },
-      { name: "PDPA 2010.", line: "Handled under Malaysia's Personal Data Protection Act." },
+      { name: "PDPA 2010.", line: "Handled under Malaysia’s Personal Data Protection Act." },
       { name: "You approve first.", line: "No parts are keyed until you confirm the photo names." },
     ],
   },

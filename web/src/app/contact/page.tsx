@@ -4,9 +4,10 @@ import { SITE, showCompany, whatsappHref } from "@/lib/site";
 
 export const generateMetadata = () => pageMeta("contact.title", { desc: "meta.d.contact" });
 
+// both drawings are pulled left by the air at their own side, so they start on one line with the words under them
 function IconChat() {
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <svg className="-ml-[4.5px]" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <path d="M5.25 33.75l2.2-7.1A14.75 14.75 0 1 1 13 32.2z" />
       <path d="M14.5 14.25c0 6 5.25 11.25 11.25 11.25l1.5-3.5-4-2-1.75 1.75c-1.75-.75-3.5-2.5-4.25-4.25L19 15.75l-2-4z" />
     </svg>
@@ -14,7 +15,7 @@ function IconChat() {
 }
 function IconMail() {
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <svg className="-ml-[3px]" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <path d="M3.75 8.75h32.5v22.5H3.75z" />
       <path d="M3.75 8.75L20 22.5 36.25 8.75" />
     </svg>
