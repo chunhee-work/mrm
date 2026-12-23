@@ -120,6 +120,8 @@
   .statement { font-family: theme(fontFamily.display); font-weight: 600; font-size: clamp(28px, 8.2vw, 40px); line-height: 1.07; letter-spacing: -0.01em; }
   .page-title { font-family: theme(fontFamily.display); font-weight: 600; font-size: clamp(40px, 5.55vw, 80px); line-height: 1.05; letter-spacing: -0.015em; }
   :lang(zh-CN) .hero-line, :lang(zh-CN) .statement, :lang(zh-CN) .page-title { line-height: 1.12; letter-spacing: 0; }
+  /* a centred Chinese line ends in a mark that is mostly empty space: pushed right by half of that, its words stand in the middle */
+  :lang(zh-CN) .hero-line { text-indent: 0.45em; }
   :lang(ms) .hero-line { font-size: clamp(38px, 10.8vw, 48px); }
   :lang(ms) .hero-sub { font-size: 17px; }
   :lang(ms) .statement { font-size: clamp(26px, 7.6vw, 37px); }

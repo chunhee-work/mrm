@@ -264,3 +264,10 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - Near the 300-photo cap the photos that still fit are registered in file order; only the ones past the cap are refused, named as over the limit and removed.
 - The admin white-out ends the signed login authorisation BEFORE it deletes the saved login (as the credentials DELETE route does); a failure stops the wipe.
 - A blob download cut off part-way (IncompleteRead) is retried like any passing network blip.
+
+## 2026-12-23: the public pages follow the brand guide (docs/brand-guide.md)
+- The landing page keeps its dark 3D stage; the part under it and every other public page is light. `.light-part` (`globals.css`) is the `.theme-light` token set for one part of a dark page: `:root:has(.theme-light)` would have turned the document behind the stage white as well. The top bar watches `[data-light-part]` (IntersectionObserver) and changes colour when that part slides under it.
+- The pinned section is 725svh: five screens for the four moves, a quarter of a screen in which the finished picture stands still, one screen in which the light part slides up over it (`.light-sheet`, css only). `journey.tsx` divides by `height - 2.25 stages`: change the two together. The scene stops drawing once it is covered.
+- The big type on the stage follows the window's width and height, so a block of words stays in its own place beside the picture; Malay is set a step smaller, a Chinese line breaks only after a mark.
+- One web font is left (Inter, for devices without SF Pro). Outlined, glowing and gradient lettering, square buttons and the shades behind the words are gone.
+- `scripts/landing-posters.mjs` pictures the stage without bar, button, light part and words: the still version lays the real words over it. Run it again after every change of the scene.

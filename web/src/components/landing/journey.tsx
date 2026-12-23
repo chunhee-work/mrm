@@ -25,7 +25,7 @@ const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 // and each is gone before the picture moves into its place.
 const WINDOWS: [number, number, number, number][] = [
   [-1, -1, 0.045, 0.105],
-  [0.125, 0.18, 0.27, 0.325],
+  [0.125, 0.18, 0.25, 0.29],
   [0.37, 0.43, 0.49, 0.53],
   [0.62, 0.68, 0.775, 0.83],
   [0.9, 0.96, 2, 2],
@@ -298,16 +298,18 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
             </div>
           ))}
 
-          {/* how far along you are: four dots, one for each step */}
-          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(28px,env(safe-area-inset-bottom))] left-1/2 h-2 w-[92px] -translate-x-1/2 opacity-0">
-            {[0, 1, 2, 3].map((k) => (
-              <span key={k} ref={(el) => { dotRefs.current[k] = el; }} className="absolute left-0 top-0 h-2 w-11 bg-white/30">
-                <span className="block h-full w-full rounded-full bg-white" />
-              </span>
-            ))}
+          {/* how far along you are: four dots, one for each step, on a small see-through pill, so they read on whatever the picture has there */}
+          <div ref={dotsRef} aria-hidden="true" className="absolute bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-[rgb(66_66_69/0.6)] px-4 py-3.5 opacity-0 backdrop-blur-[20px] md:bottom-4">
+            <div className="relative h-2 w-[92px]">
+              {[0, 1, 2, 3].map((k) => (
+                <span key={k} ref={(el) => { dotRefs.current[k] = el; }} className="absolute left-0 top-0 h-2 w-11 bg-white/30">
+                  <span className="block h-full w-full rounded-full bg-white" />
+                </span>
+              ))}
+            </div>
           </div>
 
-          <div ref={hintRef} aria-hidden="true" className="absolute bottom-[max(20px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 text-mute">
+          <div ref={hintRef} aria-hidden="true" className="absolute bottom-[max(32px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 text-mute md:bottom-[22px]">
             <svg className="float" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 9l7 7 7-7" /></svg>
           </div>
         </div>
@@ -360,7 +362,7 @@ function StepText({ n, word, line }: { n: number; word: string; line: string[] }
   return (
     <h2>
       <span data-bit="" className="kicker block">
-        <span className="mr-[0.6em] text-[#86868b]">{n}</span>
+        <span className="mr-[0.6em] text-mute">{n}</span>
         {word}
       </span>
       <span className="statement mt-1.5 block max-w-[12em] md:mt-2.5"><Pieces line={line} className="inline-block" /></span>
