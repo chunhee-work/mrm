@@ -272,7 +272,7 @@ def applyall(p,c,e,P,C):
     for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
     # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
-    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total'),'priceOff':R.get('priceOff')},open(f'{H}/state/fresh_{p}.json','w'))
+    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total'),'priceOff':R.get('priceOff'),'before':R.get('before') or []},open(f'{H}/state/fresh_{p}.json','w'))
     if _plan_manual(P).get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(_plan_manual(P),R['rows'],plate=p)
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
@@ -382,6 +382,7 @@ def one(p):
     for l in labour_rules.door_set(P,C,photo_check.ref_price(mk or '')): print(p,l,flush=True)
     for l in photo_check.merge(P,C,seen,photo_check.ref_price(mk or ''),col): print(p,l,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
+    for l in side_guard.manual_places(P,C): print(p,'manual copy named as the catalogue part:',l,flush=True)
     for l in side_guard.motor_comments(P,C): print(p,'comment',l,P['cmt'][l],'(Front / Rear from the bracket)',flush=True)
     for m in P.get('manual') or []:   # 2026-12-22: Merimen shows one space: another spelling looked like a missing row and was added again
         if len(m)<2: continue

@@ -15,6 +15,7 @@ export function newCase(o = {}) {
     newRow: 'locked',    // 'locked': condition and comment typed on a row that was never saved are lost (b19); 'kept': they are saved
     shift: true,         // a manual row added in the middle moves the prices of the rows below it
     thatcham: true,      // a save with new ticks comes back with "Apply & Submit"
+    drops: null,         // ['Label','40@1111']: a click on this labour label takes that part off again, on the page (Door Mirror, WYP5152 test)
     reject: [],          // [['CP','40@1111']]: ticks that never stick
     // paint popup, as noted from the live page (memory/step2-paint-popup-method.md): Submit -> "Unsaved values will be reset. Confirm to proceed?"
     // OK -> retrieval (what was typed but not saved is gone) -> the row reads "anything" + "Retrieval completed!" OK
@@ -42,7 +43,7 @@ function selectionPage(c, id, apply) {
 <h3>N</h3>${c.lab.map((l) => box('CL', l, l, c.CL.has(l))).join('')}<h3>R</h3>${c.lab.map((l) => box('CLR', l, l, c.CLR.has(l))).join('')}
 <h3>Misc</h3>${c.misc.map((l) => box('CM', l, l, c.CM.has(l))).join('')}
 ${apply ? '<div><input type=button value="Apply &amp; Submit" onclick="MClk(\'apply\')"></div>' : ''}</form>
-<script>function MClk(a){document.getElementById('act').value=a;document.getElementById('f').submit();}</script></body></html>`;
+<script>${c.drops ? `var D=${JSON.stringify(c.drops)};document.querySelectorAll('input[name=CL],input[name=CLR]').forEach(function(e){if(e.value===D[0])e.addEventListener('click',function(){document.querySelectorAll('input[name=CP]').forEach(function(p){if(p.value===D[1])p.checked=false;});});});` : ''}function MClk(a){document.getElementById('act').value=a;document.getElementById('f').submit();}</script></body></html>`;
 }
 function buildRows(c) {   // Next: one row per ticked catalogue part, in group order; rows already there stay
   for (const [v, n, b, p] of c.cat) if (c.CP.has(v) && !c.rows.some((r) => r.v === v)) c.rows.push({ v, g: +v.split('@')[0], name: n, bracket: b || '', list: p, price: p || '', qty: '1', cond: '', cmt: '', manual: false, part: v.split('@')[1] });

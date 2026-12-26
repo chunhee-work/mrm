@@ -85,6 +85,8 @@ def one(p):
     # every finish.py run, the finish-only run after a hand fix too (a person's own Select Parts Save brings Thatcham's rows back);
     # a part the plan ticked (s2/apply_<P>.json) is never one of them
     tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), side_guard.cp_labels(H, p))
+    was = {side_guard.label(l) for l in (F or {}).get("before") or []}   # a part ticked before this run is the owner's own, not Thatcham's add
+    tx = [x for x in tx if re.sub(r"\s*\[.*$", "", x).strip() not in was]
     gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
     if gone:
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p); TICKS.discard(p)

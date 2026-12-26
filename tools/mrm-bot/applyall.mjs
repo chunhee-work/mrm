@@ -80,7 +80,10 @@ if(DO_SEL){
 await open(SEL,'input[type=checkbox][name=CP]');
 let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
+R.before=(st.sel.CP||[]).slice();   // ticked before this run (a re-run after the owner added parts by hand): finish.py never deletes these as Thatcham's own adds
 console.log('ticked',await tick());
+// a click on a labour label can take the part of the same name off again (Door Mirror LH/RH: WSD6576, TBR2682): tick it again now, not with a second save (5 s)
+{const off=(await state()).miss.filter(m=>m.startsWith('CP ')).map(m=>m.slice(3));if(off.length){await tick({CP:off,N:[],R:[],CM:[]});console.log('ticked again before the save:',off.join(' '));}}
 let n0=navs;selSaved=true;   // set before the click: an error during it may follow a Save that landed
 const sv=await clk('^Save$');console.log('save',sv);if(!sv){selSaved=false;why.push('no Save button on Select Parts');throw new Error('nosave');}
 // from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
@@ -201,10 +204,13 @@ await openDet();const d0=await readRows();let paint=await paintPopup();console.l
 // (2026-12-06 WYP5152 test: the planner priced the Door Striker copy 8.80, the catalogue row is 384.20); not with T.codePrices
 const grp=(a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0);const MP={},todo=[];
 {const cat={},ex={},pl={};d0.x.forEach((r,i)=>{const pr=d0.rows[i][2];if(r.man){const k=mkey(r.key);(ex[k]=ex[k]||[]).push({cmt:r.cmt,price:pr});}
-   else{const k=r.key.replace(/\s*\[.*$/,'').toLowerCase(),v=(r.list||pr||'').replace(/[^\d.]/g,'');if(parseFloat(v)>0&&!(k in cat))cat[k]=v;}});
+   else{const k=r.key.replace(/\s*\[.*$/,'').toLowerCase(),v=(r.list||pr||'').replace(/[^\d.]/g,'');if(parseFloat(v)>0)(cat[k]=cat[k]||[]).push([v,(String(d0.rows[i][4]).match(/\[([^\]]*)\]/)||[])[1]||'']);}});
+ // two catalogue rows of one name with different places in the bracket ([RH Lower,LH Upper] / [LH Lower,RH Upper]): the copy takes the price of ITS place
+ const place=t=>String(t).toUpperCase().replace(/\b([LR]H)([FR])\b/g,'$1 $2').split(/[,&\/]/).map(x=>[/\bLH\b/.test(x)?'LH':'',/\bRH\b/.test(x)?'RH':'',/\bUPPER\b/.test(x)?'U':/\bLOWER\b/.test(x)?'L':'',/\b(FRONT|FRT|F)\b/.test(x)?'F':/\b(REAR|RR|R)\b/.test(x)?'R':''].filter(Boolean));
+ const priceOf=(k,cmt)=>{const l=cat[k];if(!l)return null;const w=place(cmt||'')[0];return ((w.length>1&&l.find(([,b])=>place(b).some(x=>w.every(y=>x.includes(y)))))||l[0])[0];};
  for(const m of (T.manual||[]).slice().sort(grp)){const k=mkey(m[1]);(pl[k]=pl[k]||[]).push(m);}
  for(const k in pl){const e=(ex[k]||[]).slice(),slot=pl[k].map(m=>{const j=e.findIndex(y=>m[4]&&y.cmt===String(m[4]));return j<0?null:e.splice(j,1)[0];});
-  MP[k]=pl[k].map((m,j)=>{const s=slot[j]||e.shift();if(s)return s.price;const cp=T.codePrices?undefined:cat[k],p=cp||m[2];if(cp&&parseFloat(cp)!==parseFloat(m[2]))console.log('manual copy price',m[1],m[2],'->',cp);todo.push([m[0],m[1],p,m[3],m[4]]);return String(p==null?'':p);});}
+  MP[k]=pl[k].map((m,j)=>{const s=slot[j]||e.shift();if(s)return s.price;const cp=T.codePrices?undefined:priceOf(k,m[4])||undefined,p=cp||m[2];if(cp&&parseFloat(cp)!==parseFloat(m[2]))console.log('manual copy price',m[1],m[2],'->',cp);todo.push([m[0],m[1],p,m[3],m[4]]);return String(p==null?'':p);});}
  if(!todo.length)for(const k in MP)delete MP[k];}
 todo.sort(grp);let added=0;
 // The row never read "anything": manual rows added on this page are not saved (TBD5045, 3 of 3 lost). Save the paint, add them on a fresh page.
