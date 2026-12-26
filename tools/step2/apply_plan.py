@@ -381,6 +381,7 @@ def one(p):
     except (OSError,ValueError): col=''
     for l in labour_rules.door_set(P,C,photo_check.ref_price(mk or '')): print(p,l,flush=True)
     for l in photo_check.merge(P,C,seen,photo_check.ref_price(mk or ''),col): print(p,l,flush=True)
+    for l in side_guard.wheel_centre(P,C,photo_check.ref_price(mk or '')): print(p,'crossmember rule: added',l,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     for l in side_guard.manual_places(P,C): print(p,'manual copy named as the catalogue part:',l,flush=True)
     for l in side_guard.motor_comments(P,C): print(p,'comment',l,P['cmt'][l],'(Front / Rear from the bracket)',flush=True)
