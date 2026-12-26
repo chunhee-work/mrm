@@ -322,7 +322,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 
 ### Myvi 2005 On 1.3 EZ · TAV9292 and Myvi 2011 On 1.3 EZi Premium · W3990A (2026-12-26)
 - 2005: door moulding with "Myvi" = manual "Door Rear Lower Moulding RH" 57.50 (the catalogue only has a black set). Centre Pillar Outer RH manual 640.60 (references are Myvi 2017+).
-- 2011: rear sensor = CE0263 [All] 89341BZ111D0, 59.10, qty 2. Runningboard Spoiler LH = manual 522.60 (references "Spoiler Runningboard Extension", 1.3 SE), not 450.00. Door Striker / Release Handle copies take the catalogue price 384.20 / 34.40. RC "1.3 EZI" wins over the SE badge.
+- 2011: rear sensor = CE0263 [All] 89341BZ111D0, 59.10, qty 2. Runningboard Spoiler LH = manual 522.60 (references "Spoiler Runningboard Extension", 1.3 SE), not 450.00. Door Striker / Release Handle copies take the catalogue price 384.20 / 34.40. RC "1.3 EZI" wins over the SE badge. W3990A split front bumper = old damage, not claimed (rear hit only).
 
 ### Axia 2019 On 1.0 E (2026) · TDG4394
 - Bumper Bracket Front RH, Bumper Clips [FRT], Bumper Front Sensor [W09] come with NO price (N/A) → set 21.60 / 10.00 / 62.90.
