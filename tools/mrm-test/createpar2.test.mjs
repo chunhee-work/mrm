@@ -50,6 +50,13 @@ describe('createpar2', { concurrency: 8 }, () => {
     console.log(`# createpar2 normal case: ${r.seconds.toFixed(1)} s (today about 28 s of fixed waits)`);
     assert.ok(r.seconds < 14, `took ${r.seconds} s` + r.note);   // about 7 s alone, 11 s beside two other test files; the old script needed 36 s
   });
+  test('go: an insurer that wants its own policy number form (Great Eastern) gets it without the class prefix; one that cannot fit is not sent', async () => {   // WB8100R, 6 sends for nothing
+    const polFormat = '^([a-zA-Z]{1}[a-zA-Z0-9]{1}[0-9]{6}|[a-zA-Z]{1}[a-zA-Z0-9]{1}[0-9]{6}-[a-zA-Z]{2})$', at = { ...caseData('X').atfault };
+    const r = await run({ polFormat }, { mode: 'go', data: { atfault: { ...at, policy: 'VCV-VF173860-MK' } } });
+    one(r); assert.equal(r.q.posts[0].slePOLNO, 'VF173860-MK', r.note); assert.match(r.line(r.plate) + r.out, /polno=VF173860-MK/, r.note);
+    const k = await run({ polFormat }, { mode: 'go', data: { atfault: { ...at, policy: 'ABC12' } } });
+    assert.equal(k.q.posts.length, 0, k.note); assert.match(k.line(k.plate), /NOTSENT policy number ABC12 .*XX000000-XX/, k.note);
+  });
   test('dry run (no submit): FILL line with rep and v=next2, nothing sent, and it is fast', async () => {
     const r = await run({}, { mode: 'dry' });
     assert.equal(r.q.posts.length + r.q.made.length, 0, 'a dry run sent the form' + r.note);

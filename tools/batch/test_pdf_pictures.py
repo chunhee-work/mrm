@@ -17,6 +17,13 @@ class Pictures(unittest.TestCase):
         self.assertTrue(all(p.get_images() and not p.get_text().strip() for p in n))
         self.assertIn("page 0", fitz.open(os.path.join(t, "orig", "A_DOC.pdf"))[0].get_text())
 
+    def test_the_kind_merimen_refuses_is_known_before_it_is_sent(self):   # RP4115, WB8100R: iLovePDF, PDF-1.4
+        import tempfile
+        def f(head, prod):
+            p = tempfile.mktemp(suffix=".pdf"); open(p, "wb").write(head + b"\n1 0 obj<</Producer (" + prod + b")>>endobj\n%%EOF"); return p
+        self.assertTrue(phase_a.refused_kind(f(b"%PDF-1.4", b"iLovePDF"))); self.assertFalse(phase_a.refused_kind(f(b"%PDF-1.7", b"iLovePDF")))
+        self.assertFalse(phase_a.refused_kind(f(b"%PDF-1.4", b"PDFium"))); self.assertFalse(phase_a.refused_kind("/nowhere.pdf"))
+
     def test_bad_file_never_stops_the_run(self):
         t = tempfile.mkdtemp(); f = os.path.join(t, "B.pdf"); open(f, "wb").write(b"no pdf")
         self.assertIn("not rebuilt", phase_a.pdf_as_pictures(f))

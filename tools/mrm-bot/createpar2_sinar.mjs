@@ -119,7 +119,12 @@ async function createOne(ctx,PLATE){
     pop=null;
   } else log.push('ws=NOPOPUP');
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
-  await T('slePOLNO',D.atfault.policy);
+  // 2026-12-26 WB8100R: an insurer may want its own policy number form (Great Eastern: XX000000-XX); the page then refuses Next without a word.
+  // "VCV-VF173860-MK" fits without its class prefix. One that fits in no way is not sent, and it is said why.
+  const PF=await page.evaluate(()=>{const e=document.querySelector('[name=slePOLNO]');return e?[e.getAttribute('chkreformat')||'',e.getAttribute('chkresample')||'']:['',''];}); let POL=String(D.atfault.policy||'').replace(/\s+/g,'');
+  if(PF[0]&&POL){ const fits=x=>{try{return new RegExp(PF[0]).test(x);}catch(e){return true;}};
+    if(!fits(POL)){ const cut=POL.replace(/^[A-Za-z]{2,4}-/,''); if(fits(cut)){POL=cut;log.push('polno='+cut);} else if(GO) throw new Error('policy number '+POL+' is not in the form this insurer takes: '+PF[1].slice(-60)); } }
+  await T('slePOLNO',POL||D.atfault.policy);
   if(D.atfault.isCoverNote){await page.evaluate(()=>{var c=document.querySelector('input[name=siISCOVERNOTE]');if(c&&!c.checked)c.click();});}
   await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); const npOk=await SVval('ddlbNEWPOL','1');
   var insId=D.atfault.ownerNric||D.atfault.driverNric, insName=D.atfault.ownerNric?D.atfault.ownerName:D.atfault.driverName;

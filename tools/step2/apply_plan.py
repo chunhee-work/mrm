@@ -6,7 +6,7 @@ import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
 from mrm import run as mrm_run, safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import side_guard, labour_rules
+import side_guard, labour_rules, photo_check
 import manual_prices
 import hinge_cmt
 import labour_table
@@ -372,6 +372,15 @@ def one(p):
         for n in labour_table.plan_labour(P,C,plate=p,out=lambda l: print(l,flush=True)): print(f"NOTE {p} {n}",flush=True)
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in labour_rules.doorskins(P,C): print(p,'labour added: R',l,flush=True)
+    # 2026-12-26: what a second look at the photos saw and the plan does not have (the worker's photo_look.py runs it beside the planner)
+    try: seen=json.load(open(f'{B}/photo_check_{p}.json'))
+    except (OSError,ValueError): seen=None
+    try: mk=json.load(open(B+'/meta.json')).get(p,'')
+    except (OSError,ValueError): mk=''
+    try: col=((json.load(open(f'{B}/data/{p}.json')).get('report') or {}).get('veh') or {}).get('colour') or ''
+    except (OSError,ValueError): col=''
+    for l in labour_rules.door_set(P,C,photo_check.ref_price(mk or '')): print(p,l,flush=True)
+    for l in photo_check.merge(P,C,seen,photo_check.ref_price(mk or ''),col): print(p,l,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     for l in side_guard.motor_comments(P,C): print(p,'comment',l,P['cmt'][l],'(Front / Rear from the bracket)',flush=True)
     for m in P.get('manual') or []:   # 2026-12-22: Merimen shows one space: another spelling looked like a missing row and was added again

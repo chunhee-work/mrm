@@ -18,7 +18,7 @@ import subprocess
 import threading
 import time
 
-from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
+from . import mac_batch, mac_headstart, mac_plan, mac_run, photo_look, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
@@ -975,7 +975,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
             return _no_account(case, "B")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
+        run = runner(batch, _plate(case), planner=planner, **({"looker": photo_look.look} if runner is mac_run.phase_b and photo_look.enabled() else {}), account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True), **({"pressed_at": case["seen_at"]} if case.get("seen_at") else {}))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)

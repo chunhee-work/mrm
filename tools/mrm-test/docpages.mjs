@@ -30,6 +30,7 @@ export function newDocCase(o = {}) {
     logoutAtUpload: 0,         // the n-th upload page that is opened finds the session lapsed
     logoutAfterPosts: 0,       // after this many photos are stored the session lapses
     failUpload: [],            // these openings of the upload page (1 = the first) fail in the browser (no answer from the server)
+    failFiles: new Set(),      // file base names the server fails on: the row says Error at once, nothing is stored (RP4115)
     finishAs: '',              // finished rows show this file name
     stallAfterPosts: 0,        // after this many photos are stored the server never answers an upload again
     header: false,             // a table header row that carries the words "Load PDF / Load JPG" (listdocs_pdf.mjs says the live page has one)
@@ -99,6 +100,7 @@ export function docRoutes(cases) {
         c.posts.push({ cls, ...q });
         if (c.stallAfterPosts && c.photos.length >= c.stallAfterPosts) await new Promise(() => {});
         if (c.loggedOut) return { json: { ok: false, login: true } };
+        if (c.failFiles.has(q.file)) return { json: { ok: false } };
         if (c.dropFiles.has(q.file)) { await sleep(cls === '1' ? c.landMs : c.rowMs); return { json: { ok: true } }; }   // "Successful", never stored
         await sleep(cls === '1' ? c.landMs : c.rowMs);
         (cls === '1' ? c.pdfs : c.photos).push({ desc: q.desc, type: q.type, file: q.file, t: Date.now() });

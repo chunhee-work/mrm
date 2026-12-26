@@ -39,7 +39,7 @@ async function uploadOne(ctx,PLATE){
     if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)) unconf.push(f.fdesc); console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
     if(before<0) before=await pdfRows(chk,D,8000);   // the first read did not load: read again before every file, never guess
     const page=await ctx.newPage();
-    let pop=null, counted=false; page.on('popup',p=>{pop=p;});
+    let pop=null, counted=false, bad=false; page.on('popup',p=>{pop=p;});
     const note=()=>{counted=true; unconf.push(file.fdesc);};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
     // 2026-12-26 RP4115: a file that did not land says at which step, and what the upload popup shows
     let step='open the list'; const why=async(x)=>{const t=pop?await pop.evaluate(()=>[...document.querySelectorAll('.template-upload,.template-download,.error,.alert')].map(e=>e.innerText.replace(/\s+/g,' ').trim()).filter(Boolean).join(' || ')||(document.body.innerText||'').replace(/\s+/g,' ').slice(0,300)).catch(e=>'popup closed'):'no popup';
@@ -75,13 +75,16 @@ async function uploadOne(ctx,PLATE){
       // the list never read: this file cannot be confirmed here. Wait the old fixed time so the next popup does not start on top
       // of this upload (DBB1830, 2026-12-14), and report it unconfirmed: phase_a's verify after this script decides
       if(before<0){ await pop.waitForTimeout(15000); }
-      while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(1000); }
+      while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; }
+        // 2026-12-26 (RP4115 lost 4 minutes): the upload page itself says Error -> one more look at the list, then no waiting for the ceiling (phase_a sends pictures)
+        if(bad) break; bad=await pop.evaluate(()=>[...document.querySelectorAll('.template-download')].some(e=>/error|unexpected end/i.test(e.className+' '+e.innerText)&&!/successful/i.test(e.innerText))||/Unexpected end of JSON/i.test(document.body.innerText)).catch(()=>false);
+        await chk.waitForTimeout(1000); }
       if(ok){ done++; counted=true; } else {await why(); note();}
     }catch(e){ await why(e); if(!counted) note(); }   // review r6: a file that threw is said, not only counted
     // review r7: an unconfirmed file may still be uploading (XHR in the popup): closing now would cut it off. Wait while the
     // popup still shows an upload in progress (as uploadphotos), at most UPLOAD_DRAIN_S (default 240 s), then close it.
     // r8: one budget for the whole run, so the drains of many slow files never push the run past phase_a's 2400 s limit
-    if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=Math.min(1000*(Number(process.env.UPLOAD_DRAIN_S)||240), RUN_T0+2200000-Date.now());
+    if(!bad&&pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=Math.min(1000*(Number(process.env.UPLOAD_DRAIN_S)||240), RUN_T0+2200000-Date.now());
       while(Date.now()-t1<dl){ const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0); if(!left) break; await pop.waitForTimeout(2000).catch(()=>{}); } }
     // review r11: an unconfirmed file closed at or past the run's limit (its wait was cut short) may still land: say RANOVER, so
     // phase_a never sends it a second time (also when it is the plate's last file)

@@ -53,6 +53,12 @@ describe('uploadpar', { concurrency: 4 }, () => {
     assert.equal(r.c[p].posts.length, 1, 'sent again' + r.note);
     assert.ok(r.seconds >= 5.5, `gave up before the ceiling (UPLOAD_WAIT_S=6): ${r.seconds.toFixed(1)} s` + r.note);
   });
+  test('the upload page says Error (RP4115): given up at once, not after the ceiling', async () => {
+    const p = plate(), r = await upload([[p, ['DOC'], { failFiles: new Set([`${p}_0.pdf`]) }]], { UPLOAD_WAIT_S: '40' });
+    assert.equal(r.line(p), `${p}: uploaded 0/1 docsInList=0 UNCONFIRMED DOC`, r.note);
+    assert.equal(r.c[p].posts.length, 1, 'sent again' + r.note);
+    assert.ok(r.seconds < 20, `waited for the ceiling: ${r.seconds.toFixed(1)} s` + r.note);
+  });
   test('the footer text is there 0.7 s before the rows of the first list: an OLD document never counts as the new one', async () => {
     const p = plate(), spec = [p, ['DOC'], { paintFirst: [[700, 99]], dropFiles: new Set([`${p}_0.pdf`]), pdfs: [{ desc: 'OLD', type: 'Other', file: 'old.pdf', t: 0 }] }];
     const r = await upload([spec], { UPLOAD_WAIT_S: '6' });
