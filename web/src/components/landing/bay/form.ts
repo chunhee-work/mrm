@@ -38,9 +38,9 @@ export type Form = {
   group: THREE.Group;
   /** the pane is this wide for a height of 1 */
   aspect: number;
-  /** `up` 0..1 it stands there; `typed` and `ticked` per row; `signed` 0..1 the claim is closed */
-  set(up: number, typed: number[], ticked: number[], signed: number): void;
-  /** the left end of a row, in the room */
+  /** `up` 0..1 it comes, first the glass, then what is on it; `gone` 0..1 it goes, all in one; `typed` and `ticked` per row; `signed` 0..1 the claim is closed */
+  set(up: number, gone: number, typed: number[], ticked: number[], signed: number): void;
+  /** the small square at the left end of a row, in the room: where a part's light lands */
   rowAt(row: number, out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
 };
@@ -85,8 +85,8 @@ function drawCar(g: CanvasRenderingContext2D, typed: number[], ticked: number[])
   rounded(g, 318, 170, 16, 14, 4); fill(ice(0.5)); rounded(g, 318, 366, 16, 14, 4); fill(ice(0.5));
   // the damaged parts: bonnet, left head lamp, grille, left wing, front bumper
   const zone = (i: number, path: () => void) => {
-    const k = ticked[i], live = typed[i] > 0.001 && k < 0.999;
-    path(); fill(work(k, live ? 0.95 : 0.62)); stroke(work(k, 1), live ? 3 : 1.5);
+    const k = ticked[i], live = seg(typed[i], 0, 0.08) * (1 - k);
+    path(); fill(work(k, 0.62 + 0.33 * live)); stroke(work(k, 1), 1.5 + 1.5 * live);
   };
   zone(0, () => { g.beginPath(); g.moveTo(206, 208); g.lineTo(288, 204); g.quadraticCurveTo(270, 275, 288, 346); g.lineTo(206, 342); g.quadraticCurveTo(180, 275, 206, 208); g.closePath(); });
   zone(1, () => { g.beginPath(); g.moveTo(160, 318); g.quadraticCurveTo(170, 352, 200, 358); g.lineTo(200, 340); g.quadraticCurveTo(180, 334, 174, 312); g.closePath(); });
@@ -137,18 +137,18 @@ function draw(g: CanvasRenderingContext2D, L: Layout, s: State, widths: number[]
 
   for (let i = 0; i < ROWS; i++) {
     const [x, y, w, h] = L.row(i);
-    const typed = s.typed[i], done = s.ticked[i], live = typed > 0.001 && done < 0.999;
+    const typed = s.typed[i], done = s.ticked[i], begun = seg(typed, 0, 0.08), live = begun * (1 - done);
     const [nameW, subW, amtW] = widths[i];
     // every row is a card in the working colour: quiet while it waits, bright while it is written, settled once it is ticked
-    box([x, y, w, h], 16, live ? work(done * 0.5, 0.26) : done >= 0.999 ? work(c, 0.13) : work(0, 0.06));
-    if (live) { rounded(g, x + 1, y + 1, w - 2, h - 2, 15); line(work(done, 0.9), 2.2); }
+    box([x, y, w, h], 16, work(Math.max(c, 2 * done * (1 - done)), lerp(lerp(0.06, 0.26, begun), 0.13, done)));
+    if (live > 0.01) { rounded(g, x + 1, y + 1, w - 2, h - 2, 15); line(work(done, 0.9 * live), 2.2); }
     const mid = y + h / 2;
-    box([x + 22, mid - 17, 34, 34], 10, typed > 0.001 ? work(done, 0.95) : work(0, 0.3));
+    box([x + 22, mid - 17, 34, 34], 10, work(done, lerp(0.3, 0.95, begun)));
     const left = x + 80;
     if (typed > 0.001) {
       const ny = L.brief ? mid - 10 : mid - 21;
       box([left, ny, nameW * typed, 20], 8, ice(0.95));
-      if (typed < 0.999) { g.fillStyle = work(0, 1); g.fillRect(left + nameW * typed + 7, ny - 4, 4, 28); }
+      if (typed < 0.999) { g.fillStyle = work(0, begun * (1 - seg(typed, 0.94, 1))); g.fillRect(left + nameW * typed + 7, ny - 4, 4, 28); }
       if (!L.brief) {
         box([left, mid + 11, subW * seg(typed, 0.3, 1), 9], 4, ice(0.36));
         const chips = seg(typed, 0.5, 0.75);
@@ -156,8 +156,9 @@ function draw(g: CanvasRenderingContext2D, L: Layout, s: State, widths: number[]
       }
       const amt = amtW * seg(typed, 0.62, 1);
       if (amt > 1) box([x + w - 84 - amt, mid - 8, amt, 16], 7, ice(0.72));
-    } else box([left, mid - 6, 150, 12], 6, work(0, 0.3));
-    rounded(g, x + w - 58, mid - 18, 36, 36, 11); line(done > 0.01 ? work(1, 0.4 + 0.6 * done) : work(0, typed > 0.001 ? 1 : 0.55), 2.4);
+    }
+    if (begun < 0.99) box([left, mid - 6, 150, 12], 6, work(0, 0.3 * (1 - begun)));
+    rounded(g, x + w - 58, mid - 18, 36, 36, 11); line(work(done, lerp(0.55, 1, begun)), 2.4);
     tick(g, x + w - 40, mid, 11, done, work(1, 1), 5);
   }
 
@@ -236,18 +237,18 @@ export function buildForm(look: Look, narrow: boolean, layer: number): Form {
 
   return {
     group, aspect,
-    set(up, typed, ticked, signed) {
-      group.visible = up > 0.002;
+    set(up, gone, typed, ticked, signed) {
+      group.visible = up > 0.002 && gone < 0.998;
       if (!group.visible) return;
-      glass.uniforms.uUp.value = up;
-      ink.opacity = seg(up, 0.35, 1);
+      glass.uniforms.uUp.value = up * (1 - gone);
+      ink.opacity = seg(up, 0.35, 1) * (1 - gone);
       const key = [signed.toFixed(2), ...typed.map((x) => x.toFixed(2)), ...ticked.map((x) => x.toFixed(2))].join("|");
       if (key !== drawn) { drawn = key; draw(g, L, { typed, ticked, signed }, widths); texture.needsUpdate = true; }
     },
     rowAt(row, out) {
       const [x, y, , h] = L.row(row);
       group.updateWorldMatrix(true, false);
-      return group.localToWorld(out.set((x / L.w - 0.5) * aspect, 0.5 - (y + h / 2) / L.h, 0.004));
+      return group.localToWorld(out.set(((x + 39) / L.w - 0.5) * aspect, 0.5 - (y + h / 2) / L.h, 0.004));
     },
     dispose() { plane.dispose(); glass.dispose(); ink.dispose(); texture.dispose(); },
   };

@@ -5,45 +5,12 @@ import { light } from "./looks";
 import { CAPPED } from "./hdr";
 
 /**
- * Soft lights: a round glow that has no edge and no rays, always turned to the viewer; and the head lamps at the ending,
- * which are two of those each (a small hot core, a wide faint halo) and a pool of light on the floor in front of the car.
+ * The head lamps at the ending. Each has a glow round it, the way a lamp has in the air of a dark room: hot in the middle,
+ * soft and round, wider and fainter outward without an end one could point at, and no rays. And both together put a warm
+ * pool of light on the floor in front of the car, in which its front tyres stand.
  */
 
 const QUAD_VERTEX = "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }";
-const additive = (look: Look) => (look.picture.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending);
-
-export type SoftLight = { mesh: THREE.Mesh; set(at: THREE.Vector3, facing: THREE.Quaternion, size: number, strength: number): void; dispose(): void };
-
-/** `tight`: how small its bright middle is (0.002 a point, 0.05 a cloud) */
-export function softLight(look: Look, color: THREE.Color, tight: number, over = true): SoftLight {
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: !over, blending: additive(look),
-    uniforms: { uColor: { value: color }, uK: { value: 0 }, uTight: { value: tight } },
-    vertexShader: QUAD_VERTEX,
-    fragmentShader: `
-      uniform vec3 uColor; uniform float uK; uniform float uTight; varying vec2 vUv;
-      ${CAPPED}
-      void main() {
-        float r = length( vUv - 0.5 ) * 2.0;
-        float gone = 1.0 - smoothstep( 0.0, 1.0, r );
-        gl_FragColor = capped( vec4( uColor, uK * gone * gone * uTight / ( uTight + r * r ) ) );
-      }`,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.renderOrder = 12;
-  mesh.visible = false;
-  return {
-    mesh,
-    set(at, facing, size, strength) {
-      mesh.visible = strength > 0.002;
-      if (!mesh.visible) return;
-      mesh.position.copy(at); mesh.quaternion.copy(facing); mesh.scale.setScalar(size);
-      material.uniforms.uK.value = strength;
-    },
-    dispose() { geometry.dispose(); material.dispose(); },
-  };
-}
 
 export type Lamps = {
   /**
@@ -54,63 +21,98 @@ export type Lamps = {
   dispose(): void;
 };
 
-const BEAM = 9;
+/** how wide the glow is all in all, in metres, and how strong its three rounds are, from the hot middle outward */
+const GLOW = 2.4, ROUNDS = [0.62, 0.085, 0.016];
+/** the light on the floor: a warm white, how strong, and the piece of floor it lies on (metres along the car from `from`, and across) */
+const POOL = { color: [1.0, 0.965, 0.91] as const, light: 0.09, from: 0.7, long: 8, wide: 9 };
 /** how far the light on the floor swings after the mouse, each way */
 const SWING = (7 * Math.PI) / 180;
 
 export function buildLamps(scene: THREE.Scene, car: Car, look: Look, layer: number): Lamps {
   const color = light(look.lamps.color);
-  const beamGeo = new THREE.PlaneGeometry(BEAM, 5);
-  beamGeo.rotateX(-Math.PI / 2);
-  beamGeo.translate(BEAM / 2, 0, 0);
+  const blending = look.picture.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending;
+  const quad = new THREE.PlaneGeometry(1, 1);
   const at = new THREE.Vector3();
   const each = car.lamps.map((lamp: Part) => {
-    const core = softLight(look, color, 0.012), halo = softLight(look, color, 0.05);
-    core.mesh.layers.set(layer); halo.mesh.layers.set(layer);
-    halo.mesh.renderOrder = 11;
-    scene.add(core.mesh, halo.mesh);
-    const floor = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: additive(look),
-      uniforms: { uColor: { value: color }, uK: { value: 0 } },
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, blending,
+      uniforms: { uColor: { value: color }, uK: { value: 0 }, uLean: { value: new THREE.Vector2() } },
       vertexShader: QUAD_VERTEX,
       fragmentShader: `
-        uniform vec3 uColor; uniform float uK; varying vec2 vUv;
+        uniform vec3 uColor; uniform float uK; uniform vec2 uLean; varying vec2 vUv;
         ${CAPPED}
         void main() {
-          // u runs away from the car: hottest a step in front of it, wider and fainter from there on
-          float u = clamp( vUv.x, 0.0, 1.0 );
-          float v = ( vUv.y - 0.5 ) * 2.0 / ( 0.16 + 0.62 * u );
-          float along = smoothstep( 0.0, 0.14, u ) * exp( - u * 3.2 ) * ( 1.0 - u * u );
-          gl_FragColor = capped( vec4( uColor, uK * along * exp( - v * v ) ) );
+          vec2 p = ( vUv - 0.5 ) * ${GLOW.toFixed(1)};
+          float r2 = dot( p, p );
+          vec2 q = p - uLean; // the wide part of it drifts a little after the mouse
+          float k = ${ROUNDS[0]} * exp( - r2 / 0.0081 ) + ${ROUNDS[1]} * exp( - r2 / 0.052 ) + ${ROUNDS[2]} * exp( - dot( q, q ) / 0.3 );
+          k *= 1.0 - smoothstep( ${(GLOW * 0.34).toFixed(2)}, ${(GLOW * 0.5).toFixed(2)}, sqrt( r2 ) );
+          gl_FragColor = capped( vec4( uColor, uK * k ) );
         }`,
     });
-    const pool = new THREE.Mesh(beamGeo, floor);
-    pool.renderOrder = 2;
-    pool.layers.set(layer);
-    pool.visible = false;
-    pool.position.set(lamp.home.x - 0.1, 0.007, lamp.home.z);
-    car.group.add(pool); // it hangs from the lamp, so it can swing a little to one side
-    return { lamp, core, halo, floor, pool };
+    const glow = new THREE.Mesh(quad, material);
+    glow.renderOrder = 12;
+    glow.visible = false;
+    glow.scale.setScalar(GLOW);
+    glow.layers.set(layer);
+    scene.add(glow);
+    return { lamp, glow, material };
   });
+
+  // the floor: seen from low in front this is a narrow strip, so it is one soft shape for both lamps
+  const nose = Math.max(...car.lamps.map((l) => l.home.x)), apart = Math.max(...car.lamps.map((l) => Math.abs(l.home.z)));
+  const tyre = car.parts.find((p) => p.name === "wheelFL")?.home ?? new THREE.Vector3(1.4, 0, 0.75);
+  const floorGeo = new THREE.PlaneGeometry(POOL.long, POOL.wide);
+  floorGeo.rotateX(-Math.PI / 2);
+  floorGeo.translate(POOL.long / 2 + POOL.from - nose, 0, 0);
+  const floor = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending,
+    uniforms: { uColor: { value: new THREE.Color().setRGB(...POOL.color) }, uK: { value: 0 } },
+    vertexShader: "varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }",
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uK; varying vec2 vAt;
+      ${CAPPED}
+      float sq( float x ) { return x * x; }
+      void main() {
+        // metres ahead of the lamps, and across: a pool from each lamp, wider the further it reaches, and what the lit floor sends back under the bumper
+        float x = vAt.x, z = abs( vAt.y );
+        float ahead = max( x, 0.0 );
+        float wide = 0.44 + 0.34 * ahead;
+        float two = exp( - sq( ( z - ${apart.toFixed(3)} ) / wide ) ) + exp( - sq( ( z + ${apart.toFixed(3)} ) / wide ) );
+        float far = smoothstep( - 1.5, 0.35, x ) * exp( - sq( ahead / 1.35 ) );
+        // where a tyre stands no light gets in: the darkest spot is right at its foot
+        float foot = exp( - sq( ( x - ${(tyre.x - nose).toFixed(3)} ) / 0.34 ) - sq( ( z - ${Math.abs(tyre.z).toFixed(3)} ) / 0.2 ) );
+        float edge = ( 1.0 - smoothstep( 3.4, 4.4, z ) ) * ( 1.0 - smoothstep( 4.5, 6.5, x ) );
+        gl_FragColor = capped( vec4( uColor, uK * two * far * edge * ( 1.0 - 0.9 * foot ) ) );
+      }`,
+  });
+  const pool = new THREE.Mesh(floorGeo, floor);
+  pool.renderOrder = 2;
+  pool.layers.set(layer);
+  pool.visible = false;
+  pool.position.set(nose, 0.006, 0); // it turns about the lamps, so it can swing a little to one side
+  car.group.add(pool);
+
   return {
     set(lit, facing, lean, side, view) {
       const x = lean.x * lit, y = lean.y * lit;
+      pool.visible = lit > 0.003;
+      pool.rotation.y = -x * side * SWING;
+      floor.uniforms.uK.value = lit * POOL.light;
       for (const l of each) {
         const k = lit * facing;
-        l.pool.visible = lit > 0.003;
-        l.pool.rotation.y = -x * side * SWING;
-        l.floor.uniforms.uK.value = lit * look.lamps.floor;
+        l.glow.visible = k > 0.002;
         at.copy(l.lamp.home).add(l.lamp.source).applyMatrix4(car.group.matrixWorld);
-        // the lamp on the mouse's side burns a touch brighter, and the glow round each one drifts a little that way
+        // the lamp on the mouse's side burns a touch brighter
         const near = THREE.MathUtils.clamp(at.dot(view.right) * 1.4, -1, 1) * x;
-        l.core.set(at, view.quat, look.lamps.coreWide, k * look.lamps.core * (1 + near * 0.18));
-        at.addScaledVector(view.right, x * 0.16).addScaledVector(view.up, y * 0.1);
-        l.halo.set(at, view.quat, look.lamps.haloWide, k * look.lamps.halo * (1 + near * 0.18));
+        l.glow.position.copy(at); l.glow.quaternion.copy(view.quat);
+        l.material.uniforms.uLean.value.set(x * 0.16, y * 0.1);
+        l.material.uniforms.uK.value = k * (1 + near * 0.18);
       }
     },
     dispose() {
-      beamGeo.dispose();
-      for (const l of each) { l.core.dispose(); l.halo.dispose(); l.floor.dispose(); }
+      quad.dispose(); floorGeo.dispose(); floor.dispose();
+      for (const l of each) l.material.dispose();
     },
   };
 }

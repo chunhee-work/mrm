@@ -10,6 +10,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { BOT_R, buildBot, type Face } from "./bot";
 import { buildFaceBot } from "./bot-face";
 import { buildCar, CAR_FILE, CAR_FILE_SMALL, soundNormals } from "./car";
+import { buildAnswer } from "./answer";
 import { buildCarried } from "./carry";
 import { buildConsole, type Viewer } from "./console";
 import { buildForm } from "./form";
@@ -22,7 +23,7 @@ import { buildOutlines } from "./outlines";
 import { keepReflections } from "./reflections";
 import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
-import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, scanAhead, scanAt, scanLight, squeezeFor, tickedAt, typedAt, viewAt, type Frame, type View } from "./stage";
+import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, clearOf, closingAt, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, wordAt, type Frame, type View } from "./stage";
 import { buildSurface } from "./surface";
 
 /**
@@ -74,6 +75,8 @@ export type Bay = {
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
+/** the light the floor throws up at the car once the head lamps are on: warm, and only for what is matt */
+const BOUNCE = new THREE.Color().setRGB(5, 4.8, 4.5);
 /** things on this layer are seen by the viewer but not by the floor's mirror */
 const ABOVE = 1;
 
@@ -137,17 +140,19 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── lights: the soft boxes in the reflections do nearly all of it; these only lift what does not shine
   const sky = new THREE.HemisphereLight(look.lights.sky, look.lights.ground, look.lights.fill);
+  const ground = sky.groundColor.clone();
   const key = new THREE.DirectionalLight(look.lights.keyColor, look.lights.key);
   key.position.set(...look.lights.keyAt);
   // a lamp that never comes on still costs every pixel of the car, so one the look has no use for is not there at all
   key.visible = look.lights.key > 0;
-  // one lamp in front of the logo, at the end
-  const spare = new THREE.PointLight(0xffffff, 0, 7, 1.6);
+  // one lamp in front of the logo, at the end. It does not reach the car: there it would be a white point in the badge
+  const spare = new THREE.PointLight(0xffffff, 0, 4, 1.6);
   scene.add(sky, key, spare);
 
   // ── things
   const surface = buildSurface(look);
-  const car = buildCar(carFile, { finishes: look.car, surface: surface.dress, up: look.lamps.up, mend: true });
+  const answer = buildAnswer(surface.dress);
+  const car = buildCar(carFile, { finishes: look.car, surface: answer.dress, up: look.lamps.up, mend: true });
   scene.add(car.group);
   for (const p of car.damaged) {
     p.mesh.geometry.computeBoundingBox();
@@ -168,6 +173,13 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   for (const m of skins) m.envMap = env;
   const frameScale = car.frame ? car.frame.scale.x : 1;
   const outlines = buildOutlines(car.parts, { width: look.lines.width, feather: look.lines.feather, color: light(look.lines.color), warm: light(look.lines.warm), add: look.picture.blend === "add" }, ABOVE);
+  answer.hang(car.damaged, light(look.lines.warm));
+  // under the engine of the closed car: without it the green line on the floor behind the car shows for a moment through the lowest slot of the grille
+  const tray = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.35), new THREE.MeshBasicMaterial({ color: 0 }));
+  tray.position.set(1.2, 0.325, 0);
+  tray.rotation.y = Math.PI / 2;
+  tray.layers.set(ABOVE);
+  car.group.add(tray);
   const wheel = (n: string) => car.parts.find((p) => p.name === n)?.home ?? new THREE.Vector3();
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
   const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow, !small);
@@ -177,6 +189,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const form = buildForm(look, narrow, ABOVE);
   scene.add(form.group);
   const bot = botFile ? buildBot(botFile) : buildFaceBot({ look: look.ball, env });
+  bot.group.matrixAutoUpdate = false; // see roundOff()
   scene.add(bot.group);
   bot.light.visible = look.ball.light + look.scan.lamp > 0;
   if (!faceBot) scene.add(bot.key);
@@ -220,9 +233,17 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     guardMirror(room.reflector);
     // the mirror draws the whole car a second time, and small and soft: what stands deep in the open car is left out of it
     const draw = room.reflector.onBeforeRender;
-    room.reflector.onBeforeRender = (...to) => { car.below(true); draw(...to); car.below(false); };
+    room.reflector.onBeforeRender = (...to) => {
+      const was = rims.map((m) => m.envMapIntensity);
+      for (const m of rims) m.envMapIntensity *= rimsBelow;
+      car.below(true); draw(...to); car.below(false);
+      rims.forEach((m, i) => { m.envMapIntensity = was[i]; });
+    };
   }
 
+  /** how much of the wheels' bright metal the floor mirrors: seen from low in front, their inner rims stand in it as two small flames */
+  let rimsBelow = 1;
+  const rims = car.materials.filter((m) => /alloy/i.test(m.finish)).map((m) => m.material);
   const spots = narrow ? BALL_TALL : BALL_WIDE;
   const formAt = narrow ? FORM_TALL : FORM_WIDE;
   let cur: View = viewAt(0, narrow);
@@ -236,8 +257,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const left: Spot = { x: 0.46, y: 0.24, depth: 5 }, leftAim = new THREE.Vector3(0, -1, 0);
   /** where in the frame it is on its way over the logo */
   const hop: Spot = { x: 0, y: 0, depth: 1 };
+  /** where a part's light sets out from */
+  const from: Spot = { x: 0, y: 0, depth: 1 };
   const slot = machine.slotWorld(new THREE.Vector3());
-  const headQ = new THREE.Quaternion();
+  const headQ = new THREE.Quaternion(), squash = new THREE.Matrix4();
   const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), formAt.yaw);
   const way: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   let dock: Dock | null = null;
@@ -315,6 +338,18 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     surface.toCar.copy(car.group.matrixWorld).invert();
   }
 
+  /** A ball away from the middle of a picture is drawn as an egg, longer the further out it is. It is made flatter by just that much along the way from the middle, face and all, so to the eye it is round wherever it stands. */
+  function roundOff() {
+    va.subVectors(ball, camera.position).normalize();
+    const k = va.dot(fwd);
+    vb.copy(fwd).addScaledVector(va, -k); // across the line of sight, toward the middle
+    bot.group.updateMatrix();
+    if (k < 0.3 || vb.lengthSq() < 1e-8) return;
+    const { x, y, z } = vb.normalize(), s = k - 1;
+    squash.set(1 + s * x * x, s * x * y, s * x * z, 0, s * x * y, 1 + s * y * y, s * y * z, 0, s * x * z, s * y * z, 1 + s * z * z, 0, 0, 0, 0, 1);
+    bot.group.matrix.setPosition(0, 0, 0).premultiply(squash).setPosition(ball);
+  }
+
   /** Where the ball is while it scans: over the car, on the viewer's side, with its face in the sheet of light. Leaves the way it faces in `aimed`. */
   function overCar(tt: number, out: THREE.Vector3) {
     const cut = scanAt(tt);
@@ -348,29 +383,31 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     turnCar(spin);
 
     // ── the claim form rises beside the car, turned a little toward it
-    const formUp = seg(t, 0.612, 0.658) * (1 - seg(t, 0.855, 0.888));
+    const formUp = formUpAt(t), formGone = formGoneAt(t);
     const [x0, y0, x1, low] = formAt.frame;
     const y1 = Math.min(low, 1 - CORNER / H);
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
-    formMid.addScaledVector(up, (formUp - 1) * 0.07 * formH + Math.sin(wave + 1.1) * 0.008 * idle);
+    // it comes up out of the dark, and goes off to its own side: out of the way of the logo beside it, or on a phone of the car that comes down to its place
+    formMid.addScaledVector(right, (narrow ? 0 : 0.16) * formGone * formH);
+    formMid.addScaledVector(up, (formUp - 1 - (narrow ? formGone : 0)) * 0.07 * formH + Math.sin(wave + 1.1) * 0.008 * idle);
     form.group.position.copy(formMid);
     form.group.quaternion.copy(camera.quaternion).multiply(yawQ);
     form.group.scale.setScalar(formH);
-    form.set(formUp, Array.from({ length: ROWS }, (_, i) => typedAt(t, i)), Array.from({ length: ROWS }, (_, i) => tickedAt(t, i)), seg(t, 0.83, 0.86));
+    form.set(formUp, formGone, Array.from({ length: ROWS }, (_, i) => typedAt(t, i)), Array.from({ length: ROWS }, (_, i) => tickedAt(t, i)), signedAt(t));
 
     viewer.squeeze = squeezeFor(W / H, narrow);
     viewer.middle = 0.5 + cur.shift[1];
     machine.set(t, time, viewer);
 
     // ── the logo: the word stands up where the page keeps its place, swinging round to face you as it does
-    const wordUp = dock ? seg(t, 0.885, 0.955) : 0;
+    const wordUp = dock ? wordAt(t) : 0;
     logo.set(wordUp);
     if (dock && wordUp > 0) {
       inFrame(dock.cx / W, dock.cy / H, DOCK_DEPTH, logo.group.position);
       logo.group.quaternion.copy(camera.quaternion);
-      logo.group.rotateY(-(1 - smooth(wordUp)) * 0.7 + (time ? Math.sin(time * 0.00055) * 0.07 : 0));
-      logo.group.rotateX(-0.08 + (time ? Math.sin(time * 0.0004 + 1.3) * 0.025 : 0));
+      logo.group.rotateY(-(1 - smooth(wordUp)) * 0.32 + (time ? Math.sin(time * 0.00055) * 0.07 : 0));
+      logo.group.rotateX(time ? Math.sin(time * 0.0004 + 1.3) * 0.025 : 0);
       logo.group.scale.setScalar((dock.w / H) * (tall(DOCK_DEPTH) / logo.width));
       logo.group.updateMatrixWorld(true);
     }
@@ -379,7 +416,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const toWatch = seg(t, 0.045, 0.165);
     const toScan = seg(t, 0.268, 0.316);
     const toDesk = seg(t, SCANNED, 0.6);
-    const toDock = seg(t, 0.896, 0.954);
+    const toDock = seg(t, 0.857, 0.915);
     const cut = scanAt(t); // where along the car the light stands
     spot(spots.rest, ball).lerp(spot(spots.watch, va), toWatch);
     ball.addScaledVector(up, Math.sin(toWatch * Math.PI) * 0.12);
@@ -397,13 +434,13 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       scale = lerp(1, spots.deskSize, toDesk);
     }
     // into the logo: the ball is the word's first "o". White is lost behind white, so it goes up and over the letters while they stand up, and comes down into its gap among them
-    const over = dock ? seg(t, 0.889, 0.917) * (1 - seg(t, 0.937, 0.964)) : 0;
+    const over = dock ? seg(t, 0.85, 0.878) * (1 - seg(t, 0.898, 0.925)) : 0;
     if (toDock > 0 || over > 0) {
       let sizeTo = 0.2;
       if (dock) { va.copy(logo.o).applyMatrix4(logo.group.matrixWorld); sizeTo = (logo.ballRadius * logo.group.scale.x) / BOT_R; }
       else inFrame(0.5, 0.2, DOCK_DEPTH, va);
       ball.lerp(va, toDock);
-      scale = lerp(scale, sizeTo, seg(t, 0.889, 0.919)); // small enough to pass between the letters and the page's menu
+      scale = lerp(scale, sizeTo, seg(t, 0.85, 0.88)); // small enough to pass between the letters and the page's menu
       if (dock && over > 0) {
         spotOf(ball, hop);
         hop.depth -= 0.3 * over; // nearer than the letters: a low window has no room above them, there it passes in front of their tops
@@ -427,13 +464,15 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     if (toDock > 0) gaze.addScaledVector(right, aim.x * 1.5 * toDock).addScaledVector(up, aim.y * 0.9 * toDock);
     bot.group.position.copy(ball);
     bot.group.scale.setScalar(scale);
+    bot.group.updateMatrix(); // lookAt() asks the matrix where it stands
     bot.group.lookAt(gaze);
+    roundOff();
     muzzle.subVectors(gaze, ball).normalize().multiplyScalar(BOT_R * scale * 1.05).add(ball);
 
     // ── its eyes: two eyes, the scan bar, three dots, the tick; and once it is the logo's "o", its own two eyes again
     const on = scanLight(t);
     let mode = 0, near = 1;
-    for (const e of [0.3, 0.535, 0.862, 0.948]) { if (t >= e) mode++; near = Math.min(near, Math.abs(t - e) / 0.014); }
+    for (const e of [0.3, 0.535, KEYED + 0.012, 0.912]) { if (t >= e) mode++; near = Math.min(near, Math.abs(t - e) / 0.014); }
     const home = mode === 4;
     if (home) mode = 0;
     let open = smooth(near);
@@ -483,6 +522,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       if (floats[i] && time) p.mesh.position.y += Math.sin(wave + p.phase * 0.35) * 0.018 * breath * e;
     }
     car.open(apart > 0);
+    tray.visible = t > 0.5 && apart === 0;
     surface.apart(seg(sum / car.parts.length, 0, 0.5));
     if (car.frame) {
       // through the windows of the closed car you see its seats (the file's own shade keeps the bare body behind them black). A file
@@ -492,18 +532,21 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     car.group.updateMatrixWorld(true);
     car.damaged.forEach((p, i) => surface.amber(p.name, amberAt(t, i)));
-    outlines.set(t > 0.5 ? 9 : at + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.84, 0.9)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.84, 0.9)));
-    // each damaged part sends its light to its row, one after another
-    const pixel = tall(1) / H;
+    outlines.set(t > 0.5 ? 9 : at + 0.06, lerp(look.lines.read, look.lines.apart, seg(t, 0.5, 0.56)) * (1 - seg(t, 0.82, 0.875)), (name) => amberAt(t, car.damaged.findIndex((p) => p.name === name)), look.lines.warmStrength * (1 - seg(t, 0.82, 0.875)));
+    // each damaged part sends its light to its row, one after another, and answers when the row is ticked
+    car.damaged.forEach((p, i) => answer.set(p.name, settledAt(t, i), flashAt(t, i)));
+    const pixel = (tall(1) / H) * (narrow ? 0.62 : Math.max(0.8, H / 810));
     car.damaged.forEach((p, i) => {
       const k = carriedAt(t, i);
       if (k > 0 && k < 1) {
-        way[0].setFromMatrixPosition(p.mesh.matrixWorld);
-        form.rowAt(i, way[3]);
-        way[1].copy(way[0]).addScaledVector(up, 1.15);
-        way[2].copy(way[3]).addScaledVector(right, -0.34).addScaledVector(up, 0.3);
+        // the way is laid out in the picture, not in the room: up out of the part, over, and down into the row
+        spotOf(way[0].setFromMatrixPosition(p.mesh.matrixWorld), from);
+        spotOf(form.rowAt(i, way[3]), hop);
+        const dx = (hop.x - from.x) * W, long = Math.hypot(dx, (hop.y - from.y) * H);
+        inFrame(from.x + (0.1 * dx) / W, from.y - (0.3 * long) / H, lerp(from.depth, hop.depth, 0.3), way[1]);
+        inFrame(hop.x - (0.36 * dx) / W, hop.y - (0.15 * long) / H, lerp(from.depth, hop.depth, 0.75), way[2]);
       }
-      carried[i].set(k, way, camera.position, pixel);
+      carried[i].set(k, way, camera.position, pixel, 1 - idle);
     });
 
     // ── light: at Upload the machine has it, everywhere else the car
@@ -516,20 +559,25 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     room.turn(spin, apart, lit);
     const there = 1 - seg(lit, 0.26, 1); // how much the light on the floor is with the machine
     // the higher the viewer stands the more floor is behind the car, so the light goes there from the wall
-    const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.86, 0.97));
+    const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.82, 0.94));
     room.pool(slot.x * there, lerp(2.4 * above, slot.z, there), 1 + 0.3 * above, 1 + 0.5 * above, 1 + 0.2 * there + 1.5 * above, 0.3 * there);
     // and the light on the wall stays behind whatever the picture is about
     va.set(slot.x * there, 0.6, slot.z * there).sub(camera.position).normalize();
     room.wall(1 - 0.6 * above, va.x);
 
     // ── done: the turntable's line closes in green, the lamps come on
-    room.done(seg(t, 0.9, 0.99));
-    const lampsOn = seg(t, 0.925, 0.995);
+    room.done(ringAt(t));
+    const lampsOn = lampsAt(t);
     va.set(1, 0, 0).transformDirection(car.group.matrixWorld);
     vb.copy(camera.position).normalize();
     const facing = smooth(clamp01((va.dot(vb) - 0.55) / 0.42)); // a glow only shows to someone the lamp is pointed at
-    car.lit(lampsOn, lerp(0.25, 1, lit), smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)));
+    // they go dark as the car closes, so that it is the finished car that switches them on
+    const dark = 1 - 0.88 * seg(t, 0.79, 0.83) * (1 - lampsOn);
+    car.lit(lampsOn, lerp(0.25, 1, lit) * dark, smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)) / dark);
     for (const m of lenses) m.emissiveIntensity *= lit;
+    // what their light on the floor sends back up: on the bumper, the tyres, everything that looks down
+    sky.groundColor.copy(ground).lerp(BOUNCE, lampsOn);
+    rimsBelow = 1 - 0.9 * lampsOn;
     const side = ve.set(0, 0, 1).transformDirection(car.group.matrixWorld).dot(right);
     lamps.set(lampsOn, facing, aim, side, { quat: camera.quaternion, right, up });
 
@@ -572,11 +620,16 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     } else { breath = 0; moved = false; aim.copy(aimTo); }
     // a phone on its side is so low that the words reach down to the car: where they stand above it, it stands further off and lower
     const wanted = cur;
-    const low = narrow || W < H * 1.7 ? 0 : clamp01((470 - H) / 140);
+    const low = narrow || W < H * 1.7 ? 0 : clamp01((470 - H) / 140), closing = closingAt(t);
     if (low) {
-      const early = 1 - seg(t, 0, 0.2), late = seg(t, SCANNED, 0.635);
+      const early = 1 - seg(t, 0, 0.2), late = seg(t, SCANNED, 0.635) * (1 - closing);
       const further = 1 - 0.2 * low * (early + late);
       cur = { ...cur, fov: (2 * Math.atan(Math.tan((cur.fov * RAD) / 2) / further)) / RAD, shift: [cur.shift[0], cur.shift[1] + low * (0.105 * early + 0.06 * late)] };
+    }
+    // and at the ending in any low window: there the page says where its words end
+    if (dock && closing > 0) {
+      const { size: shows, lower } = clearOf((dock.by + dock.bh / 2) / H, 0.5 + shots(narrow)[4].shift[1], squeezeFor(W / H, narrow));
+      if (shows < 1) cur = { ...cur, fov: (2 * Math.atan(Math.tan((cur.fov * RAD) / 2) / lerp(1, shows, closing))) / RAD, shift: [cur.shift[0], cur.shift[1] + lower * closing] };
     }
     // idle: a breath of drift, never enough to change what the frame says
     aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 : 0);
@@ -665,6 +718,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     dispose() {
       composer.dispose(); bloom.dispose(); bloom.materialHighPassFilter.dispose(); output.dispose(); edges?.dispose(); target.dispose(); mirrored.dispose();
       for (const x of [room, machine, form, bot, outlines, sheet, lamps, logo, car, ...carried]) x.dispose();
+      tray.geometry.dispose(); tray.material.dispose();
       renderer.dispose();
     },
   };

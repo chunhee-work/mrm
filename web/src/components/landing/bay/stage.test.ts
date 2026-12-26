@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ROWS, SCANNED, SCAN_FROM, SCAN_REST, STOPS, amberAt, apartAt, carLightAt, carriedAt, fieldFor, headingAt, machineLightAt, scanAhead, scanAt, scanLight, shots, squeezeFor, tickedAt, typedAt, viewAt, viewOf, type View } from "./stage";
+import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, STOPS, amberAt, apartAt, carLightAt, carriedAt, clearOf, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, machineLightAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, viewOf, wordAt, type View } from "./stage";
 
 // The picture is a pure function of the page's one number. These tests hold the promises the page is written against.
 
@@ -53,16 +53,22 @@ test("a window narrower than the picture sees the same width of the room, a wide
 test("the car is whole before the scan is over and at the end, and wholly apart while the form is filled in", () => {
   for (const lag of TAIL_TO_NOSE) {
     for (const t of [0, 0.2, 0.45, 0.499, 1]) assert.equal(apartAt(t, lag), 0, `t ${t}, part ${lag}`);
-    for (const t of [0.63, 0.7, 0.8, 0.827]) assert.equal(apartAt(t, lag), 1, `t ${t}, part ${lag}`);
+    // the last row is ticked at .776 now, so the car may close from .8 on; it did from .828, and was still in pieces as the lamps came on
+    for (const t of [0.63, 0.7, KEYED, 0.799]) assert.equal(apartAt(t, lag), 1, `t ${t}, part ${lag}`);
   }
   assert.ok(apartAt(0.54, 0) > apartAt(0.54, 1), "the front sets off first");
-  assert.ok(apartAt(0.87, 1) < apartAt(0.87, 0), "the back is home first");
-  assert.ok(apartAt(0.9, 0) < 0.2 && apartAt(0.92, 0) === 0, "the last panels are home before the lamps come on");
+  assert.ok(apartAt(0.84, 1) < apartAt(0.84, 0), "the back is home first");
+  for (const t of steps(2000)) if (lampsAt(t) > 0 || ringAt(t) > 0.01) for (const lag of TAIL_TO_NOSE) assert.equal(apartAt(t, lag), 0, `t ${t}: every panel is home before the lamps come on and the ring closes`);
 });
 
 test("the turntable makes one full turn as the car comes apart, and ends with the nose to the viewer", () => {
-  assert.ok(Math.abs(headingAt(0.7) - headingAt(0.465) - 360) < 1e-9);
-  assert.equal(headingAt(1) % 360, 90);
+  // a full turn and the first few degrees of the slow one that goes on while the form is filled in: the picture beside the form stood still for a tenth of the page
+  const turned = headingAt(0.7) - headingAt(0.465);
+  assert.ok(turned >= 360 && turned < 372, `${turned}`);
+  assert.ok(Math.abs((headingAt(1) % 360) - 90) < 1e-9);
+  const slow = headingAt(0.798) - headingAt(0.64);
+  assert.ok(slow > 6 && slow < 10, `${slow}`);
+  for (const t of steps(1000)) if (t > 0.48 && t < 0.93) assert.ok(headingAt(t + 0.001) - headingAt(t) > 0.02, `t ${t}: between the two turns it never stands`);
   let was = headingAt(0);
   for (const t of steps(1000)) { assert.ok(headingAt(t) >= was, "it only ever turns one way"); was = headingAt(t); }
 });
@@ -92,7 +98,42 @@ test("a row starts to write when the light has brought its part, and every row i
     const lands = steps(5000).find((t) => carriedAt(t, i) >= 1)!;
     assert.ok(typedAt(lands - 0.003, i) === 0 && typedAt(lands + 0.01, i) > 0, `row ${i}`);
     assert.ok(tickedAt(lands, i) === 0);
-    assert.equal(tickedAt(0.828, i), 1);
+    assert.equal(tickedAt(KEYED + 1e-9, i), 1);
+  }
+  assert.ok(KEYED < 0.8);
+});
+
+test("one light is in the air at a time, and none where the page comes to rest", () => {
+  const flying = (t: number) => Array.from({ length: ROWS }, (_, i) => carriedAt(t, i)).filter((x) => x > 0 && x < 1).length;
+  for (const t of steps(5000)) assert.ok(flying(t) <= 1, `t ${t}`);
+  for (const t of STOPS) assert.equal(flying(t), 0, `t ${t}`);
+});
+
+test("a part answers its own tick: its outline lights up once and it is settled, none before its row is ticked", () => {
+  for (let i = 0; i < ROWS; i++) {
+    const ticks = steps(5000).find((t) => tickedAt(t, i) > 0)!, done = steps(5000).find((t) => tickedAt(t, i) >= 1)!;
+    assert.ok(flashAt(ticks - 0.001, i) === 0 && settledAt(ticks - 0.001, i) === 0, `row ${i}`);
+    assert.equal(flashAt(done + 0.001, i), 1);
+    assert.ok(flashAt(done + 0.03, i) === 0 && settledAt(done + 0.03, i) === 1, `row ${i}`);
+  }
+});
+
+test("the finished form stands beside the car for a while, and has left before the word is there", () => {
+  const signed = steps(5000).find((t) => signedAt(t) >= 1)!, leaves = steps(5000).find((t) => formGoneAt(t) > 0)!, gone = steps(5000).find((t) => formGoneAt(t) >= 1)!;
+  assert.equal(formUpAt(0.64), 1);
+  assert.ok(leaves - signed >= 0.025, `${signed} to ${leaves}`);
+  assert.ok(wordAt(leaves) < 0.15 && wordAt(gone) < 0.95, "it goes as the word comes");
+  assert.equal(lampsAt(gone - 0.001), 0);
+});
+
+test("the car keeps its size at the ending unless the words need the room, and then its roof stays clear of them", () => {
+  const middle = 0.704;
+  assert.deepEqual(clearOf(0.46, middle, 1), { size: 1, lower: 0 });
+  for (const words of [0.5, 0.52, 0.56, 0.6]) {
+    const { size, lower } = clearOf(words, middle, 1);
+    assert.ok(size > 0.5 && size <= 1);
+    assert.ok(middle + lower - 0.18 * size >= words + 0.045 - 1e-9, `words end at ${words}`);
+    assert.ok(Math.abs(middle + lower + 0.268 * size - (middle + 0.268)) < 1e-9, "its foot stays where it was");
   }
 });
 

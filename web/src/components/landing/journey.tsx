@@ -31,13 +31,15 @@ const WINDOWS: [number, number, number, number][] = [
   [-1, -1, 0.045, 0.105],
   [0.13, 0.185, 0.22, 0.245],
   [0.37, 0.43, 0.49, 0.53],
-  [0.62, 0.68, 0.775, 0.83],
-  [0.9, 0.96, 2, 2],
+  [0.62, 0.68, 0.781, 0.822], // until the last row is ticked
+  [0.865, 0.925, 2, 2],
 ];
 // Upright, the Upload words stand above the picture and nothing passes behind them: they stay until the last sheets are in.
 const UPLOAD_UPRIGHT: [number, number, number, number] = [0.125, 0.18, 0.25, 0.29];
+// And at the ending the car comes down from above the form, to stand under the last words: they take their time, so that the button is not on its roof.
+const DONE_UPRIGHT: [number, number, number, number] = [0.868, 0.95, 2, 2];
 // where each of the four progress dots becomes the current one (the last value only closes the list)
-const MARKS = [0.1, 0.33, 0.56, 0.84, 1.1];
+const MARKS = [0.1, 0.33, 0.56, 0.815, 1.1];
 
 // how long the scene keeps breathing with nobody touching the page
 const IDLE_MS = 60_000;
@@ -104,7 +106,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       for (let i = 0; i < 5; i++) {
         const el = blockRefs.current[i];
         if (!el) continue;
-        const when = i === 1 && !wide.matches ? UPLOAD_UPRIGHT : WINDOWS[i];
+        const when = wide.matches ? WINDOWS[i] : i === 1 ? UPLOAD_UPRIGHT : i === 4 ? DONE_UPRIGHT : WINDOWS[i];
         const [wa, wb, wc, wd] = when;
         const on = alphaAt(tt, when) >= 0.01;
         // a block nobody sees keeps its words for a screen reader, but not its link (see the class on the block)
@@ -125,7 +127,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       const end = alphaAt(tt, WINDOWS[4]);
       // the ending's logo is an object in the 3D room; the page only keeps its place, and tells the room where that is
       const mark = oRef.current?.ownerSVGElement;
-      if (mark && bay && tt > 0.84) {
+      if (mark && bay && tt > 0.78) {
         const r = mark.getBoundingClientRect();
         const b = (mark.parentElement ?? mark).getBoundingClientRect();
         const c = canvas.getBoundingClientRect();
@@ -397,7 +399,7 @@ const MIDDLE = [
   [0.47, 0.655, 0.48, 0.71],
   [0.674, 0.598, 0.542, 0.63],
   [0.39, 0.658, 0.524, 0.455],
-  [0.5, 0.723, 0.5, 0.725],
+  [0.5, 0.704, 0.5, 0.715],
 ];
 
 /** Both files of a still: the plain one, and one for a screen with finer dots. A phone's are fine to begin with, so there it is 2 and 3 instead of 1 and 2. */
