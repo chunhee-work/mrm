@@ -81,7 +81,7 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
         else:
             if side in priced:
                 out[key] = (priced[side].replace(",", ""), "other side in this case", 99); continue
-            nos = [n for l, n in pn.items() if n and base(re.sub(r"^\S+ \[[^\]]*\] ", "", l)) == b]
+            nos = [n for l, n in pn.items() if n and base(re.sub(r"^\S+ \[(?:[^\[\]]|\[[^\]]*\])*\] ", "", l)) == b]
             mk = (model.split() or [""])[0].upper()   # 2026-11-04: a price list only for its own brand (a Suzuki got a Perodua Myvi price)
             RB = [rf for rf in R if rf[0].split("_")[0].upper() == mk]
             hit = [rf for rf in RB if rf[2] in nos] or [rf for rf in RB if rf[1].lower() == b.lower()]

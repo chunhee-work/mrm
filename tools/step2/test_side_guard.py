@@ -11,6 +11,14 @@ SC = os.path.join(REPO, "tools", "naming-desk", "sync_check.py")
 row = lambda n, q="1": [n, q, "100.00", "Bent", n, "catalogue", ""]
 
 
+class Label(unittest.TestCase):   # CDN8745 2026-12-26: a bracket inside the bracket (model years) left "RT0203 [ [-01/10]] ..." as the name
+    def test_bracket_inside_the_bracket(self):
+        import labour_rules
+        for l, n in (("RT0203 [ [-01/10]] Door Glass Weatherstrip Outer Front RH (68161B1033)", "Door Glass Weatherstrip Outer Front RH"),
+                     ("CM0432 [Crankshaft [01/12-03/14]] Engine Pulley(s) (1104A102)", "Engine Pulley(s)"), ("LBH000 [All] Bonnet Hinge LH (53402BZ070)", "Bonnet Hinge LH")):
+            self.assertEqual((side_guard.label(l), labour_rules._name(l)), (n, n))
+
+
 class WheelCentre(unittest.TestCase):   # playbook 07: Suspension Crossmember -> Wheel Centre + Wheel Hub; WB8100R 2026-12-26: the planner forgot it in 1 of 7 runs
     CAT = {"cat": [["60@1", "CM5072 [Incl. Bearing] Wheel Hub Rear (1)", False], ["130@2", "CM0360 [All] Suspension Crossmember Rear (2)", False], ["80@1", "CM5072 [Incl. Bearing] Wheel Hub Rear (1)", False]]}
     price = staticmethod(lambda n: "34.70")
