@@ -97,7 +97,7 @@ ${row('Accident', txt('sleACCDATE'), sel('sleACCTIME', [['9', '09:00-09:59 (Morn
 ${row('Claimant', rad('sleCLMnmsel', [2, 1, 3], 2), txt('sleCLMnm'), rad('sleCLMID1cel', [2, 1], 2), txt('sleCLMID1'))}
 ${row('Vehicle', txt('sleREGNO'), txt('sleCHANO'))}
 ${row('Workshop', '<input type=hidden name=ddlbREPCOID>', txt('ddlbREPCOIDTEXT', 'readonly'), '<input type=button id=MTRworkshopbtn value="Lookup..." onclick="ws()">')}
-${row('Policy', txt('slePOLNO'), '<input type=checkbox name=siISCOVERNOTE value=1>', txt('slePOLFROM'), txt('slePOLTO'), sel('ddlbNEWPOL', [['1', 'Yes'], ['2', 'No']]))}
+${row('Policy', txt('slePOLNO').replace('<input', '<input' + (q.polFormat ? ' chkreformat="' + q.polFormat + '" chkresample="XX000000-XX"' : '')), '<input type=checkbox name=siISCOVERNOTE value=1>', txt('slePOLFROM'), txt('slePOLTO'), sel('ddlbNEWPOL', [['1', 'Yes'], ['2', 'No']]))}
 ${row('Insured', rad('sleInmsel', [2, 1], 2), txt('sleInm'), rad('sleIID1cel', [2, 1], 2), rad('sleIID1sel', [1, 2, 3], 1), txt('sleIID1'), txt('sleIPhone1'))}
 ${row('Third party', rad('sleTPnmsel', [2, 1], 2), txt('sleTPnm'), rad('sleTPID1cel', [2, 1], 2), txt('sleTPID1'), txt('sleTPREGNO'))}
 ${row('Own policy', '<input type=checkbox id=TPOWN name=TPOWN value=1 onclick="own(this.checked)">', sel('ddlb3INSCOID', INS, 'chkrequired="Claimant insurer" disabled'), txt('sleTPPOLNO', 'chkrequired="Claimant policy" disabled'))}

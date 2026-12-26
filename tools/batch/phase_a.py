@@ -433,6 +433,15 @@ def side_from_names(impact, names):
     return impact.replace(own, other) if n[other] >= 8 and n[other] > 5 * n[own] else None
 
 
+def refused_kind(path):
+    """A PDF-1.4 written by iLovePDF: Merimen refused both that came (RP4115, WB8100R 2026-12-26), as page pictures they went in."""
+    try:
+        with open(path, "rb") as h: d = h.read()
+        return d.startswith(b"%PDF-1.4") and (b"iLovePDF" in d or b"\xfe\xff" + "iLovePDF".encode("utf-16-be") in d)
+    except OSError:
+        return False
+
+
 def pdf_as_pictures(path):
     """Rebuild a PDF from pictures of its own pages (200 dpi, lower until it is under 4.6 MB), same page order. The first file stays in <up>/orig/."""
     try:
@@ -977,6 +986,8 @@ def main():
                     print(f"   {p}: {f} compressed to {os.path.getsize(dst)/1e6:.1f} MB at {dpi} dpi")
                 else:
                     shutil.copy(src, dst)
+                    if refused_kind(dst):
+                        print(f"   {p}: {desc} is a kind Merimen refuses (iLovePDF, PDF-1.4) -> page pictures at once: {pdf_as_pictures(dst)}", flush=True)
                 files.append({"path": dst, "fdesc": desc})
             U[p] = {"cid": I[p][0], "ext": I[p][1], "files": files}
         json.dump(U, open(uf, "w"), indent=1)
