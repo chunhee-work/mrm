@@ -102,3 +102,4 @@ Diff against the user's final picks when they finish reviewing; log what they ad
 
 - **JJL6007 user change (2026-10-29):** + parts Chassis Member Rear Section Rear LH/RH (542.96 each), their labour R → N. Adj Rpt total then 6,254.95 (≥6k). Rule: Extension + Section both (07).
 - **JJL6007 user changes, full (2026-10-29):** labour only Chassis Member Rear Section Rear LH/RH R→N (rest of my N/R kept). Misc prices: Paintwork Materials 500→700, Car-O-Liner 400→600 (under-6k lift). Rule in playbook 08.
+- **CBL3758 user change (2026-12-26, Wira, rear, was RM5,891.69):** + R Wheel Arch Rear LH + RH (next to my Wheel Arch Outer Rear LH + RH). Total 6,065.69. Removed nothing, no price changed. Rule: under 6,000 → missed labour first, then Paintwork + Car-O-Liner RM100 more each (playbook 08, `lift()` in autorun.py).

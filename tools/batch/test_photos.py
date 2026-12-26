@@ -108,6 +108,20 @@ def go(world, env=None):
 
 
 class Upload(unittest.TestCase):
+    def test_window_glass_is_not_a_regulator_unless_the_door_is_open(self):
+        # user 2026-12-26 CDN8745 #45-48 "all these is window": closed door, marked glass, the model said Door Window Regulator at 87%
+        import sys, os
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "typesafe", "photo_train"))
+        import name_rules
+        row = lambda n, name, *alts: {"n": n, "name": name, "conf": .87, "alts": list(alts)}
+        out = [row(1, "Door Front RH"), row(2, "Door Window Regulator Front RH", "Door Mirror RH"), row(3, "Door Mirror RH")]
+        name_rules.apply_case(out, "PERODUA ALZA", lambda n: n)
+        self.assertEqual(out[1]["name"], "Door Front Window RH"); self.assertLess(out[1]["conf"], .6)
+        self.assertEqual(out[1]["alts"][0], "Door Window Regulator Front RH")
+        inside = [row(1, "Door Front Trimboard RH"), row(2, "Door Window Regulator Front RH")]
+        name_rules.apply_case(inside, "PERODUA ALZA", lambda n: n)
+        self.assertEqual(inside[1]["name"], "Door Window Regulator Front RH")
+
     def test_normal_case_30_per_window_in_order_none_twice(self):
         N = names(65); w = World({"P1": N}); out = go(w)
         self.assertEqual((w.ups("P1"), w.wins), ([(0, 999)], ["30"]), out)       # one run, 30 per window (one after the other inside the run)

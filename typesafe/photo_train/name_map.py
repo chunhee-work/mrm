@@ -176,6 +176,7 @@ def order_key(l):
     return " ".join(sorted(_ABBR.get(w, w) for w in re.findall(r"[a-z0-9]+", l.lower())))
 
 FINAL = [  # (regex on the final label, replacement; None = never use / drop)
+    (r"(?i)^(?:Dashboard )?Glove (?:Box|Compartment)(?: (?:Box|Assy|Assembly))*$", "Glove Compartment Assy"),   # user 2026-12-26 (BPL9459 photos 83-86); Lid / Housing / Lock / Striker stay separate
     # user 2026-10-31 alignment list (questions 5-22)
     (r"(?i)^(?:Exhaust Assembly|Exhaust Assy|Exhaust Rear Pipe|Exhaust Pipe Rear)$", "Rear Exhaust Pipe"),   # user 2026-10-31: same part -> the most used name Rear Exhaust Pipe
     (r"(?i)^Runningboard (?:Outer Trim|Moulding|Finisher)(?: Outer)? (LH|RH)$", lambda m: "Runningboard Moulding " + m.group(1).upper()),   # user 2026-10-31: finisher on top of the Runningboard Spoiler

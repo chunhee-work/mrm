@@ -13,6 +13,27 @@ def tree(*paths):
     return root, sorted(os.listdir(root))
 
 
+class CardPlate(unittest.TestCase):
+    """2026-12-26 b21: folder BPL9459, RC BPL9459, but the PDF was named BPL9495: the RC decides, not the PDF's name"""
+    def read(self, answer):
+        import fitz
+        from unittest import mock
+        def run(cmd, **k):
+            with open(cmd[-1], "w") as h:
+                h.write(answer)
+        with tempfile.TemporaryDirectory() as d:
+            doc = fitz.open(); doc.new_page(); doc.save(os.path.join(d, "BPL9495 sinar.pdf"))
+            with mock.patch.object(intake.subprocess, "run", run):
+                return intake.card_plate(d, "BPL9459")
+
+    def test_the_plate_on_the_card(self):
+        self.assertEqual(self.read('{"BPL9459": {"plate": "BPL 9459"}}'), "BPL9459")
+
+    def test_no_card_read_gives_nothing(self):
+        self.assertEqual(self.read('{}'), "")
+        self.assertEqual(self.read('not json'), "")
+
+
 class CaseRoot(unittest.TestCase):
     def names(self, *paths):
         root, top = intake.case_root(*tree(*paths))

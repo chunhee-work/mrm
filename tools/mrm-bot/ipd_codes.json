@@ -1,0 +1,2372 @@
+[
+{
+"code": "BRU01",
+"name": "Brunei",
+"state": "BRUNEI",
+"stations": [
+"BP Brunei"
+]
+},
+{
+"code": "JHR01",
+"name": "Batu Pahat",
+"state": "JOHOR",
+"stations": [
+"BP Air Hitam - Jln Yong Peng",
+"BP Batu Pahat",
+"BP Parit Raja - Jln Kluang",
+"BP Parit Sulong - Jln Peserai Kecil",
+"BP Rengit - Jln Bt Pahat - Pontian",
+"BP Semerah - Jln Bt Pahat - Muar",
+"BP Senggarang",
+"BP Sri Gading - Jln Kluang",
+"BP Sri Medan",
+"BP Tongkang Pecah",
+"BP Yong Peng - Jln Muar",
+"PP Minyak Beku - Jln Minyak Beku",
+"PP Parit Yaani - Yong Peng",
+"PP Separap - Jln Peserai kecil",
+"PP Simpang Lima - Jln Peserai",
+"PP Sri Merlong - Rengit",
+"PP Tanjung Labuh - Senggarang"
+]
+},
+{
+"code": "JHR02",
+"name": "Johor Bahru",
+"state": "JOHOR",
+"stations": [
+"BP Air Bemban (Zon Utara) - Jln Air Hitam",
+"BP Gelang Patah (Zon Utara) - Jln Meranti",
+"BP Kangkar Pulai (Zon Utara)",
+"BP Kulai (Zon Utara) - Jln Johor - Air Hitam",
+"BP Larkin (Zon Tengah)",
+"BP Lpg Terbang Sultan Ismail (Zon Utara) - Senai",
+"BP Majidee (Zon Tengah)",
+"BP Masai (Zon Timur)",
+"BP Pasir Gudang (zon Timur)",
+"BP Plentong (Zon Timur)",
+"BP Senai (Zon Utara) - Lebuh Raya Senai",
+"BP Sentral (Zon Tengah)",
+"BP Skudai (Zon Utara)",
+"BP Tampoi (Zon Tengah) - Lebuh Raya Skudai",
+"BP Tanjung (Zon Utara) - Gelang Patah",
+"BP Ulu Choh (Zon Utara)",
+"BP Ulu Tiram (Zon Timur) - Kota Tinggi",
+"PP Felda Cahaya Baru (Zon Timur) - Masai",
+"PP Felda Ulu Tiram (Zon Timur) - Jln Mawar",
+"PP Hospital Sultanah Aminah (Zon Tengah) - JB",
+"PP Johor Jaya (Zon Timur) - Tmn Johor Jaya",
+"PP Kompleks Bebas Cukai (Zon Tengah)",
+"PP Kompleks Holiday Plaza - Jln Datuk Sulaiman",
+"PP Kongkong Laut - Masai",
+"PP Lima Kedai (Zon Utara) - Gelang Patah",
+"PP Link 2 (Zon Utara) - Jln Bkt Kucing",
+"PP Pandan (Zon Timur) - Kg Pandan",
+"PP Pasir Putih (Zon Timur) - Pasir Gudang",
+"PP Pelangi Leisure Mall (Zon Tengah) - Jln Serampang",
+"PP Permas Jaya (Zon Timur) - Bdr Baru Permas Jaya",
+"PP Sedenak (Zon Utara) - Sedenak",
+"PP Seelong Senai (Zon Utara) - Senai",
+"PP Sentosa ( Zon Tengah) - Komp Lien Hoe",
+"PP Sg. Melayu (Zon Utara) - Beat Base Sg Mati",
+"PP Sg. Tiram (Zon Timur) - Ulu Tiram",
+"PP Sri Skudai (Zon Utara)",
+"PP Taman Daya (Zon Timur) - Tmn Daya",
+"PP Taman Molek (Zon Timur) - Tmn Molek",
+"PP Taman Perling (Zon Tengah) - Tampoi",
+"PP Taman Tun Aminah (Zon Utara) - Skudai",
+"PP Taman Universiti (ZON Utara) - Tmn Universiti",
+"PP Tambak Johor (Zon Tengah)"
+]
+},
+{
+"code": "JHR03",
+"name": "Kluang",
+"state": "JOHOR",
+"stations": [
+"BP Kahang",
+"BP Kg. Gajah",
+"BP Kluang",
+"BP Layang-layang",
+"BP Paloh",
+"BP Rengam",
+"BP Simpang Rengam - Air Hitam",
+"BP Sri Lalang",
+"PP Bukit Permai",
+"PP Camek - Paloh",
+"PP Kluang Baru - Jln Kg Paya",
+"PP Nyior - Kluang",
+"PP Ulu Belitong"
+]
+},
+{
+"code": "JHR04",
+"name": "Kota Tinggi",
+"state": "JOHOR",
+"stations": [
+"BP Air Tawar Dua",
+"BP Bandar Penawar",
+"BP Batu Ampat",
+"BP Bukit Besar",
+"BP Kota Tinggi",
+"BP Kuala Sedili",
+"BP Pengerang",
+"BP Sungai Rengit",
+"BP Telok Sengat",
+"PP Adela - Bangunan Koperasi Sening",
+"PP Aping Barat - Kota Tinggi",
+"PP Aping Timur - Kota Tinggi",
+"PP Bandar Tenggara - Kulai",
+"PP Lok Heng - Kota Tinggi",
+"PP Mawai - Jln Mersing",
+"PP Pasir Gogok - Pengerang",
+"PP Sedili Besar - Kota Tinggi",
+"PP Simpang Waha - Felda Bkt Ester",
+"PP Sungai Papan - Pengerang"
+]
+},
+{
+"code": "JHR05",
+"name": "Mersing",
+"state": "JOHOR",
+"stations": [
+"BP Endau",
+"BP Jemaluang",
+"BP Mersing",
+"BP Sungai Ambat - Jemaluang",
+"PP Kg. Hubung - Endau",
+"PP Nitar - Felda Nitar Dua",
+"PP Pulau Aur - Mersing",
+"PP Pulau Pemanggil",
+"PP Pulau Sibu",
+"PP Pulau Tinggi"
+]
+},
+{
+"code": "JHR06",
+"name": "Muar",
+"state": "JOHOR",
+"stations": [
+"BP Bakri",
+"BP Bukit Gambir",
+"BP Gersik",
+"BP Kebun Baru",
+"BP Lenga",
+"BP Muar",
+"BP Pagoh",
+"BP Panchor",
+"BP Parit Jawa",
+"BP Sagil",
+"BP Sg. Mati",
+"BP Tangkak",
+"PP Batu 27 - Felda Abd Jalil",
+"PP Bukit Kangar - Jln Muar Tangkak",
+"PP Bukit Kepong - Lenga",
+"PP Bukit Naning - Muar",
+"PP Bukit Serampang - Kebun Baru",
+"PP Kesang - Jln Muar - Melaka",
+"PP Kundang Ulu",
+"PP Moakil - Segamat",
+"PP Parit Bunga - Jln Muar Tangkak",
+"PP Parit Yusof - Muar",
+"PP Sengkang - Bkt Gambir",
+"PP Serom - Bkt Gambir",
+"PP Sungai Abong - Muar",
+"PP Teratai - Jementah"
+]
+},
+{
+"code": "JHR07",
+"name": "Pontian",
+"state": "JOHOR",
+"stations": [
+"BP Air Baloi",
+"BP Benut",
+"BP Kayu Ara Pasong",
+"BP Pekan Nenas",
+"BP Permas",
+"BP Pontian",
+"PP Parit Betak - Benut"
+]
+},
+{
+"code": "JHR08",
+"name": "Segamat",
+"state": "JOHOR",
+"stations": [
+"BP Batu Anam",
+"BP Bekok",
+"BP Buluh Kasap",
+"BP Chaah",
+"BP Jementah",
+"BP Labis",
+"BP Segamat",
+"BP Tenang",
+"PP Bukit Siput -Segamat",
+"PP Felda Cemplak - Segamat",
+"PP Felda Kemelah - Tenang",
+"PP Felda Medoi - Segamat",
+"PP Felda Tenang - Labis",
+"PP Gemas Baru - Segamat",
+"PP Kampong Tenang - Pekan Air Panas",
+"PP Kampung Tengah - Segamat",
+"PP Spang Loi - Segamat",
+"PP Sungai Karas - Segamat"
+]
+},
+{
+"code": "JHR09",
+"name": "Johor Baharu Utara",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "JHR10",
+"name": "Johor Baharu (Selantan)",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "JHR11",
+"name": "Kulai Jaya",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "JHR12",
+"name": "Ledang",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "JHR13",
+"name": "Nusa Jaya",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "JHR14",
+"name": "Seri Alam",
+"state": "JOHOR",
+"stations": []
+},
+{
+"code": "KDH01",
+"name": "Baling",
+"state": "KEDAH",
+"stations": [
+"BP Baling",
+"BP Kuala Ketil",
+"BP Kupang",
+"BP Malau",
+"BP Tanjung Pari",
+"BP Tawar",
+"PP Kampong Lalang - Baling",
+"PP Kejai - Kuala Ketil",
+"PP Parit Panjang - Baling",
+"PP Sungai Tawar - Kuala Ketil",
+"PP Teloi Kanan - Kuala Ketil"
+]
+},
+{
+"code": "KDH02",
+"name": "Bandar Baru",
+"state": "KEDAH",
+"stations": [
+"BP Bandar Baru",
+"BP Serdang",
+"PP Bangan Samak - Bdr Baru",
+"PP Libuk Buntar - Serdang",
+"PP Selama",
+"PP Sg.Kecil Hilir - Bdr Baru"
+]
+},
+{
+"code": "KDH03",
+"name": "Kota Setar",
+"state": "KEDAH",
+"stations": [
+"BP Alor Janggus",
+"BP Alor Setar",
+"BP Anak Bukit",
+"BP Kepala Batas",
+"BP Kota Sarang Semut",
+"BP Kuala Kedah",
+"BP Langgar",
+"BP Pokok Sena",
+"BP Simpang Empat",
+"PP Alor Merah - Alor Setar",
+"PP Gunung Keriang - Anak Bukit",
+"PP Hospital Besar - Jln Kancut",
+"PP Lapangan Terbang - Kepala Batas"
+]
+},
+{
+"code": "KDH04",
+"name": "Kuala Muda",
+"state": "KEDAH",
+"stations": [
+"BP Bedong",
+"BP Bukit Selambau",
+"BP Gurun",
+"BP Kota Kuala Muda",
+"BP Merbok",
+"BP Sungai Petani",
+"BP Tanjung Dawai",
+"BP Tikam Batu",
+"PP Hospital Besar - Sg Petani",
+"PP Jeniang - Gurun",
+"PP Padang Lembu - Gurun",
+"PP Semeling - Bedong",
+"PP Sidam Kiri - Sg Petani",
+"PP Sungai Lalang - Bedong",
+"PP Taman Sejati - Sg Petani"
+]
+},
+{
+"code": "KDH05",
+"name": "Kubang Pasu",
+"state": "KEDAH",
+"stations": [
+"BP Air Hitam",
+"BP Bukit Kayu Hitam",
+"BP Changlun",
+"BP Jitra",
+"BP Kodiang",
+"PP Guar Napai - Changlun",
+"PP Megat Dewa - Kodiang",
+"PP Padang/Sera - Kodiang",
+"PP Sungai Korok - Jitra",
+"PP Tunjang - Jitra",
+"PP Wang Tepus - Jitra"
+]
+},
+{
+"code": "KDH06",
+"name": "Kulim",
+"state": "KEDAH",
+"stations": [
+"BP Junjung",
+"BP Kulim",
+"BP Lunas",
+"BP Mahang",
+"BP Padang Serai",
+"BP Sungai Karangan",
+"BP Sungai Kob",
+"PP Dublin - Kulim",
+"PP Karangan - Kulim",
+"PP Labu Besar - Kulim",
+"PP Merbau Pulas - Kulim",
+"PP Terap - Kulim"
+]
+},
+{
+"code": "KDH07",
+"name": "Langkawi",
+"state": "KEDAH",
+"stations": [
+"BP Air Hangat",
+"BP Kuala Teriang",
+"BP Lapangan Terbang Antarabangsa Matsirat",
+"PP Pulau Tuba"
+]
+},
+{
+"code": "KDH08",
+"name": "Padang Terap",
+"state": "KEDAH",
+"stations": [
+"BP Kampung Tanjung",
+"BP Kuala Nerang",
+"BP Naka",
+"BP Padang Sanai - Kuala Nerang",
+"PP Bukit Tembaga - Kuala Nerang",
+"PP Kampung Labi",
+"PP Lubuk Merbau - Pendang",
+"PP Nami - Sik"
+]
+},
+{
+"code": "KDH09",
+"name": "Pendang",
+"state": "KEDAH",
+"stations": [
+"BP Bukit Jenun",
+"BP Kubur Panjang",
+"BP Pendang",
+"BP Sungei Tiang - Pendang",
+"PP Padang Durian - Pendang"
+]
+},
+{
+"code": "KDH10",
+"name": "Sik",
+"state": "KEDAH",
+"stations": [
+"BP Jeniang",
+"BP Sik",
+"PP Batu Lima - Sik",
+"PP Jeneri",
+"PP Kota Aur - Sik",
+"PP Teloi Timur - Kuala Ketil"
+]
+},
+{
+"code": "KDH11",
+"name": "Yan",
+"state": "KEDAH",
+"stations": [
+"BP Guar Cempedak",
+"BP Yan",
+"PP Sg.Limau Dalam - Yan",
+"PP Simpang Tiga - Yan",
+"PP Singkir - Yan"
+]
+},
+{
+"code": "KLT01",
+"name": "Bachok",
+"state": "KELANTAN",
+"stations": [
+"BP Bachok",
+"BP Gunong",
+"BP Tawang",
+"PP Bekelam - Bachok",
+"PP Beris Kubor Besar - Bachok",
+"PP Jelawat - Bachok",
+"PP Kubang Telaga - Bachok",
+"PP Mahligai - Bachok",
+"PP Melawi - Bachok",
+"PP Pantai Senok - Bachok",
+"PP Perupok - Bachok",
+"PP Telong - Bachok"
+]
+},
+{
+"code": "KLT02",
+"name": "Gua Musang",
+"state": "KELANTAN",
+"stations": [
+"BP Bertam",
+"BP Gua Musang",
+"BP Paloh II"
+]
+},
+{
+"code": "KLT03",
+"name": "Jeli",
+"state": "KELANTAN",
+"stations": [
+"BP Ayer Lanas",
+"BP Batu Melintang",
+"BP Jeli",
+"PP Lubok Bongor - Jeli"
+]
+},
+{
+"code": "KLT04",
+"name": "Kota Bharu",
+"state": "KELANTAN",
+"stations": [
+"BP Badang",
+"BP Binjai",
+"BP Ketereh",
+"BP Kok Lanas",
+"BP Kota Bharu",
+"BP Kubang Kerian",
+"BP Melor",
+"BP Nilam Puri",
+"BP Pengkalan Chepa",
+"PP Kuala Besar - Kota Bharu",
+"PP Pantai Cahaya Bulan - Kota Bharu",
+"PP Pasir Tumboh - Kota Bharu",
+"PP Penambang - Kota Bharu",
+"PP Peringat - Kota Bharu",
+"PP Salor - Kota Bharu"
+]
+},
+{
+"code": "KLT05",
+"name": "Kuala Krai",
+"state": "KELANTAN",
+"stations": [
+"BP Dabong",
+"BP Kuala Krai",
+"BP Laloh",
+"BP Manik Urai",
+"PP Chuchoh Puteri - Kuala Krai",
+"PP Kemubu - Kuala Krai",
+"PP Mengkebang - Kuala Krai",
+"PP Pahi - Kuala Krai",
+"PP Telekong - Kuala Krai"
+]
+},
+{
+"code": "KLT06",
+"name": "Machang",
+"state": "KELANTAN",
+"stations": [
+"BP Banggol Judah",
+"BP Machang",
+"BP Pulao Chondong",
+"BP Temangan",
+"PP Kampong Pek - Machang",
+"PP Labok - Machang",
+"PP Mata Air - Machang"
+]
+},
+{
+"code": "KLT07",
+"name": "Pasir Mas",
+"state": "KELANTAN",
+"stations": [
+"BP Bakong",
+"BP Bunut Susu",
+"BP Jeram Perdah",
+"BP Lubok Stol",
+"BP Meranti",
+"BP Pasir Mas",
+"BP Rantau Panjang",
+"PP Gelang Mas - Pasir Mas",
+"PP Gual Periok - Pasir Mas",
+"PP Kubang Kua - Pasir Mas",
+"PP Pohon Tanjung - Pasir Mas",
+"PP Repek - Pasir Mas",
+"PP Tendong - Pasir Mas"
+]
+},
+{
+"code": "KLT08",
+"name": "Pasi Puteh",
+"state": "KELANTAN",
+"stations": [
+"BP Bukit Yong",
+"BP Cherang Ruku",
+"BP Pasir Puteh",
+"BP Selising",
+"PP Gaal - Pasir Puteh",
+"PP Telosan - Pasir Puteh"
+]
+},
+{
+"code": "KLT11",
+"name": "Rantau Panjang",
+"state": "KELANTAN",
+"stations": [
+"BP Rantau Panjang"
+]
+},
+{
+"code": "KLT09",
+"name": "Tanah Merah",
+"state": "KELANTAN",
+"stations": [
+"BP Batang Merbau",
+"BP Batu Gajah",
+"BP Bukit Bunga",
+"BP Bukit Panau",
+"BP Gual Ipoh",
+"BP Kuala Tiga",
+"BP Lalang Pepuyu",
+"BP Nibong",
+"BP Tanah Merah",
+"PP Alor Pasir - Tanah Merah",
+"PP Kusial - Tanah Merah"
+]
+},
+{
+"code": "KLT10",
+"name": "Tumpat",
+"state": "KELANTAN",
+"stations": [
+"BP Chabang Empat",
+"BP Kuala Jambu",
+"BP Palekbang",
+"BP Pengkalan Kubur",
+"BP Simpangan",
+"BP Tumpat",
+"BP Wakaf Bharu",
+"PP Bunohan - Tumpat",
+"PP Kok Keli - Tumpat",
+"PP Padang Mandol - Tumpat"
+]
+},
+{
+"code": "KLP01",
+"name": "Brickfields",
+"state": "KUALA LUMPUR & PUTRAJAYA",
+"stations": [
+"BP Brickfields - Jalan Tun Sambanthan",
+"BP Pantai - Jalan Pantai Baru",
+"BP Petaling - Bt.5 Jalan Klang",
+"BP Tmn. Tun Dr. Ismail - Jalan Burhanuddin Helmi",
+"BP Travers - Jalan Travers",
+"PP Kuchai Park - Jalan Kuchai Lama",
+"PP Pusat B/Damansara - Bukit Damansara",
+"PP Sri Petaling - Jalan Raden Anum 2",
+"PP Sri Sentosa - Taman Sri Sentosa, Jalan Klang Lama",
+"PP Taman Abadi Indah - Jalan Desa, Taman Desa",
+"PP Taman Angkasa - Taman Angkasa",
+"PP Universiti Hospital - Jalan Universiti"
+]
+},
+{
+"code": "KLP02",
+"name": "Cheras",
+"state": "KUALA LUMPUR & PUTRAJAYA",
+"stations": [
+"BP Cheras",
+"BP Pudu - Jalan Pudu",
+"BP Salak Selatan - Jalan Sg. Besi",
+"BP Salak Selatan Baru",
+"BP Sg. Besi",
+"PP Bergerak Bukit Jalil - Bukit Jalil",
+"PP Desa Petaling - Desa Petaling",
+"PP Razak Mansion - Razak Mansion Flat",
+"PP Taman Mulia - Flat Sri Kota"
+]
+},
+{
+"code": "KLP03",
+"name": "Dang Wangi",
+"state": "KUALA LUMPUR & PUTRAJAYA",
+"stations": [
+"BP - Jalan H S Lee",
+"BP Jalan Dang Wangi",
+"BP Stadium - Jalan Stadium",
+"BP Bukit Aman",
+"PP Ampang Park - Jalan Ampang",
+"PP Beat Polis - Jalan Hang Tuah",
+"PP Beat Polis - Jalan Kenanga",
+"PP Beat Polis - Jalan Loke Yew",
+"PP Beat Polis - Jalan San Peng",
+"PP Bukit Bintang - Jalan Sultan Ismail",
+"PP Haji Taib - Lorong Haji Taib 2",
+"PP Hospital K/Lumpur - Jalan Pahang",
+"PP Komplek Damai - Jalan Lumut",
+"PP Masjid India - Jalan Masjid India",
+"PP Menara KL - Jalan Puncak",
+"PP Perumahan Awam - Tuanku Abd. Rahman",
+"PP Puduraya - Hentian Puduraya",
+"PP Pusat Dagangan Dunia Putra - Jalan Tun Ismail",
+"PP Raja Bot - Jalan Raja Bot"
+]
+},
+{
+"code": "KLP04",
+"name": "PutraJaya",
+"state": "KUALA LUMPUR & PUTRAJAYA",
+"stations": [
+"BP Putrajaya"
+]
+},
+{
+"code": "KLP05",
+"name": "Sentul",
+"state": "KUALA LUMPUR & PUTRAJAYA",
+"stations": [
+"BP Jalan Tun Razak - Jalan Ampang",
+"BP Jinjang",
+"BP Kepong - Jalan Besar Kepong",
+"BP Sentul - Jalan Ipoh",
+"BP Setapak - Gombak",
+"BP W/Maju - Wangsa Maju",
+"PP Air Panas - Setapak",
+"PP Bandar Manjalara - Jalan Besar Leboh Manjalara",
+"PP Bt.3 - Bt.3 Jalan Ipoh",
+"PP Danau Kota - Taman Danau Kota",
+"PP Datok Keramat - Jalan Datok Keramat",
+"PP Kepong Baru - Jalan Besar Kepong Baru",
+"PP Semarak - Jalan Semarak",
+"PP Sentul Pasar - Jalan Sentul Pasar",
+"PP Setiawangsa - Taman Setiawangsa",
+"PP Taman Melati - Taman Melati",
+"PP Taman Melewar - Setapak",
+"PP Taman Sri Sinar - Segambut"
+]
+},
+{
+"code": "MLK01",
+"name": "Alor Gajah",
+"state": "MELAKA",
+"stations": [
+"BP Alor Gajah",
+"BP Durian Tunggal",
+"BP Hutan Percha",
+"BP Kuala Sg. Baru",
+"BP Lubok China",
+"BP Machap Baru",
+"BP Masjid Tanah",
+"BP Rumbia",
+"BP Simpang Ampat",
+"BP Tebong",
+"PP Brisu",
+"PP Gadek",
+"PP Kuala Linggi",
+"PP Lendu",
+"PP Machap Umboo",
+"PP Paya",
+"PP Pengkalan",
+"PP Taboh Naning"
+]
+},
+{
+"code": "MLK02",
+"name": "Jasin",
+"state": "MELAKA",
+"stations": [
+"BP Asahan",
+"BP Batang Melaka - Batang Melaka",
+"BP Bemban",
+"BP Chinchin - Chinchin, Jasi",
+"BP Kesang - Kesang",
+"BP Merlimau - Merlimau,",
+"BP Nyalas - Nyalas",
+"BP Sg. Rambai - Sg. Rambai",
+"BP Spg Bekoh - Spg Bekoh",
+"PP Batu Gajah - Merlimau",
+"PP Chabau - Spg Bekoh",
+"PP Kemendor - JASIN",
+"PP On Lok - Batang Melaka",
+"PP Serkam - Merlimau",
+"PP Umbai - Merlimau"
+]
+},
+{
+"code": "MLK03",
+"name": "Melaka Tengah - Jalan Banda Kaba",
+"state": "MELAKA",
+"stations": [
+"BP Air Keroh",
+"BP Banda Hilir",
+"BP Batang Tiga",
+"BP Batu Berendam",
+"BP Bukit Baru",
+"BP Kandang",
+"BP Melaka Tengah",
+"BP Sg. Udang",
+"BP Tengkera",
+"BP Tg. Minyak",
+"PP Bertam Ulu",
+"PP Bkt Bruang",
+"PP Bukit Rambai",
+"PP Payah Rumput",
+"PP Perhubungan Hospital",
+"PP Peringgit"
+]
+},
+{
+"code": "NSB01",
+"name": "Jelebu",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Kg.Chennah",
+"BP Kuala Klawang",
+"BP Pertang",
+"BP Simpang Durian - Jelebu",
+"BP Simpang Pertang - Simpang Pertang",
+"PP Kg.Jerang - Simpang Durian Jelebu",
+"PP Paradong",
+"PP Pasoh - Simpang Pertang",
+"PP Sg.Buluh - Simpang Durian Jelebu"
+]
+},
+{
+"code": "NSB02",
+"name": "Jempol - bahau",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Air Hitam - Bandar Baru Serting, Jempol",
+"BP Bahau",
+"BP Batu Kikir - Batu Kikir, Jempol",
+"BP Ladang Gaddes - Bandar Baru Serting, Jempo",
+"BP Rompin - Rompin",
+"BP Sg. Lui Bandar Baru Serting",
+"PP Jelai - Bahau",
+"PP Palong 1 Felda Palong 1 Rompin",
+"PP Palong 12 - Felda Palong",
+"PP Palong 2 - Felda Palong 2 Rompin",
+"PP Palong 4,5,6 Felda - Palong 4,5,6 Rompin",
+"PP Serting Ulu"
+]
+},
+{
+"code": "NSB03",
+"name": "Kuala Pilah",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Dangi - Kuala Pilah",
+"BP Johol - Johol Kuala Pilah",
+"BP Kuala Pilah",
+"BP Seri Menanti",
+"BP Tanjung Ipoh",
+"BP Terachi",
+"PP Air Mawang - Kuala Pilah",
+"PP Bukit Gelugor",
+"PP Kepis - Kepis, Kuala Pilah",
+"PP Padang Lebar",
+"PP Pengawal Istana Seri Menanti"
+]
+},
+{
+"code": "NSB04",
+"name": "Port Dickson",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Bukit Pelandok",
+"BP Chuah",
+"BP Linggi",
+"BP Lukut",
+"BP Pasir Panjang",
+"BP Port Dickson",
+"BP Tanah Merah",
+"BP Telok Kemang",
+"PP Batu 4",
+"PP Sg. Nipah",
+"PP Siliau"
+]
+},
+{
+"code": "NSB05",
+"name": "Rembau",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Kota",
+"BP Pedas",
+"PP Astana Raja",
+"PP Kundur"
+]
+},
+{
+"code": "NSB06",
+"name": "Seremban",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Broga",
+"BP Kuala Sawah",
+"BP Labu",
+"BP Lenggeng",
+"BP Mambau",
+"BP Nilai",
+"BP Pantai",
+"BP Paroi",
+"BP Rahang",
+"BP Rantau",
+"BP Seremban",
+"PP Hospital",
+"PP Labu",
+"PP Senawang",
+"PP Sendayan",
+"PP Sikamat",
+"PP Temiang",
+"PP Ulu Beranang"
+]
+},
+{
+"code": "NSB07",
+"name": "Tampin",
+"state": "NEGERI SEMBILAN",
+"stations": [
+"BP Air Kuning Selatan - Batang Melaka",
+"BP Gemas",
+"BP Gemencheh - Tampin",
+"BP Tampin - Tampin",
+"PP Bukit Rokan - Gemencheh",
+"PP Bukit Rokan Utara - Gemencheh",
+"PP Gedok - Gemencheh",
+"PP Jelai 3 - Gemas",
+"PP Pasir Besar",
+"PP Sg. Kelamah - Gemas"
+]
+},
+{
+"code": "PHG01",
+"name": "Bentong",
+"state": "PAHANG",
+"stations": [
+"BP Bentong",
+"BP Bukit Tinggi",
+"BP Genting Highland",
+"BP Karak",
+"BP Lurah Bilut",
+"BP Manchis",
+"BP Telemong",
+"PP Felda Chemomoi - Bentong",
+"PP Felda Kemasul - Bentong",
+"PP Felda Kg. Sertik - Karak",
+"PP Genting Sempah - Bentong",
+"PP Janda Baik - Bentong",
+"PP Kg. Jawi-jawi - Bentong",
+"PP Kg. Perting - Vbentong",
+"PP Mempaga - Bentong",
+"PP Sungai Dua - Karak"
+]
+},
+{
+"code": "PHG02",
+"name": "Cameron Highlands",
+"state": "PAHANG",
+"stations": [
+"BP Kg. Raja",
+"BP Ringlet",
+"PP Lembah Bertam - Ringlet",
+"PP Tringkap - Cameron Highlands"
+]
+},
+{
+"code": "PHG03",
+"name": "Jerantut",
+"state": "PAHANG",
+"stations": [
+"BP Batu Balai",
+"BP Jerantut",
+"BP Kuala Tembling",
+"PP Cheka - Jerantut",
+"PP Damak - Jerantut",
+"PP Jerantut Ferri - Maran",
+"PP Kg. Bantal - Ulu Tembling",
+"PP Kuala Tahan - Tembling Tengah",
+"PP Padang Piol - Jerantut",
+"PP Sg. Tekam - Jerantut",
+"PP Tebing Tinggi - Jerantut"
+]
+},
+{
+"code": "PHG04",
+"name": "PDI Kuala Lipis",
+"state": "PAHANG",
+"stations": [
+"BP Benta",
+"BP Kuala Lipis",
+"BP Merapoh",
+"BP Pdg. Tengku",
+"BP Penjom",
+"BP Sungai Koyan",
+"PP Cegar Perah - Kuala Lipis",
+"PP Jerangsang - Kuala Lipis",
+"PP Jerkoh - Kuala Lipis",
+"PP Kerambit- Kuala Lipis",
+"PP Ladang Benta - Kuala Lipis",
+"PP Mela - Kuala Lipis",
+"PP Pagar Sasak - Kuala Lipis",
+"PP Tg. Besar - Kuala Lipis"
+]
+},
+{
+"code": "PHG05",
+"name": "Kuantan",
+"state": "PAHANG",
+"stations": [
+"BP Beserah",
+"BP Gambang",
+"BP Jaya Gading",
+"BP Kuantan",
+"BP Panching",
+"PP Balok - Kuantan",
+"PP Bukit Goh - Kuantan",
+"PP Cherating - Kuantan",
+"PP Cherok Paloh - Kuantan",
+"PP Lepar Utara 4 - Bandar Jengka",
+"PP Paya Bungor - Kuantan",
+"PP Peramu - Kuantan"
+]
+},
+{
+"code": "PHG06",
+"name": "Maran",
+"state": "PAHANG",
+"stations": [
+"BP Bandar Jengka",
+"BP Chenor",
+"BP Maran",
+"BP Pekan Awah",
+"BP Sri Jaya",
+"BP Sungai Jerik",
+"PP Jengka 1 - Maran",
+"PP Jengka 4 - Maran",
+"PP New Zealand - Maran"
+]
+},
+{
+"code": "PHG07",
+"name": "Pekan",
+"state": "PAHANG",
+"stations": [
+"BP Chini",
+"BP Nenasi",
+"BP Paloh Hinai",
+"BP Pekan",
+"PP Kuala Pahang - Pekan",
+"PP Makmur - Pekan",
+"PP Padang Rumbia - Pekan",
+"PP Peramu - Pekan",
+"PP Peramu Jaya 3 - Pekan"
+]
+},
+{
+"code": "PHG08",
+"name": "Raub",
+"state": "PAHANG",
+"stations": [
+"BP Bukit Fraser",
+"BP Cheroh",
+"BP Dong",
+"BP Raub",
+"BP Sg. Ruan",
+"BP Tamum",
+"PP Batu Malim - Raub",
+"PP Bukit Koman - Raub",
+"PP Lembah Klau - Raun",
+"PP Pamah Kulat - Raub",
+"PP Sang Lee - Raub",
+"PP Sega - Raub",
+"PP Semanian - Raub",
+"PP Sempalit - Raub",
+"PP Sungai Lui - Raub",
+"PP Tersang - Raub"
+]
+},
+{
+"code": "PHG09",
+"name": "Rompin",
+"state": "PAHANG",
+"stations": [
+"BP Cenderawasih",
+"BP Melati",
+"BP Muadzam Shah",
+"BP Pulau Tioman",
+"BP Rompin",
+"BP Tun Razak",
+"PP Aur - Rompin",
+"PP Endau - Rompin",
+"PP Mukut - Rompin",
+"PP Pontian - Rompin",
+"PP Salang - Rompin"
+]
+},
+{
+"code": "PHG10",
+"name": "Temerloh",
+"state": "PAHANG",
+"stations": [
+"BP Bandar 32 Bera",
+"BP Kemayan",
+"BP Kerdau",
+"BP Kuala Bera",
+"BP Kuala Krau",
+"BP Lanchang",
+"BP Mengkarak",
+"BP Mengkuang",
+"BP Mentakab",
+"BP Temerloh",
+"BP Triang",
+"PP Durian Tawar - Mengkarak",
+"PP Kerayong - Triang",
+"PP Mayam - Bera",
+"PP Mempateh - Lanchang",
+"PP Sanggang - Temerloh"
+]
+},
+{
+"code": "PHG11",
+"name": "Bera",
+"state": "PAHANG",
+"stations": []
+},
+{
+"code": "PPN01",
+"name": "Barat Daya",
+"state": "PENANG",
+"stations": [
+"BP Balik Pulau",
+"BP Bayan Lepas",
+"BP Bayan Lepas",
+"BP Lapangan Terbang",
+"BP Teluk Bahang",
+"PP Air Putih - Balik Pulau",
+"PP Batu Maung - Bayan Lepas",
+"PP Genting - Balik Pulau",
+"PP Gertak Sanggul - Teluk Kumbar",
+"PP Jalan Tengah - Bayan Lepas",
+"PP Permatang Damar Laut - Bayan Lepas",
+"PP Pulau Betong - Balik Pulau",
+"PP Sungai Ara - Bayan Lepas",
+"PP Sungai Korok - Balik Pulau",
+"PP Sungai Pinang - Balik Pulau"
+]
+},
+{
+"code": "PPN02",
+"name": "Seberang Perai Selatan",
+"state": "PENANG",
+"stations": [
+"BP Bukit Tambun",
+"BP Nibong Tebal",
+"BP Simpang Ampat",
+"BP Sungai Bakap",
+"PP Changkat - Nibong Tebal",
+"PP Kampong Jawi - Sungai Bakap",
+"PP Kampong Valdor - Sg Bakap",
+"PP Permatang Keling - Nibong Tebal",
+"PP Tanjung Berembang - Nibong Tebal",
+"PP Tasek - Simpang Ampat"
+]
+},
+{
+"code": "PPN03",
+"name": "Seberang Perai Tengah",
+"state": "PENANG",
+"stations": [
+"BP Bukit Mertajam",
+"BP Bukit Tengah",
+"BP Kubang Semang",
+"BP Machang Bubok",
+"BP Perai",
+"BP Seberang Jaya",
+"PP Berapit - Bkt Mertajam",
+"PP Bukit kecil - Jln Chan Ewe Pin",
+"PP Juru - Bkt Mertajam",
+"PP Kg. Baru - Bkt Mertajam",
+"PP Permatang Pauh - Permatang Pauh",
+"PP Permatang Tinggi - Bkt Tengah",
+"PP Sg. Lembu - Bkt Mertajam"
+]
+},
+{
+"code": "PPN04",
+"name": "Seberang Perai Utara",
+"state": "PENANG",
+"stations": [
+"BP Butterworth",
+"BP Kepala Batas",
+"BP Sungai Dua",
+"BP Tasek Gelugor",
+"BP Telok Air Tawar",
+"PP Bagam Ajam",
+"PP Bumbung Lima - Kepala Batas",
+"PP Kuala Muda - Sbg Perai Utara",
+"PP Mak Mandin - Butterworth",
+"PP Padang Menora - SPU",
+"PP Penaga",
+"PP Permatang Bendahari - Penaga"
+]
+},
+{
+"code": "PPN05",
+"name": "Timur Laut",
+"state": "PENANG",
+"stations": [
+"BP Air Itam",
+"BP Bandar Baru",
+"BP Bukit Bendera",
+"BP Centrel",
+"BP Dato Kramat",
+"BP Headquarters - Timur Laut",
+"BP Jalan Patani",
+"BP Jelutong",
+"BP Kampong Baru",
+"BP Lebuh Pantai",
+"BP Pulau Tikus",
+"BP Sungai Nibong",
+"BP Tanjong Tokong",
+"PP Batu Feringghi - Timur Laut",
+"PP Bkt. Gelugor Lebuhraya Bingham",
+"PP Hospital - Timur Laut",
+"PP Komtar",
+"PP Maccallum - Timur Laut",
+"PP Padang Tembak - Timur Laut",
+"PP Paya Terubung - Timur Laut",
+"PP Tanjung Bunga - Timur Laut"
+]
+},
+{
+"code": "PRK01",
+"name": "Batang Padang",
+"state": "PERAK",
+"stations": [
+"BP Air Kuning",
+"BP Behrang Station",
+"BP Bidor - Jln Besar",
+"BP Chenderiang - Chenderiang",
+"BP Slim River",
+"BP Slim Village",
+"BP Sungkai - Jln Besar",
+"BP Tapah",
+"BP Tapah Road - Tapah Road",
+"BP Temoh - Temoh",
+"BP Tg. Malim",
+"BP Trolak",
+"PP Banir - Banir",
+"PP Besout",
+"PP Bidor Station Jln Teluk Intan",
+"PP Kampong - Changkat Stream",
+"PP Sg. Behrang",
+"PP Trolak (U)"
+]
+},
+{
+"code": "PRK02",
+"name": "Hilir Perak",
+"state": "PERAK",
+"stations": [
+"BP Bagan Datoh",
+"BP Chui Chak - Chui Chak",
+"BP Hutan Melintang",
+"BP Labu Kubong",
+"BP Langkap",
+"BP Rungkup",
+"BP Teluk Intan",
+"BP Ulu Bernam",
+"PP Batu 12 - Jln Bidor",
+"PP Ckt Menteri",
+"PP Kg. Kota",
+"PP Selekoh",
+"PP Sg. Dulang",
+"PP Sg. Tiang",
+"PP Simpang Empat - Rungkup"
+]
+},
+{
+"code": "PRK03",
+"name": "Hulu Perak",
+"state": "PERAK",
+"stations": [
+"BP Bersia - Gerik",
+"BP Gerik",
+"BP Kg. Lalang - Gerik",
+"PP Air Ganda - Gerik",
+"PP Kerunai - Gerik",
+"PP Kuala Rui -Gerik",
+"PP Lawin - Gerik"
+]
+},
+{
+"code": "PRK04",
+"name": "Ipoh",
+"state": "PERAK",
+"stations": [
+"BP Ampang Baru - Sri Cempaka",
+"BP Bercham",
+"BP Bukit Merah - Ipoh",
+"BP Chemor",
+"BP Jelapang",
+"BP Kanthan Baru - Jln Ipoh",
+"BP Kg. Baru",
+"BP Kg. Rapat - Jln Gopeng",
+"BP Kg. Simee - Jln Kompleks Sukan",
+"BP Kg. Tawas - Jln Tawas",
+"BP Kuala Kuang",
+"BP Lahat - Jln Lahat Pusing",
+"BP Manjoi - Jln Menteri",
+"BP Menglembu - Jln Gopeng",
+"BP Pasir Pinji - Jln Sekolah",
+"BP Pasir Puteh - Ipoh",
+"BP Pekan Baru - Jln Sultan Iskandar Shah",
+"BP Pusat - Jln Panglima Bkt Gantang Wahab",
+"BP Sg. Senam - Lorong Cecil Rae",
+"BP Simpang Pulai - Jln Lahat",
+"BP Tambun - Jln Ampang",
+"BP Tanah Hitam - Jln Chemor Tg Rambutan",
+"BP Tg. Rambutan",
+"PP Kuala Pari - Jln Toh Muda Abd Aziz",
+"PP No.46 - Jln Carlos Ipoh Garden"
+]
+},
+{
+"code": "PRK05",
+"name": "Kerian",
+"state": "PERAK",
+"stations": [
+"BP Bagan Serai",
+"BP Kuala Kurau",
+"BP Parit Buntar",
+"BP Semanggol",
+"BP Simpang Lima - Parit Buntar",
+"BP Tanjung Piandang",
+"PP Alor Pongsu - Bagan Serai",
+"PP Bukit Merah",
+"PP Gunong Semanggol",
+"PP Kg. Dew - Simpang Empat",
+"PP Kuala Gula",
+"PP Sg. Bakau - Tg Piandang",
+"PP Sg. Dungun - Kuala Kurau",
+"PP Telok Medan"
+]
+},
+{
+"code": "PRK06",
+"name": "Kinta",
+"state": "PERAK",
+"stations": [
+"BP Batu Gajah - Jln Changkat",
+"BP Gopeng",
+"BP Kampar",
+"BP Kota Bharu - Gopeng",
+"BP Kuala Dipang - Jeram",
+"BP Malim Nawar",
+"BP Mambang Di Awan",
+"BP Pusing",
+"BP Tg. Tualang",
+"BP Tronoh",
+"BP Tronoh Mines - Kampar",
+"PP Bali - Tronoh",
+"PP Kg. Timah - Tg Tualang",
+"PP Kopisan Baru - Gopeng",
+"PP Lawan Kuda - Gopeng",
+"PP Sg. Siput (S) - Kampar"
+]
+},
+{
+"code": "PRK07",
+"name": "Kuala Kangsar",
+"state": "PERAK",
+"stations": [
+"BP Karai - Enggor",
+"BP Kati - Kuala Kangsar",
+"BP Kuala Kangsar",
+"BP Lintang - Sg Siput",
+"BP Manong",
+"BP Padang Rengas",
+"BP Salak Baru",
+"BP Sg. Siput (U)",
+"BP Spg. Jalong",
+"PP Felda Lasah",
+"PP Jerlun - Kuala Kangsar",
+"PP Lasah",
+"PP Liman Kati",
+"PP Lubuk Merbau",
+"PP Rimba Panjang",
+"PP Sauk"
+]
+},
+{
+"code": "PRK08",
+"name": "Manjung",
+"state": "PERAK",
+"stations": [
+"BP Air Tawar",
+"BP Beruas",
+"BP Kg. Baru",
+"BP Lumut - Jln Mustafa Albakri",
+"BP Pangkor - Pulau Pangkor",
+"BP Pantai Remis",
+"BP Pekan Gurney",
+"BP Segari",
+"BP Setiawan - Jln Mustafa Albakri",
+"PP Bt. 10 lekir - Sitiawan",
+"PP Changkat Kruing - Pantai Remis",
+"PP Kayan - Sitiawan",
+"PP Kg. Jering",
+"PP Sg. Pinang - Pulau Pangkor"
+]
+},
+{
+"code": "PRK09",
+"name": "- Perak Tengah",
+"state": "PERAK",
+"stations": [
+"BP Bota",
+"BP Kg. Gajah",
+"BP Parit",
+"PP Buluh Akar - Parit",
+"PP Changkat Lada - Kg Gajah",
+"PP Felcra Seberang - Teluk Intan",
+"PP Kg. Tersusun - Tj Tualang",
+"PP Kota Setia - Teluk Intan",
+"PP Lambor kanan - Bota",
+"PP Layang Kiri - Parit"
+]
+},
+{
+"code": "PRK10",
+"name": "Taiping",
+"state": "PERAK",
+"stations": [
+"BP Aulong - Jln Sultan",
+"BP Batu Kurau",
+"BP Changkat Jering",
+"BP Kamunting - Jln Stesyen",
+"BP Kuala Sepetang",
+"BP Padang Gajah",
+"BP Pasir Hitam",
+"BP Pokok Assam - Jln Menteri Besar",
+"BP Redang Panjang - Selama",
+"BP Selama",
+"BP Sg. Bayor - Selama",
+"BP Simpang - Jln Kg Dew",
+"BP Taiping - Jln Taming Sari",
+"BP Trong",
+"PP Assam Kubang - Jln Hj Alias",
+"PP Bagan Panchor34800",
+"PP Bukit Mertajam - Selama",
+"PP Changkat Larah",
+"PP Felda Ijok - Rantau Panjang",
+"PP Kg. Mesjid - Rantau Panjang",
+"PP Kubu Gajah",
+"PP Matang",
+"PP Pantai Besar - Bt Kurau",
+"PP Pondok Tanjung",
+"PP Rantau Panjang",
+"PP Sg. Kerang - Pdg Gajah",
+"PP Sg. Rotan - Pdg Gajah"
+]
+},
+{
+"code": "PRK11",
+"name": "Kecil Lenggong",
+"state": "PERAK",
+"stations": [
+"BP Lenggong",
+"BP selat Pagar",
+"PP Kuak"
+]
+},
+{
+"code": "PRK12",
+"name": "Kecil Pengkalan Hulu",
+"state": "PERAK",
+"stations": [
+"BP Air Panas",
+"BP Klian Intan - Perak",
+"BP Pengkalan Hulu",
+"PP Kg. Tasek"
+]
+},
+{
+"code": "PRK13",
+"name": "Batu Gajah",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK14",
+"name": "Gerik",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK15",
+"name": "Selema",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK16",
+"name": "Kampar",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK17",
+"name": "Sungai Siput",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK18",
+"name": "Tanjung Malim",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PRK19",
+"name": "Tapah",
+"state": "PERAK",
+"stations": []
+},
+{
+"code": "PLS01",
+"name": "Kangar",
+"state": "PERLIS",
+"stations": [
+"BP Arau",
+"BP Kangar",
+"BP Kuala Perlis",
+"BP Simpang Empat",
+"PP Pauh - Arau",
+"PP Pauh - Sanglang"
+]
+},
+{
+"code": "PLS02",
+"name": "Padang Besar",
+"state": "PERLIS",
+"stations": [
+"BP Beseri",
+"BP Mata Ayer",
+"BP Padang Besar",
+"PP Chuping - Mata Ayer",
+"PP Kok Klang - Mata Ayer"
+]
+},
+{
+"code": "SBH01",
+"name": "Beaufort",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Beaufort",
+"BP Membakut",
+"BP Penyu",
+"PP Binsulok - Membakut",
+"PP Bukau - Kg Bukau",
+"PP Gadong - Beaufort",
+"PP Kerukan - Kuala Penyu",
+"PP Kg. Brunei - Membakut",
+"PP Kg. Pimping - Membakut",
+"PP Kota Klias - Beaufort",
+"PP Menumbuk - Kuala Penyu",
+"PP Padas Damit - Beaufort",
+"PP Weston - Beaufort"
+]
+},
+{
+"code": "SBH02",
+"name": "Beluran",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Tagas-Tagas",
+"BP Telupid",
+"BP Terusan Sugut",
+"PP Jambongan - Beluran",
+"PP Kaniogan - Beluran",
+"PP Sungai-Sungai - Beluran"
+]
+},
+{
+"code": "SBH03",
+"name": "Keningau",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Keningau",
+"BP Nabawan",
+"BP Tambunan",
+"PP Apin-Apin - Keningau",
+"PP Bayangan - Keningau",
+"PP Patau - Tambunan",
+"PP Sunsuron - Sabah",
+"PP Tulip - Keningau"
+]
+},
+{
+"code": "SBH04",
+"name": "Kinabatangan",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Kota Kinabatangan",
+"BP Tambisan",
+"PP Sukau - Kinabatangan",
+"PP Tomanggong - Kinabatangan"
+]
+},
+{
+"code": "SBH05",
+"name": "Kota Belud",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Kota Belud",
+"PP Kelawat - Kota Belud",
+"PP Kuala Abai - Kota Belud",
+"PP Rosok - Kota Belud",
+"PP Taginambur - Kota Belud"
+]
+},
+{
+"code": "SBH06",
+"name": "Kota Kinabalu",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Kota Kinabalu",
+"BP Lapangan Terbang",
+"BP Menggatal",
+"BP Tanjung Aru",
+"PP Likas - Likas",
+"PP Luyang - Kota Kinabalu",
+"PP Telipok - Kota Kinabalu"
+]
+},
+{
+"code": "SBH07",
+"name": "Kota Marudu",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Kota Marudu",
+"PP Kanibungan - Pitas",
+"PP Langkon - Kota Kinabalu",
+"PP Pitas - Kota Marudu",
+"PP Tandek - Kota Marudu"
+]
+},
+{
+"code": "SBH08",
+"name": "Kudat",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Karakit",
+"BP Kudat",
+"BP Kunak",
+"PP Indarason - Kudat",
+"PP Ladang Giram - Semporna",
+"PP Sikuati - Kudat"
+]
+},
+{
+"code": "SBH10",
+"name": "W/Persekutuan Labuan",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP WP Labuan",
+"PP Kg.Bebuloh WP Labuan",
+"PP Lubok Temiang - WP Labuan",
+"PP Ranca-Ranca - WP Labuan"
+]
+},
+{
+"code": "SBH11",
+"name": "Lahad Datu",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Lahad Datu",
+"BP Tungku",
+"PP Silabukan - Lahad Datu",
+"PP Silam - Lahad Datu"
+]
+},
+{
+"code": "SBH12",
+"name": "Papar",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Papar",
+"PP Bongawan - Papar",
+"PP Kawang - Papar",
+"PP Kimanis - Papar",
+"PP Kinarut - Papar"
+]
+},
+{
+"code": "SBH13",
+"name": "Penampang",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Putatan",
+"PP Babagon - Penampang"
+]
+},
+{
+"code": "SBH14",
+"name": "Ranau",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Ranau",
+"PP Bundu Tuhan - Ranau",
+"PP Kg. Lohan - Ranau",
+"PP Kundasang - Ranau"
+]
+},
+{
+"code": "SBH15",
+"name": "Sandakan",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Sandakan",
+"PP Batu Sapi - Sandakan",
+"PP Kim Fung - Sandakan",
+"PP Seguntur (Batu 8) - Sandakan",
+"PP Sibuga Jaya - Sandakan",
+"PP Suan Lamba - Sandakan",
+"PP Sungai Manila - Sandakan",
+"PP Ulu Dusun - Sandakan"
+]
+},
+{
+"code": "SBH16",
+"name": "Semporna",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Semporna",
+"PP Bait - Semporna",
+"PP Kelumpang - Semporna",
+"PP Lihak-Lihak - Semporna",
+"PP Pegagau - Semporna"
+]
+},
+{
+"code": "SBH17",
+"name": "Sipitang",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Sindumin",
+"PP Melaman - Sipitang",
+"PP Mesapol - Sipitang"
+]
+},
+{
+"code": "SBH18",
+"name": "Tawau",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Bombalai",
+"BP Kalabakan",
+"BP Tawau",
+"PP Apas Parit - Tawau",
+"PP Balung - Tawau",
+"PP Brumas - Tawau",
+"PP Kinabutan - Tawau",
+"PP Quin Hill - Tawau",
+"PP Titingan - Tawau"
+]
+},
+{
+"code": "SBH19",
+"name": "Tenom",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Tenom",
+"PP Kemabong - Tenom",
+"PP Melalap - Tenom",
+"PP Sapong - Tenom",
+"PP Tomani - Kemabong"
+]
+},
+{
+"code": "SBH20",
+"name": "Tuaran",
+"state": "SABAH & LABUAN",
+"stations": [
+"BP Tamparuli",
+"BP Tuaran - Tuaran",
+"PP Dalas - Tamparuli",
+"PP Kiulu - Tamparuli",
+"PP Serusop - Tuaran",
+"PP Tenghilan - Tamparuli"
+]
+},
+{
+"code": "SRK01",
+"name": "Baram",
+"state": "SARAWAK",
+"stations": [
+"BP Baram"
+]
+},
+{
+"code": "SRK02",
+"name": "Bau/IPD 25Km",
+"state": "SARAWAK",
+"stations": [
+"BP Bau",
+"BP Siniawan"
+]
+},
+{
+"code": "SRK03",
+"name": "Belaga",
+"state": "SARAWAK",
+"stations": [
+"BP Belaga"
+]
+},
+{
+"code": "SRK04",
+"name": "Betong",
+"state": "SARAWAK",
+"stations": [
+"BP Debak",
+"BP Pusa",
+"BP Spaoh"
+]
+},
+{
+"code": "SRK05",
+"name": "Bintulu",
+"state": "SARAWAK",
+"stations": [
+"BP Pusat Bintulu",
+"BP Tg. Kidurong",
+"BP Tubau",
+"PP Sebauh - Bintulu"
+]
+},
+{
+"code": "SRK06",
+"name": "Dalat",
+"state": "SARAWAK",
+"stations": [
+"BP Dalat",
+"BP Stapang"
+]
+},
+{
+"code": "SRK07",
+"name": "Julau",
+"state": "SARAWAK",
+"stations": [
+"BP Balingian",
+"PP Pakan - Pakan"
+]
+},
+{
+"code": "SRK08",
+"name": "Kapit",
+"state": "SARAWAK",
+"stations": [
+"BP Daerah Kapit"
+]
+},
+{
+"code": "SRK09",
+"name": "Kanowit",
+"state": "SARAWAK",
+"stations": [
+"BP Machan",
+"BP Selanggau",
+"BP Sg. Merah"
+]
+},
+{
+"code": "SRK10",
+"name": "Kota Samarahan",
+"state": "SARAWAK",
+"stations": [
+"BP Asajaya",
+"BP Kota Samarahan"
+]
+},
+{
+"code": "SRK11",
+"name": "Kuching",
+"state": "SARAWAK",
+"stations": [
+"BP Batu Kawa",
+"BP Beratok",
+"BP Bintawa",
+"BP Gita",
+"BP Hui Sing",
+"BP Lapangan Terbang Antara Bangsa Kuching",
+"BP Padungan",
+"BP Santubong",
+"BP Satok",
+"BP Sekama",
+"BP Sentral",
+"BP Sg. Maong",
+"BP Tapah",
+"BP Teng Bukap",
+"BP Wisma Saberkas"
+]
+},
+{
+"code": "SRK12",
+"name": "Lawas",
+"state": "SARAWAK",
+"stations": [
+"BP Sundar"
+]
+},
+{
+"code": "SRK13",
+"name": "Limbang",
+"state": "SARAWAK",
+"stations": [
+"BP Limbang"
+]
+},
+{
+"code": "SRK14",
+"name": "Labuk Antu",
+"state": "SARAWAK",
+"stations": [
+"BP Labuk Antu"
+]
+},
+{
+"code": "SRK15",
+"name": "Lundu",
+"state": "SARAWAK",
+"stations": [
+"BP Sematan"
+]
+},
+{
+"code": "SRK16",
+"name": "Daro",
+"state": "SARAWAK",
+"stations": [
+"BP Daerah Daro",
+"BP Daerah Matu",
+"PP Kpg. Igan - Matu",
+"PP Kpg. Kuala Matu - Matu"
+]
+},
+{
+"code": "SRK17",
+"name": "Meradong",
+"state": "SARAWAK",
+"stations": [
+"BP Bintangor"
+]
+},
+{
+"code": "SRK18",
+"name": "Miri",
+"state": "SARAWAK",
+"stations": [
+"BP Batu Niah",
+"BP Bekenu",
+"BP Lapangan Terbang",
+"BP Lutong",
+"BP Pondok",
+"BP Pusat Miri",
+"BP Tg. Lobang"
+]
+},
+{
+"code": "SRK19",
+"name": "Mukah/IPD Jalan Kubu Mukah",
+"state": "SARAWAK",
+"stations": [
+"BP Mukah"
+]
+},
+{
+"code": "SRK20",
+"name": "Sarikei/IPD Jalan Repok",
+"state": "SARAWAK",
+"stations": [
+"BP Jakar",
+"BP Pusat Sarikei",
+"BP Tg. Manis",
+"PP Belawai - Belawai",
+"PP Paloh",
+"PP Selalang - Sarikei"
+]
+},
+{
+"code": "SRK21",
+"name": "Serotok/IPD Jalan Datuk Edward Jerah",
+"state": "SARAWAK",
+"stations": [
+"BP Kabong",
+"BP Roban"
+]
+},
+{
+"code": "SRK22",
+"name": "Serian/BP Batu 10",
+"state": "SARAWAK",
+"stations": [
+"BP Serian",
+"BP Siburan"
+]
+},
+{
+"code": "SRK23",
+"name": "Sibu",
+"state": "SARAWAK",
+"stations": [
+"BP Pusat Sibu"
+]
+},
+{
+"code": "SRK24",
+"name": "Simunjan",
+"state": "SARAWAK",
+"stations": [
+"BP Simunjan"
+]
+},
+{
+"code": "SRK25",
+"name": "Song",
+"state": "SARAWAK",
+"stations": [
+"BP Song"
+]
+},
+{
+"code": "SRK26",
+"name": "Sri Aman",
+"state": "SARAWAK",
+"stations": [
+"BP Batu Lintang",
+"BP Lingga",
+"BP Pantu",
+"BP Skrang",
+"PP Keranggas - Gayau",
+"PP Meludam - Sebuyau",
+"PP Sg. Tenggang - Pantau"
+]
+},
+{
+"code": "SRK27",
+"name": "Tatau",
+"state": "SARAWAK",
+"stations": [
+"BP Tatau"
+]
+},
+{
+"code": "SRK28",
+"name": "Jalan Repok",
+"state": "SARAWAK",
+"stations": []
+},
+{
+"code": "SRK29",
+"name": "Jalan Kubu Mukah",
+"state": "SARAWAK",
+"stations": []
+},
+{
+"code": "SRK30",
+"name": "Seratok",
+"state": "SARAWAK",
+"stations": []
+},
+{
+"code": "SRK31",
+"name": "Simujan",
+"state": "SARAWAK",
+"stations": []
+},
+{
+"code": "SLG01",
+"name": "Ampang",
+"state": "SELANGOR",
+"stations": [
+"BP Ampang",
+"BP Pandan Indah",
+"BP Taman Melawati",
+"PP Pandan Jaya"
+]
+},
+{
+"code": "SLG02",
+"name": "Ampang Jaya",
+"state": "SELANGOR",
+"stations": [
+"BP Ampang Jaya"
+]
+},
+{
+"code": "SLG03",
+"name": "Hulu Langat",
+"state": "SELANGOR",
+"stations": []
+},
+{
+"code": "SLG04",
+"name": "Hulu Langat/Kajang",
+"state": "SELANGOR",
+"stations": [
+"BP B/ Baru Bangi - Bandar Baru Bangi",
+"BP Bangi - Kajang",
+"BP Beranang - Jalan Semenyih Seremban",
+"BP Bt. 14 - Batu 14, Hulu Langat",
+"BP Bt. 18 - Batu 18, Hulu Langat",
+"BP Bt. 9 - Batu 9, Jalan Cheras",
+"BP Kajang",
+"BP Semenyih - Jalan Semenyih Beranang",
+"PP Balakong"
+]
+},
+{
+"code": "SLG05",
+"name": "Klang",
+"state": "SELANGOR",
+"stations": [
+"BP Kapar - Pelabuhan Barat, Klang",
+"BP Klang",
+"BP Pandamaran - Jalan Polis, Pandamaran",
+"BP Pelabuhan Kelang - Port Klang",
+"BP Pulau Ketam - Pulau Ketam",
+"PP Bandar Sultan Sulaiman - Jalan Pelabuhan Utara",
+"PP Hospital Besar - Tengku Ampuan Rahimah",
+"PP Meru - Pekan Meru",
+"PP Pulau Indah - Pelabuhan Barat Pulau Indah",
+"PP Rantau Panjang - Kg. Rantau Panjang",
+"PP Sungai Udang - Jalan Sungai Udang",
+"PP Taman Sri Muda - Jln Senja",
+"PP Telok Gong - Kg. Telok Gong"
+]
+},
+{
+"code": "SLG06",
+"name": "Kuala Langat - Kuala Langat",
+"state": "SELANGOR",
+"stations": [
+"BP Banting - Jalan Morib",
+"BP Sg. Jarom - Jenjarom",
+"BP Telok Panglima Garang - Jalan Temenggong",
+"BP Tg. Sepat - Jalan Morib sepang",
+"PP Batu Laut - Kg. Batu Laut",
+"PP Bukit Changgang - alan Labohan Dagang, Banting",
+"PP Labohan Dagang - Jln Masjid Lama",
+"PP Permatang Pasir - Kampung Permatang Pasir",
+"PP Pulau Carey - Ladang Barat",
+"PP Sijangkang - Kg. Sijangkang",
+"PP Sri Cheding - Bt. 3 Kg. Sri Cheding"
+]
+},
+{
+"code": "SLG07",
+"name": "Kuala Selangor",
+"state": "SELANGOR",
+"stations": [
+"BP Batang Berjuntai - Batang Berjuntai",
+"BP Jeram - Jeram",
+"BP Kuala Selangor - Kuala Selangor",
+"BP Tanjung Karang - Tanjung Karang",
+"PP Bukit Kucing - Jeram",
+"PP Ladang Sg.Tinggi - Batang Berjuntai",
+"PP Sg.Sireh - Tanjung Karang",
+"PP Sg.Yu - Tg.Karang",
+"PP Simpang Tiga Ijok - Batang Berjuntai"
+]
+},
+{
+"code": "SLG08",
+"name": "Petaling Jaya",
+"state": "SELANGOR",
+"stations": [
+"BP Damansara - Damansara Utama",
+"BP Kelana Jaya",
+"BP Kg. Subang - PJ",
+"BP Petaling Jaya - Jalan Pencala",
+"BP Puchong - Jalan Puchong",
+"BP Sea Park - Sea Park",
+"BP Serdang - Serdang Lama",
+"BP Serdang Baru - Sri Kembangan",
+"BP Sg. Buluh",
+"BP Sg. Pelong - Sg. Pelong",
+"BP Sg. Way - Sg. Way",
+"BP Sri Kembangan - Jalan Kenari",
+"BP Subang Jaya - Subang Jaya",
+"PP Sri Damansara - Jalan Persiaran Margosa",
+"PP Sunway",
+"PP Taman Serdang - Sri Kembangan",
+"PP Terminal 3 - Lapangan Terbang Antarabnagsa"
+]
+},
+{
+"code": "SLG09",
+"name": "Sabak Bernam",
+"state": "SELANGOR",
+"stations": [
+"BP Sabak Bernam",
+"BP Sekinchan - Sekinchan",
+"BP Sg. Air Tawar",
+"BP Sg. Besar - Sabak Bernam",
+"PP Parit Baru",
+"PP Sg. Nibong - Nibong Sekinchan"
+]
+},
+{
+"code": "SLG10",
+"name": "Selayang/Gombak",
+"state": "SELANGOR",
+"stations": [
+"BP Batu Arang - batu Arang",
+"BP Desa Jaya - Tmn Ehsan",
+"BP Kuang - Kuang",
+"BP Kundang - Kuang",
+"BP Polis Gombak",
+"BP Selayang - Jalan Pasar Selayang",
+"BP Taman Melawati - Taman Melawati, Ulu Klang",
+"PP Country Home - Rawang",
+"PP Hospital Kusta - Sg. Buloh",
+"PP Sungai Dua",
+"PP Tmn Keramat",
+"PP Tmn Sri Gombak - Tmn Sri Gombak"
+]
+},
+{
+"code": "SLG11",
+"name": "Sepang",
+"state": "SELANGOR",
+"stations": [
+"BP Dengkil - Dengkil",
+"BP KLIA",
+"BP Sepang",
+"BP Sg. Pelek",
+"PP Cyberjaya - Dengkil",
+"PP Salak - Pekan Salak"
+]
+},
+{
+"code": "SLG12",
+"name": "Shah Alam",
+"state": "SELANGOR",
+"stations": [
+"BP Sek. 11",
+"BP Sek. 9",
+"BP Sek. 6",
+"BP Sek.15",
+"BP USJ 8",
+"PP Batu 3 - Shah Alam"
+]
+},
+{
+"code": "SLG13",
+"name": "Hulu Selangor",
+"state": "SELANGOR",
+"stations": [
+"BP Batang Kali - Hulu Selangor",
+"BP Bukit Sentosa - Bukit sentosa",
+"BP Gedangsa - Kuala Kubu Baru",
+"BP Gohdong Jaya",
+"BP Kalumpang",
+"BP Kerling - Kerling, Hulu Selangor",
+"BP Kuala Kubu Baru",
+"BP Rasa - Batang Kali",
+"BP Serendah - Serendah",
+"BP Ulu Bernam - Tg.Malim",
+"BP Ulu Yam Baru - Batang Kali",
+"PP Hulu Kali - Genting Highland",
+"PP Hulu Yam Lama - Batang Kali",
+"PP Sg.Buaya - Serendah",
+"PP Sg.Dusun - Hulu Selangor",
+"PP Sg.Selisek - Kuala Kubu Baru",
+"PP Sg.Tengi - Gedangsa"
+]
+},
+{
+"code": "SLG14",
+"name": "KLIA",
+"state": "SELANGOR",
+"stations": [
+"BP KLIA"
+]
+},
+{
+"code": "SLG15",
+"name": "Subang Jaya",
+"state": "SELANGOR",
+"stations": []
+},
+{
+"code": "SIN01",
+"name": "Singapore",
+"state": "SINGAPORE",
+"stations": [
+"BP Singapore"
+]
+},
+{
+"code": "TRG01",
+"name": "Besut",
+"state": "TERENGGANU",
+"stations": [
+"BP Kg. Raja",
+"BP Kuala Besut - Besut",
+"BP Pasir Akar - Besut",
+"PP Alor Lintah - Kg Raja",
+"PP Jabi - Jerteh",
+"PP Keruak - Besut",
+"PP Tanah Merah - Besut",
+"PP Tembila - Besut",
+"PP Tenang - Besut"
+]
+},
+{
+"code": "TRG02",
+"name": "Dungun",
+"state": "TERENGGANU",
+"stations": [
+"BP Al Muktafi",
+"BP Bukit Besi",
+"BP Dungun",
+"BP Jerangau - Jerangau",
+"BP Kuala Jengai",
+"BP Paka",
+"PP Ketengah Jaya - Dungun",
+"PP LKTP (FELDA) - Dungun",
+"PP LKTP Jerangau - Dungun",
+"PP Pasir Raja - Dungun",
+"PP Rantau Abang - Dungun",
+"PP Seberang Pintasan - Dungun"
+]
+},
+{
+"code": "TRG03",
+"name": "Hulu Terengganu",
+"state": "TERENGGANU",
+"stations": [
+"BP Ajil",
+"BP Kuala Berang",
+"BP Telemong",
+"PP Bukit Bading - Ajil"
+]
+},
+{
+"code": "TRG04",
+"name": "Kemaman",
+"state": "TERENGGANU",
+"stations": [
+"BP Air Jerneh",
+"BP Air Putih",
+"BP Chukai",
+"PP Bandar Baru Cheneh - Kemaman",
+"PP Binjai - Kemaman",
+"PP Hulu Jabor - Kemaman",
+"PP Ibok - Air Jernih",
+"PP Kemasek - Kuantan",
+"PP Kuala Kemaman - Kemaman",
+"PP Padang Kubu - Kemaman",
+"PP Sri Bandi - Kemaman"
+]
+},
+{
+"code": "TRG05",
+"name": "Kuala Terengganu",
+"state": "TERENGGANU",
+"stations": [
+"BP Batu Rakit",
+"BP Cabang Tiga",
+"BP Chendering",
+"BP K/Terengganu",
+"BP Manir - K Terengganu",
+"PP Batu Enam - Terengganu",
+"PP Belara - K Terengganu",
+"PP Mengabang Telipot - K Terengganu",
+"PP Pulau Redang - K Terengganu",
+"PP Seberang Takir - K Terengganu",
+"PP Tepoh - K Terengganu"
+]
+},
+{
+"code": "TRG06",
+"name": "Marang",
+"state": "TERENGGANU",
+"stations": [
+"BP Bukit Payong",
+"BP Marang",
+"BP Merchang",
+"BP Wakaf Tapai",
+"PP Bukit Kolam - Marang"
+]
+},
+{
+"code": "TRG07",
+"name": "Setiu",
+"state": "TERENGGANU",
+"stations": [
+"BP Chalok",
+"BP Penarik",
+"BP Permaisuri",
+"BP Sungai Tong",
+"PP Bintang - Setiu",
+"PP Chalok Barat - Setiu",
+"PP Fikri - Setiu",
+"PP Merang - Setiu"
+]
+},
+{
+"code": "THA01",
+"name": "Thailand",
+"state": "THAILAND",
+"stations": [
+"BP Thailand"
+]
+}
+]

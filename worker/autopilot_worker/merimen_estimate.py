@@ -26,6 +26,7 @@ _COND = [
     (r"weather sheeting|wheel hub|wheel bearing", "Necessary"),
     (r"weatherstrip|weather strip", "Cut"),
     (r"bumper.*sensor|sensor.*bumper", "Cut"),
+    (r"glove (?:compartment|box)(?!.*(?:lock|striker))", "Broken"),  # 2026-12-26 BPL9459: plastic box, cracked back side
     (r"mirror", "Broken"),
     (r"support strut|\bstrut\b", "Broken"),
     (r"windscreen|windshield", "Broken"),
