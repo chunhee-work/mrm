@@ -90,7 +90,7 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
   body.castShadow = true;
   if (look) {
     const m = body.material;
-    m.color.set(look.shell); m.roughness = look.roughness; m.clearcoat = look.coat; m.clearcoatRoughness = 0.07; m.metalness = 0; m.sheen = 0;
+    m.color.set(look.shell); m.roughness = look.roughness; m.clearcoat = look.coat; m.clearcoatRoughness = 0.05; m.metalness = 0; m.sheen = 0;
     m.emissive.set(0xffffff); m.emissiveIntensity = look.lift; m.envMap = env; m.envMapIntensity = look.env;
   }
   if (ink) { body.material.emissive.set(0xffffff); body.material.emissiveIntensity = 0.62; }
@@ -177,24 +177,27 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     straighten(eyes.material, "vMapUv", (f) => f.replace("#include <map_fragment>", `
       float lampAt = texture2D( map, vMapUv ).r;
       float round1 = texture2D( map, vMapUv, 4.4 ).r;
-      diffuseColor.rgb *= lampAt * ( 0.7 + 0.34 * smoothstep( 0.25, 0.95, round1 ) ) + ( 1.0 - lampAt ) * 0.1 * round1;`));
+      diffuseColor.rgb *= lampAt * ( 0.84 + 0.2 * smoothstep( 0.25, 0.95, round1 ) ) + ( 1.0 - lampAt ) * 0.1 * round1;`));
     // the shell: grain, a clear coat over it, and the soft shade where it goes down to the visor
     straighten(body.material, "", (f) => f.replace("#include <common>", `#include <common>\nuniform float uBend;\n${ON_BALL}\n${GRAIN}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         vec3 nAt = normalize( vBall );
         float dotAt = length( fwidth( vBall ) );
-        vec4 fine = grain( nAt * 44.0 + 7.0 ), coarse = grain( nAt * 15.0 + 3.0 ), wide1 = grain( nAt * 3.1 + 1.0 );
-        float seeFine = 1.0 - smoothstep( 0.25, 0.8, dotAt * 44.0 ), seeCoarse = 1.0 - smoothstep( 0.25, 0.8, dotAt * 15.0 );
+        vec4 fine = grain( nAt * 44.0 + 7.0 ), coarse = grain( nAt * 23.0 + 3.0 ), wide1 = grain( nAt * 3.1 + 1.0 );
+        float seeFine = 1.0 - smoothstep( 0.35, 0.85, dotAt * 44.0 ), seeCoarse = 1.0 - smoothstep( 0.35, 0.85, dotAt * 23.0 );
         roughnessFactor = clamp( roughnessFactor + ( fine.w - 0.5 ) * 0.22 * seeFine + ( wide1.w - 0.5 ) * 0.16, 0.05, 1.0 );`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-        vec3 slope = fine.xyz * 0.07 * seeFine + coarse.xyz * 0.012 * seeCoarse;
+        // none of it at the very edge of the ball, where a grain seen from the side only makes the outline ragged
+        vec3 slope = ( fine.xyz * 0.11 * seeFine + coarse.xyz * 0.05 * seeCoarse ) * smoothstep( 0.1, 0.5, dot( normal, normalize( vViewPosition ) ) );
         normal = normalize( normalMatrix * ( nAt - ( slope - nAt * dot( slope, nAt ) ) ) );`)
+      // the lacquer: the studio's soft boxes stand clearly in it, over the grain; at the very edge, where all of it mirrors, it only made bright dots
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nclearcoatSpecularIndirect *= mix( 0.3, 2.6, smoothstep( 0.05, 0.5, dot( nonPerturbedNormal, geometryViewDir ) ) );")
       .replace("#include <opaque_fragment>", `
         float lon = atan( nAt.x, max( nAt.z, 1e-4 ) );
         vec2 pAt = vec2( lon * ${PX.toFixed(2)}, ( asin( clamp( nAt.y, -1.0, 1.0 ) ) - ${((LAT0 + LAT1) / 2).toFixed(4)} ) * ${PX.toFixed(2)} + uBend * ${TH}.0 * ( 1.0 - cos( lon ) ) );
         float downAt = nAt.z > 0.0 ? max( fromVisor( pAt ) - ${RIM}.0, 0.0 ) : 200.0;
         outgoingLight *= ( 1.0 - 0.42 * exp( - downAt / 7.0 ) ) * ( 1.0 - 0.16 * exp( - downAt / 30.0 ) );
-        outgoingLight *= 1.0 + ( fine.w - 0.5 ) * 0.07 * seeFine + ( coarse.w - 0.5 ) * 0.04 * seeCoarse;
+        outgoingLight *= 1.0 + ( fine.w - 0.5 ) * 0.13 * seeFine + ( coarse.w - 0.5 ) * 0.1 * seeCoarse;
         #include <opaque_fragment>`));
   }
 
