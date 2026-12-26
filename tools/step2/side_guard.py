@@ -111,6 +111,14 @@ def label(l):
     return re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[[^\]]*\] ", "", l)).strip()
 
 
+def full_names(C):
+    """catalogue rows -> {value: name}; a colour / side variant is listed "- as above -": it has the name of the first row with its code"""
+    first = {}
+    for _, l, *_ in C:
+        if "- as above -" not in l: first.setdefault(l.split()[0], label(l))
+    return {v: first.get(l.split()[0], label(l)) if "- as above -" in l else label(l) for v, l, *_ in C}
+
+
 def guard(P, cat, names):
     """Take out of plan P every CP / N / R / CM / manual line with no photo behind it. cat = {"cat": [[v, label, _]]}.
     Returns [(kind, label, reason)]. No names (files missing) -> nothing is taken out."""
@@ -147,7 +155,8 @@ SENSOR = re.compile(r"^(Bumper (Front|Rear) Sensor|(Front|Rear) Bumper Sensor)$"
 def sensor_pairs(P, cat):
     """Playbook 07 Sensors (owner 2026-11-30, NCH5773 had Bumper Rear Sensor qty 1, no comment): ONE side-less bumper sensor row
     for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone."""
-    lab = [label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])] + [m[1] for m in P.get("manual", []) if len(m) > 1]
+    full = full_names((cat or {}).get("cat", []))
+    lab = [full[v] for v in P.get("CP", []) if v in full] + [m[1] for m in P.get("manual", []) if len(m) > 1]
     done = []
     for ax in ("Front", "Rear"):
         one = [x for x in lab if SENSOR.match(x) and ax.lower() in x.lower()]
@@ -180,6 +189,19 @@ def motor_comments(P, cat):
 _NOT_PART = r"(?!\s+(Cover|Bolt|Bush|Pin|Bracket|Rod|Mounting|Cap|Clip))"
 REAR_PAIR = (re.compile(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge\b" + _NOT_PART, re.I),
              re.compile(r"(Boot Lid|Tailgate) (Support Strut|Support|Strut)\b" + _NOT_PART, re.I))
+
+
+def manual_places(P, cat):
+    """A manual copy named "Door Front Hinge Upper RH" takes the catalogue's name "Door Front Hinge" with "Upper RH" as its comment, so that applyall.mjs
+    finds the catalogue price of that place (WYP5152 test 2026-12-26: 25.20 instead of 152.30). Only when the catalogue part is ticked in this plan."""
+    on = {label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])}; out = []
+    for m in P.get("manual") or []:
+        x = re.match(r"(Door (?:Front|Rear) Hinge) ((?:Upper|Lower) (?:LH|RH))$", " ".join(str(m[1]).split()))
+        if not x or x.group(1) not in on or (len(m) > 4 and m[4] and m[4] != x.group(2)): continue
+        out.append(m[1])
+        for D in ("cmt", "qty"): (P.get(D) or {}).pop(m[1], None)
+        m[1:] = [x.group(1), *m[2:4], x.group(2)]
+    return out
 
 
 def row_comments(rows):

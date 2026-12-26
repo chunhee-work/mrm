@@ -12,7 +12,7 @@ A look that fails or takes too long changes nothing: the plan goes on without it
 import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from side_guard import label
+from side_guard import full_names, label
 
 PER, W, HT = 9, 520, 390
 ASK = """You check the photos of one damaged car before its repair estimate is written. Read EVERY picture listed below with the Read tool, then answer
@@ -88,10 +88,11 @@ def merge(P, cat, seen, price=lambda name: None, colour=""):
     C = (cat or {}).get("cat", []); say = []
     num = lambda k: seen.get(k) if isinstance(seen.get(k), int) and not isinstance(seen.get(k), bool) else 0
     pic = lambda k: ",".join(str(x) for x in (seen.get(k) or [])[:4]) if isinstance(seen.get(k), list) else ""
-    names = lambda: [label(l) for v, l, *_ in C if v in P.get("CP", [])] + [str(m[1]) for m in P.get("manual", []) if len(m) > 1]
+    full = full_names(C)   # WYP5152 test 2026-12-26: a planned "[Silver Metallic] - as above -" is a sensor too
+    names = lambda: [full[v] for v in P.get("CP", []) if v in full] + [str(m[1]) for m in P.get("manual", []) if len(m) > 1]
     for ax in ("Rear", "Front"):
         n = num(f"{ax.lower()}_sensors"); mine = re.compile(rf"(Bumper {ax}( Parking)? Sensor|{ax} Bumper( Parking)? Sensor)", re.I)
-        got = sum(int((P.get("qty") or {}).get(label(l), 1)) for v, l, *_ in C if v in P.get("CP", []) and mine.search(label(l))) + sum(
+        got = sum(int((P.get("qty") or {}).get(full[v], 1)) for v in P.get("CP", []) if v in full and mine.search(full[v])) + sum(
             int(m[3]) for m in P.get("manual", []) if len(m) > 3 and mine.search(str(m[1])) and str(m[3]).isdigit())
         if n > 2 and 0 < got < n:   # WB8100R: 3 seen (the 4th torn off with the corner), one row of 2 planned
             say.append(f"PHOTO CHECK look: {n} {ax.lower()} bumper sensors in photo {pic('sensor_photo')}, the plan has {got}: a 4-sensor car needs Inner and Outer rows")

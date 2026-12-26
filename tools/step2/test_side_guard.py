@@ -107,5 +107,18 @@ class SyncCheck(unittest.TestCase):
         self.assertIn("'Front Number Plate' has a photo", o)
 
 
+class AsAbove(unittest.TestCase):
+    def test_a_manual_hinge_copy_has_the_catalogue_name_and_its_place_as_comment(self):   # WYP5152 test: "Door Front Hinge Upper RH" 25.20 found no catalogue price
+        C = {"cat": [["40@1", "CM0153 [RH Lower,LH Upper] Door Front Hinge (68730)", False]]}
+        P = {"CP": ["40@1"], "manual": [["100", "Door Front Hinge Upper RH", "25.20", "1", ""], ["100", "Door Rear Hinge Upper RH", "9.00", "1", ""], ["10", "Horn", "9", "1", ""]], "qty": {"Door Front Hinge Upper RH": 1}}
+        self.assertEqual(side_guard.manual_places(P, C), ["Door Front Hinge Upper RH"])
+        self.assertEqual(P["manual"], [["100", "Door Front Hinge", "25.20", "1", "Upper RH"], ["100", "Door Rear Hinge Upper RH", "9.00", "1", ""], ["10", "Horn", "9", "1", ""]]); self.assertEqual(P["qty"], {})
+
+    def test_a_sensor_planned_as_a_colour_row_gets_quantity_and_comment(self):   # WYP5152 test 2026-12-26
+        cat = {"cat": [["70@A0", "CE0263 [White] Bumper Rear Sensor (A0)", ""], ["70@B0", "CE0263 [Silver Metallic] - as above - (B0)", ""]]}
+        P = {"CP": ["70@B0"]}; self.assertEqual(side_guard.sensor_pairs(P, cat), ["Bumper Rear Sensor"])
+        self.assertEqual((P["qty"], P["cmt"]), ({"Bumper Rear Sensor": 2}, {"Bumper Rear Sensor": "Rear LH & Rear RH"}))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

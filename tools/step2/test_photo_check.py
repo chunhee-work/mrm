@@ -29,6 +29,10 @@ class Merge(unittest.TestCase):
         for col, v in (("Orange", "70@D1"), ("White", "70@A0"), ("Purple", "70@A0"), ("", "70@A0")):
             P = plan("70@52159"); c.merge(P, cat, seen(rear_sensors=2), colour=col); self.assertEqual(P["CP"], ["70@52159", v])
 
+    def test_a_planned_colour_row_as_above_is_a_planned_sensor(self):   # WYP5152 test: Silver Metallic planned, a second row was added (RM118.20 twice)
+        cat = {"cat": [COVER, ["70@A0", "CE0263 [White] Bumper Rear Sensor (A0)", ""], ["70@B0", "CE0263 [Silver Metallic] - as above - (B0)", ""]]}
+        P = plan("70@52159", "70@B0", qty={"Bumper Rear Sensor": 2}); self.assertEqual(c.merge(P, cat, seen(rear_sensors=2), colour="Yellow"), []); self.assertEqual(P["CP"], ["70@52159", "70@B0"])
+
     def test_more_sensors_seen_than_planned_is_a_line_for_the_review(self):   # WB8100R: four, the plan had one row of 2
         P = plan("70@52159", manual=[["70", "Bumper Rear Sensor", "271.50", "2", "Rear LH & Rear RH"]]); o = c.merge(P, {"cat": [COVER]}, seen(rear_sensors=3))
         self.assertEqual(len(o), 1); self.assertIn("look: 3 rear bumper sensors", o[0]); self.assertEqual(len(P["manual"]), 1)

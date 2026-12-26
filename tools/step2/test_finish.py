@@ -38,7 +38,7 @@ SEL = {"CP": ["Bumper Front (111)"], "CL": [], "CLR": [], "CM": [], "btns": ["Sa
 
 
 class Finish(unittest.TestCase):
-    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None):
+    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None, before=(), photos=None):
         """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads.
         -> (names of the scripts called, all calls, printed text)"""
         t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
@@ -49,9 +49,10 @@ class Finish(unittest.TestCase):
         js = lambda f, d: json.dump(d, open(f"{t}/mrm-bot/{f}", "w"))
         js(f"s2/final_plan_{P1}.json", {"CP": ["1@111"], "N": [], "R": [], "CM": [], "manual": [], "qty": {}, "cmt": {}, **(plan or {})})
         cmt = [[x[0], x[6] if len(x) > 6 else ""] for x in rows]
+        if photos: os.makedirs(f"{t}/batch/report"); json.dump([{"name": x} for x in photos], open(f"{t}/batch/report/final_{P1}.json", "w"))
         if fresh:
             js(f"state/rows_{P1}_now.json", rows); js(f"state/sel_{P1}_now.json", sel)
-            js(f"state/fresh_{P1}.json", {"t": time.time(), "cmt": cmt, "empty": [], "total": "TOTAL RM100", **({} if off is None else {"priceOff": list(off)})})
+            js(f"state/fresh_{P1}.json", {"t": time.time(), "cmt": cmt, "empty": [], "total": "TOTAL RM100", **({} if off is None else {"priceOff": list(off)}), "before": list(before)})
         json.dump({"rows.mjs": json.dumps(page or rows), "cmtread.mjs": json.dumps(cmt), "setqty.mjs": "set ok",
                    "listprice.mjs": 'prices {"set":0,"after_mismatch":0}', **(answers or {})}, open(f"{t}/answers.json", "w"))
         r = subprocess.run([sys.executable, f"{t}/tools/step2/finish.py", P1], capture_output=True, text=True, cwd=t,
@@ -125,6 +126,13 @@ class Finish(unittest.TestCase):
         n, _, out = self.go([BUMPER], fresh=False, env={"ROWS_PAUSE": "0"}, answers={"rows.mjs": ["", json.dumps([BUMPER])]}); self.assertEqual(n.count("rows.mjs"), 2, out); self.assertIn("nothing to fix", out)
     def test_short_rows_everywhere_fall_back_to_the_comment_page(self):
         n, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]]); self.assertIn("cmtread.mjs", n, out)
+
+
+class Before(unittest.TestCase):
+    def test_a_door_ticked_before_this_run_is_not_deleted_as_a_thatcham_add(self):   # WYP5152 test 2026-12-26: doors that were there went out
+        T = Finish("go"); self.addCleanup(T.doCleanups)
+        for before, want in ((["CDR1 [All] Door Rear RH (67003)"], 0), ([], 2)):   # 2: this repo tries a delete that did not take a second time
+            names, _, out = T.go([BUMPER, row("Door Rear RH")], before=before, photos=["Bumper Front"]); self.assertEqual(names.count("delrow.mjs"), want, out)
 
 
 if __name__ == "__main__": unittest.main()

@@ -78,6 +78,12 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.equal(r2.c.rows.filter((x) => x.name === 'Bumper Clips').length, 2, r2.note);
     assert.equal(r2.c.saves.det - 2, 1, r2.note);
   });
+  test('a manual copy takes the price of the catalogue row whose bracket names its place', async () => {   // WYP5152 test 2026-12-26: Upper RH got the price of Lower RH
+    const H = [['40@1', 'Door Front Hinge', 'RH Lower,LH Upper', '166.80'], ['40@2', 'Door Front Hinge', 'LH Lower,RH Upper', '152.30'], ['50@3', 'Door Regulator Motor', 'LHF & RHR same', '109.90'], ['50@4', 'Door Regulator Motor', 'RHF & LHR same', '120.00']];
+    const r = await apply({ CP: H.map((c) => c[0]), manual: [['100', 'Door Front Hinge', '25.20', '1', 'Upper RH'], ['100', 'Door Front Hinge', '25.20', '1', 'Lower RH'], ['100', 'Door Regulator Motor', '0', '1', 'Front RH']] }, { cat: H });
+    const got = r.c.rows.filter((x) => x.man || x.manual || /RH$/.test(x.cmt || '')).map((x) => [x.cmt, String(x.price)]);
+    for (const w of [['Upper RH', '152.30'], ['Lower RH', '166.80'], ['Front RH', '120.00']]) assert.ok(got.some((g) => g[0] === w[0] && g[1] === w[1]), JSON.stringify(got));
+  });
   test('only the missing copy of a name is added', async () => {
     const r1 = await apply({ manual: [CLIPS[0]] }), r2 = await apply({ manual: CLIPS }, {}, r1.id);
     assert.equal(r2.result?.ok, true, r2.note);
@@ -99,6 +105,10 @@ describe('applyall', { concurrency: 8 }, () => {
     const r = await apply({}, { reject: [['CP', '20@21']] });
     assert.equal(r.result?.ok, true, r.note);
     assert.deepEqual(r.result.cpStill, ['CP 20@21'], r.note);
+  });
+  test('a part that a labour click takes off is ticked again before the save, not with a second save', async () => {   // Door Mirror: WSD6576, TBR2682
+    const r = await apply({ N: ['Bonnet'] }, { drops: ['Bonnet', '20@21'] });
+    assert.equal(r.result?.ok, true, r.note); assert.ok(r.c.CP.has('20@21'), r.note); assert.ok(r.c.CL.has('Bonnet'), r.note); assert.equal(r.c.saves.sel, 1, r.note);
   });
   test('the slow second selection save ticks only what is missing', async () => {
     const r = await apply({ R: ['Bodyside Section Front RH'] }, { CL: new Set(['Bodyside Section Front RH']), reject: [['CP', '20@21']] });
