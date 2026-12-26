@@ -19,6 +19,12 @@ class B22b(unittest.TestCase):
         P = {"CP": ["40@2", "40@3"]}; self.assertEqual(side_guard.motor_comments(P, self.CAT), ["Door Regulator Motor"])
         self.assertEqual(P["cmt"], {"Door Regulator Motor": "Front LH"})
 
+    def test_a_number_plate_is_not_its_holder(self):   # split planner 2026-12-26: TBR2682 + WSD6576 got both holders for a plate photo
+        C = {"cat": [["10@9", "CT0107 [All] Bumper Front Number Plate Holder (9)", False], ["70@8", "CT0105 [All] Number Plate Holder Rear (8)", False], ["70@7", "CE0003 [All] Number Plate Lamp/Lamps (7)", False]]}
+        for names, left in ((["Front Number Plate", "Rear Number Plate", "Rear Number Plate Lamp"], ["70@7"]), (["Number Plate Holder Front", "Rear Number Plate Holder", "Rear Number Plate Lamp"], ["10@9", "70@8", "70@7"])):
+            P = {"CP": ["10@9", "70@8", "70@7"], "manual": [["10", "Number Plate Front Holder", "30.00", "1", ""]]}; side_guard.guard(P, C, names)
+            self.assertEqual((P["CP"], len(P["manual"])), (left, len(left) - 1 and 1))
+
     def test_motor_left_alone(self):
         for P in ({"CP": ["40@2", "40@3", "40@4"]}, {"CP": ["40@3"]}, {"CP": ["40@2", "40@3"], "cmt": {"Door Regulator Motor#1": "Rear LH"}}):
             self.assertEqual(side_guard.motor_comments(P, self.CAT), [])

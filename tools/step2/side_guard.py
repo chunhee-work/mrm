@@ -65,6 +65,8 @@ def why_not(item, kind, ph):
         if not any(door_pos(n) == dp and (not s or not ps or ps == s) for n, ps, _ in ph):
             return f"no Door {dp.title()}{' ' + s if s else ''} photo"
         return None
+    if re.search(r"(?i)plate.*holder", item) and not any(re.search(r"(?i)holder", n) for n, _, _ in ph):
+        return "no number plate holder photo (the plate itself is a Misc line)"
     b = BIG.search(item)
     if b and kind != "R" and not re.search(r"R\s*&\s*R", item):   # R on a panel next to the hit stays (playbook 07); owner 2026-11-30 (NCH5773: Tailgate RM502.70 + N with no Tailgate photo -> "wrong need to delete")
         w = BIG_SAME.get(b.group(1).lower(), b.group(1).lower())

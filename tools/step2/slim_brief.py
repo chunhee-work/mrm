@@ -187,6 +187,18 @@ def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, pric
     return "\n\n".join(split_plan.prompt(S, share) if share else S)
 
 
+def door_names(names, have):
+    """2026-12-26: the door rows that are often a manual copy (one catalogue value for two doors) or missing from the catalogue. Every planner
+    with a door looked up the same ones itself, 5-8 s each time -> priced here, each for its own door (a bare name made the planner write one
+    bare row for two doors). have = names priced already."""
+    D = sorted({m.groups() for n in names if (m := re.fullmatch(r"Door (Front|Rear) (LH|RH)", n or ""))})
+    if not D: return []
+    out = ["Door Striker"] + [f"Door Regulator Motor {s}" for s in sorted({s for _, s in D})]
+    for d, s in D:
+        out += [f"Door Outer Release Handle {d} {s}", f"Weather Sheeting Door {d} {s}", f"Door {d} Hinge Upper {s}", f"Door {d} Hinge Lower {s}", f"Door Check Strap {d} {s}"]
+    return [n for n in out if n not in have]
+
+
 def sections(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
     out = out or os.path.join(H, "s2", f"final_plan_{p}.json")
     pc = price_cmd or "python3 tools/price_lookup.py"
@@ -200,7 +212,8 @@ def sections(B, p, revise=False, out=None, names_file=None, revise_lines=None, p
     why = miss.get("why") or {}
     rules, rev = brief_rules()
     names = [f"{x.get('n')}. {x.get('name')}" for x in fin]
-    prices_ = prices([n for n in (miss.get("missing") or []) if not VIEW.search(n)], meta) if lookup else []
+    ask = [n for n in (miss.get("missing") or []) if not VIEW.search(n)]
+    prices_ = prices(ask + door_names([x.get("name") for x in fin] + [str(x) for x in ext], ask), meta) if lookup else []
     S = [f"""You are a Step 2 PLANNING agent for ONE Merimen motor-claim case: {p} ({meta}; impact: {imp or '?'}).
 PLANNING ONLY. Never touch Merimen, never run any .mjs or anything that talks to Chrome. You write ONE file: {out}
 
@@ -233,7 +246,7 @@ comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the L
          + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or [])),
          "## Earlier cases of the same model (precedent for labour and misc — e.g. which R&R jobs and inner panels the user keeps; NOT rules, "
          "the photo names of THIS case decide)\n" + (prec or "none"),
-         "## PRICES already looked up for those names (same model -> same brand -> all)\n" + ("\n".join(prices_) or "none"),
+         "## PRICES already looked up for those names and for the usual door copies (same model -> same brand -> all); a price for a part that is a catalogue row is only for its manual copy\n" + ("\n".join(prices_) or "none"),
          "## CATALOGUE (every item). Line = partno|label ; the CP value is <group>@<partno> with the group header above the line. "
          "Copy values exactly.\n" + cat,
          "## LABOUR labels (N and R use ONLY these exact texts)\n" + "\n".join(labs),
