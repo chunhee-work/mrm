@@ -162,6 +162,17 @@ def apply_case(rows, vehicle, norm, save=None):
                 log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (badge follows the car)")
                 r["name"], r["conf"] = new, min(r.get("conf", 0), 0.59)
         r["alts"] = list(dict.fromkeys(n for n in map(norm, r.get("alts", [])) if n))
+    # user 2026-12-26 (CDN8745 #45-48 "all these is window"): a regulator is INSIDE the door, so it is only seen near photos of the open door
+    # (trimboard, lock, motor, weatherstrip seal …); with none of these within 6 photos it is the window glass -> marked unsure, regulator kept
+    # as the first alternative. On the labelled test photos all 7 true regulators had such a neighbour.
+    inside = re.compile(r"Trim ?board|Trim Board|Door .*(Lock|Motor|Aperture|Run Felt)|Weather Sheeting")
+    rs = list(rs_with_name(rows))
+    for i, r in enumerate(rs):
+        m = re.match(r"^Door Window Regulator (Front|Rear) (LH|RH)$", r["name"])
+        if m and not any(inside.search(x["name"]) for x in rs[max(0, i - 6):i + 7]):
+            new = "Door %s Window %s" % m.groups(); log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (door closed: glass)")
+            r["alts"] = [r["name"]] + [a for a in r.get("alts", []) if a not in (new, r["name"])][:1]
+            r["name"], r["conf"] = new, min(r.get("conf", 0), 0.59)
     # user 2026-11-03: a car with Rear Lamp Inner also has Rear Lamp Outer (and the other way round) -> plain "Rear Lamp LH/RH" becomes the missing one
     have = {m.group(1) for m in (re.match(_LAMP_PAIR, r["name"]) for r in rs_with_name(rows)) if m}
     if have:

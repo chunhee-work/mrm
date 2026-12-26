@@ -1393,3 +1393,13 @@ def test_the_create_pressed_line_is_one_the_website_reads_as_may_exist_r11():
     pat = _re.search(r'export const MAY_EXIST = "([^"]+)"', src).group(1)
     assert _re.search(pat, mac_phase.PRESSED_LINE, _re.I)
     assert "pressed = [PRESSED_LINE]" in open(mac_phase.__file__).read()
+
+
+def test_an_unknown_ipd_code_is_a_note_not_a_stop():
+    """2026-12-26: reportpar leaves slePOLICEDCODE empty when the station has no known IPD code; the pink box is then no stop. Without
+    that line (any other reason) it stays one."""
+    base = "   BNN6055: dsp_selection ✅\n" + RATES + '   BNN6055 {"pink": ["slePOLICEDCODE"]}\n'
+    note = "   BNN6055 REPORT FIELD GUESSED: slePOLICEDCODE (left empty: no PIAM IPD code known for station X, pick it with Browse in Merimen)\n"
+    assert not mac_run._checks_a("BNN6055", base + note)
+    assert any("still pink" in s for s in mac_run._checks_a("BNN6055", base))
+    assert any("still pink" in s for s in mac_run._checks_a("BNN6055", base.replace('"slePOLICEDCODE"', '"slePOLICEDCODE", "sleODO"') + note))

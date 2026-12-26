@@ -19,10 +19,32 @@
 Prints one line per case: plate · photos · PDFs · pages. Next (only for what 6 left): read the RC pages -> meta_rc.json ->
 photos.py model (playbook 00).
 """
-import json, os, re, shutil, subprocess, sys, time, zipfile
+import json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 PLATE = re.compile(r"^[A-Z]{1,3}\d{1,4}[A-Z]?$")
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORKSHOPS = {"HL2U"}   # workshop names that look like a plate ("hl2u.zip" is a batch, not a case)
+
+
+def card_plate(folder, plate):
+    """the plate on the RC card in this folder's PDF ("" when it can't be read): decides when the folder and the PDF's name differ"""
+    try:
+        import fitz
+        with tempfile.TemporaryDirectory() as t:
+            k = 0
+            for f in sorted(os.listdir(folder)):
+                if f.lower().endswith(".pdf"):
+                    d = fitz.open(os.path.join(folder, f))
+                    for i in range(min(3, len(d))):
+                        k += 1; d[i].get_pixmap(dpi=110).save(os.path.join(t, f"{plate}_{k}.png"))
+            cf, of = os.path.join(t, "cases.json"), os.path.join(t, "out.json")
+            with open(cf, "w") as h:
+                json.dump([{"plate": plate, "chosen": ""}], h)
+            subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "rc_api.py"), t, cf, of],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=90)
+            with open(of) as h:
+                return re.sub(r"[^A-Z0-9]", "", str((json.load(h).get(plate) or {}).get("plate") or "").upper())
+    except Exception:
+        return ""
 
 
 def case_root(root, top):
@@ -65,7 +87,10 @@ def main():
                         for m in [re.match(r"\s*([A-Za-z]{1,3}\s?\d{1,4}[A-Za-z]?)\b", f)] if m]
                 pdfp = [x for x in pdfp if PLATE.match(x)]
                 if pdfp and plate not in pdfp and len(set(pdfp)) == 1:
-                    print(f"PLATE FIX: folder {t} -> {pdfp[0]} (the PDF says {pdfp[0]}; check the RC)"); plate = pdfp[0]
+                    if card_plate(p, plate) == plate:   # 2026-12-26 b21: folder and RC BPL9459, only the PDF's name was typed BPL9495
+                        print(f"PLATE KEPT: folder {t} (the RC says {plate}; only the PDF is named {pdfp[0]})")
+                    else:
+                        print(f"PLATE FIX: folder {t} -> {pdfp[0]} (the PDF says {pdfp[0]}; check the RC)"); plate = pdfp[0]
             plates[plate] = p
     # 2026-12-05 b15: 4 of 5 LKH cases were a resend of b7 (already created in Merimen) -> flag before anything is created
     import glob

@@ -510,3 +510,26 @@ def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
     assert mp.address_postcode("NO 3, JALAN B, 53100 GOMBAK, SELANGOR", "Selangor") == "53100"
     assert mp.address_postcode("NO 1, JALAN C, 50480 KUALA LUMPUR, WILAYAH PERSEKUTUAN KUALA LUMPUR", "") == "50480"
     assert mp.address_postcode("NO 2, JALAN D, 43000 KAJANG, HULU LANGAT, SELANGOR DARUL EHSAN", "Selangor") == "43000"
+
+
+def test_ipd_code_comes_from_the_station():
+    """2026-12-26: the list behind Merimen's Browse button (tools/mrm-bot/ipd_codes.json); a station not in it gives nothing."""
+    from autopilot_worker.merimen_report import ipd_code_of
+
+    assert ipd_code_of("TRAFIK KUALA TERENGGANU", "") == "TRG05" and ipd_code_of("", "TRAFIKKUALATERENGGANU/001/26") == "TRG05"
+    assert ipd_code_of("TRAFIK NOWHERE", "") is None and ipd_code_of("", "") is None
+
+
+def test_the_known_ipd_code_is_picked_on_the_page(browser, monkeypatch):  # noqa: F811
+    import sys
+
+    box = "<input name=slePOLICEDCODE>"
+    assert box in FORM
+    monkeypatch.setattr(sys.modules[__name__], "FORM", FORM.replace(box, "<select name=slePOLICEDCODE><option value=''>-</option><option value=1>BRU01</option><option value=2>TRG05</option></select>"))
+    ctx, base, _ = site(browser)
+    run = MerimenReport(base, timeout_scale=0.05, today="27/11/2026")
+    res = run.fill({**D(), "policeStation": "TRAFIK KUALA TERENGGANU", "stationGuessed": False})
+    got = run.cur.evaluate("() => document.querySelector('[name=slePOLICEDCODE]').value")
+    run.close()
+    assert got == "2" and not any("IPD" in n for n in res.notes)
+    ctx.close()

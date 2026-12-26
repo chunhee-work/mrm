@@ -541,6 +541,8 @@ def _checks_a(plate: str, out: str) -> list[str]:
         from .merimen_report import NEVER_SAVES  # playbook 04: these stay pink whatever is saved
 
         left = [f for f in left if f not in NEVER_SAVES]
+        if re.search(rf"^\s*{p} REPORT FIELD GUESSED: slePOLICEDCODE", out, re.M):  # 2026-12-26: a station with no known IPD code stays empty: a note, no stop
+            left = [f for f in left if f != "slePOLICEDCODE"]
     if left:
         stops.append(f"{plate}: Adjuster Report fields still pink: {', '.join(map(str, left))[:200]}")
     return stops

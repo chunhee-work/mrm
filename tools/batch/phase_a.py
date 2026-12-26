@@ -17,6 +17,8 @@ import json, os, re, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
 from pick_model import pick
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mrm-bot"))
+import ipd_code
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
@@ -621,6 +623,9 @@ def main():
             # duplicates). The website worker checks the worklist above by rows new since its own submit instead (an older claim
             # on the same car must not block a new case there).
             wlt = safe("wl.mjs"); have_wl = {l.split()[0] for l in wlt.splitlines() if len(l.split()) == 3}
+            if not have_wl:   # 2026-12-26 b21: no login since the restart (no tab with a session) reads as an empty page, not as a logout -> ask, wait, read again
+                wait_login()
+                wlt = safe("wl.mjs"); have_wl = {l.split()[0] for l in wlt.splitlines() if len(l.split()) == 3}
             if not have_wl:   # Mac 2026-12-16: a blank page prints nothing; the account always has open cases -> no check possible, no create
                 print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wlt.strip()[-80:]})"); sys.exit(1)
             old = [p for p in todo if p in have_wl]
@@ -768,6 +773,8 @@ def main():
                 pass
         for p in ok:
             c, e = I[p]; r = dict(data[p]["report"]); r.update(cid=c, extid=e, adjFile=f"EXT/{c}/TP")
+            # 2026-12-26: was the first code of the list (BRU01 = Brunei) on every case; a station the reader guessed from the town is no source
+            r["ipdCode"] = ipd_code.code("" if r.get("stationGuessed") else r.get("policeStation"), r.get("police"))
             # Mac b19 2026-12-16 (WSS2376, 2009 RC with no log book no.): Merimen refuses the save "JPJ Log Book No should be specified." and
             # lands on dsp_estmain -> nothing saved, no catalogue. A blank log book no. is sent as "-" (BHX8151 saved that way)
             if not str((r.get("veh") or {}).get("jpjLogbook") or "").strip():

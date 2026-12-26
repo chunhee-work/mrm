@@ -17,7 +17,7 @@ import { PRESS_AS } from './waitready.mjs';   // PR 251: Apply & Submit pressed 
 const [,,CID,EXT,SESSF,PF,PLATE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const T=JSON.parse(readFileSync(PF,'utf8'));
 const src=readFileSync(new URL('./estfill.mjs',import.meta.url),'utf8');
 const fn=name=>{const s=src.indexOf('function '+name+'(');let i=s,dep=0;for(;i<src.length;i++){if(src[i]==='{')dep++;if(src[i]==='}'){dep--;if(dep===0)break;}}return src.slice(s,i+1);};
-const COND=fn('cond'),MISC=fn('misc').replace('__LIFT__',process.env.LIFT==='1'?'true':'false');
+const COND=fn('cond'),MISC=fn('misc').replace('__LIFT__',String(process.env.LIFT==='1'?200:(+process.env.LIFT||0)));
 // APPLYALL_FORCE_FAIL=1: the gate run's fallback check (design Rollout): a not-ok RESULT before any page opens
 if(process.env.APPLYALL_FORCE_FAIL==='1'){console.log('RESULT '+JSON.stringify({ok:false,why:['APPLYALL_FORCE_FAIL=1']}));process.exit(0);}
 const STAGE=process.env.STAGE||'all';const DO_SEL=STAGE!=='det',DO_DET=STAGE!=='sel';

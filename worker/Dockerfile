@@ -21,6 +21,8 @@ COPY worker /app/worker
 COPY typesafe/photo_train /app/typesafe/photo_train
 # manual estimate rows: the owner's reference prices (worker/autopilot_worker/manual_price.py; PRICE_DATA_DIR overrides the folder)
 COPY tools/price_lookup.py tools/merimen-part-prices-data.md /app/tools/
+# the PIAM IPD code of a police station (merimen_report.py)
+COPY tools/mrm-bot/ipd_code.py tools/mrm-bot/ipd_codes.json /app/tools/mrm-bot/
 ENV PYTHONPATH=/app/worker \
     CHROME_BIN=chromium \
     CHROME_NO_SANDBOX=on \
