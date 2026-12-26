@@ -163,20 +163,38 @@ function simplify(at: number[], flat = FLAT): number[] {
   return Array.from({ length: n }, (_, i) => i).filter((i) => keep[i]);
 }
 
+/** Which of the points of a list are the same one: a number for each place, the same for all that lie there. */
+function places(edges: Float32Array): number[] {
+  const ids = new Map<string, number>();
+  return Array.from({ length: edges.length / 3 }, (_, i) => {
+    const key = [0, 1, 2].map((k) => Math.round(edges[i * 3 + k] / GRID)).join();
+    if (!ids.has(key)) ids.set(key, ids.size);
+    return ids.get(key)!;
+  });
+}
+
 /** Of a model's own lines (pairs of points, like those above) the ones that hang together over at least `shortest` metres. */
 export function longLines(edges: Float32Array, shortest = LONE): Float32Array {
-  const ids = new Map<string, number>(), to: number[] = [];
-  const idOf = (i: number) => {
-    const key = [0, 1, 2].map((k) => Math.round(edges[i * 3 + k] / GRID)).join();
-    let id = ids.get(key);
-    if (id === undefined) { id = to.length; ids.set(key, id); to.push(id); }
-    return id;
-  };
+  const place = places(edges), to = place.map((_, i) => i);
   const chainOf = (id: number) => { while (to[id] !== id) id = to[id] = to[to[id]]; return id; };
   const n = edges.length / 6, chain = new Int32Array(n), long = new Map<number, number>();
-  for (let i = 0; i < n; i++) { chain[i] = idOf(i * 2); to[chainOf(chain[i])] = chainOf(idOf(i * 2 + 1)); }
+  for (let i = 0; i < n; i++) { chain[i] = place[i * 2]; to[chainOf(chain[i])] = chainOf(place[i * 2 + 1]); }
   for (let i = 0; i < n; i++) { chain[i] = chainOf(chain[i]); long.set(chain[i], (long.get(chain[i]) ?? 0) + dist(edges, i * 2, i * 2 + 1)); }
   return edges.filter((_, i) => long.get(chain[Math.floor(i / 6)])! >= shortest);
+}
+
+/** For every piece of line where the line comes from and where it goes on: one point each. At an end or a fork that is the piece's own end. */
+export function neighbours(edges: Float32Array): { before: Float32Array; after: Float32Array } {
+  const place = places(edges), at = new Map<number, number[]>();
+  place.forEach((p, i) => at.set(p, [...(at.get(p) ?? []), i]));
+  // the end that lies on the same place as end `i`, and from there to the other end of its piece
+  const beyond = (i: number) => {
+    const here = at.get(place[i])!;
+    const other = here.length === 2 ? here[0] === i ? here[1] : here[0] : i;
+    return other === i || place[other ^ 1] === place[i] ? i : other ^ 1;
+  };
+  const points = (first: number) => new Float32Array(edges.length / 2).map((_, k) => edges[beyond(Math.floor(k / 3) * 2 + first) * 3 + (k % 3)]);
+  return { before: points(0), after: points(1) };
 }
 
 // ── which piece of a part has the outline worth drawing
@@ -199,7 +217,10 @@ const swap = (src: string, from: string, to: string) => {
   return src.replace(from, to);
 };
 
-/** The library's wide line, with this scene's additions: it appears where the scan has been, its sides are soft, it stands a hair in front of its panel, and its light is capped. */
+/**
+ * The library's wide line, with this scene's additions: it appears where the scan has been, its sides are soft, its pieces join without a gap,
+ * it stands a hair in front of its panel, and its light is capped.
+ */
 export function lineMaterial(look: LineLook) {
   const m = new LineMaterial({ linewidth: look.width + 1, transparent: true, depthWrite: false, toneMapped: false, blending: look.add ? THREE.AdditiveBlending : THREE.NormalBlending });
   m.side = THREE.DoubleSide; // on a part that is turned over, the line is turned over too
@@ -209,14 +230,29 @@ export function lineMaterial(look: LineLook) {
   m.uniforms.uSeen = { value: -9 };
   m.uniforms.uSoft = { value: Math.min(1, (look.feather * 2) / (look.width + 1)) };
   let v = m.vertexShader, f = m.fragmentShader;
-  v = swap(v, "void main() {", "attribute vec2 aAlong; varying float vAlong;\nvoid main() {\nvAlong = position.y < 0.5 ? aAlong.x : aAlong.y;");
+  v = swap(v, "void main() {", "attribute vec3 aBefore; attribute vec3 aAfter; attribute vec2 aAlong; varying float vAlong;\nvoid main() {\nvAlong = position.y < 0.5 ? aAlong.x : aAlong.y;");
   // the line would sink into the panel it runs along: every point of it is drawn a hair nearer to the viewer
   v = swap(v, "vec4 start = modelViewMatrix * vec4( instanceStart, 1.0 );", "vec4 start = modelViewMatrix * vec4( instanceStart, 1.0 ); start.xyz *= 0.9985;");
   v = swap(v, "vec4 end = modelViewMatrix * vec4( instanceEnd, 1.0 );", "vec4 end = modelViewMatrix * vec4( instanceEnd, 1.0 ); end.xyz *= 0.9985;");
   // a piece of line seen end on has no direction on the screen
   v = swap(v, "dir = normalize( dir );", "dir = dot( dir, dir ) > 1e-14 ? normalize( dir ) : vec2( 1.0, 0.0 );");
+  // light is added to the picture, so two pieces that meet must not lie over each other, and a gap on the outer side of a bend shows as a dark dot:
+  // both end on the line that halves the bend. A very sharp corner is left square, or its point would stand out far.
+  v = swap(v, "vec2 offset = vec2( dir.y, - dir.x );", `vec2 offset = vec2( dir.y, - dir.x );
+				vec4 beyond = modelViewMatrix * vec4( position.y < 0.5 ? aBefore : aAfter, 1.0 );
+				if ( beyond.z < 0.0 ) {
+					beyond.xyz *= 0.9985;
+					beyond = projectionMatrix * beyond;
+					vec2 turn = position.y < 0.5 ? ndcStart.xy - beyond.xy / beyond.w : beyond.xy / beyond.w - ndcEnd.xy;
+					turn.x *= aspect;
+					float far = length( turn );
+					turn = far > 1e-6 ? turn / far : dir;
+					if ( dot( dir, turn ) > -0.3 ) {
+						vec2 middle = normalize( dir + turn );
+						offset = vec2( middle.y, - middle.x ) / dot( middle, dir );
+					}
+				}`);
   f = swap(f, "void main() {", `uniform vec3 uColor; uniform vec3 uWarmColor; uniform float uWarm; uniform float uSeen; uniform float uSoft; varying float vAlong;\n${CAPPED}\nvoid main() {`);
-  // light is added to the picture, so two pieces that meet must not lie over each other: each one ends square, at its end
   f = swap(f, "vec4 diffuseColor = vec4( diffuse, alpha );", `
 			if ( abs( vUv.y ) > 1.0 ) discard;
 			alpha *= smoothstep( 0.0, 0.14, uSeen - vAlong );
@@ -245,6 +281,9 @@ export function buildOutlines(parts: Outlined[], look: LineLook, layer: number):
     const along = new Float32Array(p.edges.length / 3);
     for (let i = 0; i < along.length; i++) along[i] = p.edges[i * 3] + p.home.x;
     geometry.setAttribute("aAlong", new THREE.InstancedBufferAttribute(along, 2));
+    const { before, after } = neighbours(p.edges);
+    geometry.setAttribute("aBefore", new THREE.InstancedBufferAttribute(before, 3));
+    geometry.setAttribute("aAfter", new THREE.InstancedBufferAttribute(after, 3));
     const material = p.damaged ? lineMaterial(look) : cool;
     const line = new LineSegments2(geometry, material);
     line.renderOrder = 4;

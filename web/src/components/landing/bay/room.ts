@@ -16,6 +16,9 @@ export const GO = new THREE.Color(0x3ddc97);
 /** A colour brighter than white, so the bloom pass picks it up as a light. */
 export const glow = (c: THREE.Color, k: number) => c.clone().multiplyScalar(k);
 
+/** The mirror's own picture, in dots: as many as a square of 1024 has, in the shape of a window */
+const MIRROR = [1360, 768] as const;
+
 /** Radius of the turntable, in metres: a hand's width more than the car needs to turn on it. A phone's frame has room for a little less. */
 const TABLE_R = { wide: 2.4, narrow: 2.25 };
 
@@ -73,7 +76,7 @@ const FLOOR_VERTEX = `
 /** The floor's own shader. With a mirror it reads the room through \`sane()\`, which guardMirror() writes in: see hdr.ts. */
 export const floorShader = (mirror: boolean) => `
   uniform vec3 color; uniform sampler2D tDiffuse;
-  uniform vec3 uFloor; uniform vec3 uPool; uniform vec4 uPoolAt; uniform vec2 uUnder; uniform vec4 uMirror; uniform float uShade;
+  uniform vec3 uFloor; uniform vec3 uPool; uniform vec4 uPoolAt; uniform vec2 uUnder; uniform vec4 uMirror; uniform vec2 uDot; uniform float uShade;
   uniform vec2 uTurn; uniform vec3 uFoot; uniform vec3 uWheels; uniform vec2 uEnds;
   uniform vec3 uRing; uniform vec3 uDone; uniform float uSweep; uniform vec3 uDots; uniform vec3 uScanAt; uniform float uR;
   varying vec4 vUv; varying vec3 vAt;
@@ -99,19 +102,24 @@ export const floorShader = (mirror: boolean) => `
     shade = 1.0 - ( 1.0 - shade * uShade ) * ( 1.0 - 0.85 * uShade * exp( - dot( wq, wq ) ) );
     col *= 1.0 - shade;
 
-    // what it mirrors: more of it the flatter you look, sharp at the car, softer and fainter away from it
+    // what it mirrors: more of it the flatter you look; a polished floor is no looking-glass, so it is soft even at the tyres,
+    // and softer and fainter away from the car
     vec3 seen = backdrop( vec3( ray.x, - ray.y, ray.z ) );
     ${mirror ? `
     ${MIRROR_READ}
-    float lod = clamp( log2( 1.0 + off * uMirror.w ), 0.0, 6.0 );
+    // never sharper than a few dots of the mirror's picture, or its bright edges tear into steps; and stretched toward the
+    // viewer, the way a lacquered floor draws a light out. White is the most it shows: a lamp would leave a burnt streak
+    float lod = clamp( log2( 2.6 + off * uMirror.w ), 0.0, 6.0 );
     vec2 at = vUv.xy / max( vUv.w, 1e-4 );
-    vec2 px = exp2( lod ) / vec2( 1024.0 ) * 0.7;
-    vec3 soft = sane( textureLod( tDiffuse, at, lod ).rgb ) * 0.28;
-    soft += sane( textureLod( tDiffuse, at + px * vec2( 1.0, 0.4 ), lod ).rgb ) * 0.18;
-    soft += sane( textureLod( tDiffuse, at + px * vec2( -1.0, -0.4 ), lod ).rgb ) * 0.18;
-    soft += sane( textureLod( tDiffuse, at + px * vec2( -0.4, 1.0 ), lod ).rgb ) * 0.18;
-    soft += sane( textureLod( tDiffuse, at + px * vec2( 0.4, -1.0 ), lod ).rgb ) * 0.18;
-    vec3 shown = mix( base.rgb, soft, smoothstep( 0.0, 0.1, off ) );
+    vec2 px = exp2( lod ) * uDot * 0.7;
+    vec3 soft = min( sane( textureLod( tDiffuse, at, lod ).rgb ), 1.0 ) * 0.22;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( 0.3, 1.1 ), lod ).rgb ), 1.0 ) * 0.18;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( -0.3, -1.1 ), lod ).rgb ), 1.0 ) * 0.18;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( -0.4, 2.3 ), lod ).rgb ), 1.0 ) * 0.11;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( 0.4, -2.3 ), lod ).rgb ), 1.0 ) * 0.11;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( 1.0, -0.2 ), lod ).rgb ), 1.0 ) * 0.1;
+    soft += min( sane( textureLod( tDiffuse, at + px * vec2( -1.0, 0.2 ), lod ).rgb ), 1.0 ) * 0.1;
+    vec3 shown = mix( soft, min( base.rgb, 1.0 ), 0.06 * ( 1.0 - smoothstep( 0.0, 0.1, off ) ) );
     seen = mix( seen, shown, exp( - off / uMirror.z ) );` : ""}
     float flat1 = 1.0 - clamp( - ray.y, 0.0, 1.0 );
     float much = uMirror.x + uMirror.y * flat1 * flat1 * flat1 * flat1 * flat1;
@@ -171,7 +179,7 @@ export function buildRoom(look: Look, stand: Stand, narrow: boolean, mirror: boo
   const shared = {
     ...wall,
     uFloor: { value: light(f.color) }, uPool: { value: light(f.pool) }, uPoolAt: { value: new THREE.Vector4(0, 0, f.poolWide, f.poolWide) }, uUnder: { value: new THREE.Vector2(0, 0.62) },
-    uMirror: { value: new THREE.Vector4(f.mirror[0], f.mirror[1], f.mirrorFades, f.mirrorSoftens) }, uShade: { value: f.shade },
+    uMirror: { value: new THREE.Vector4(f.mirror[0], f.mirror[1], f.mirrorFades, f.mirrorSoftens) }, uDot: { value: new THREE.Vector2(1 / MIRROR[0], 1 / MIRROR[1]) }, uShade: { value: f.shade },
     uTurn: { value: new THREE.Vector2(1, 0) }, uFoot: { value: new THREE.Vector3(stand.foot[0], stand.foot[1], 0.16) }, uWheels: { value: new THREE.Vector3(...stand.wheels) },
     uEnds: { value: new THREE.Vector2(...f.ends) }, uRing: { value: light(f.ring) }, uDone: { value: light(f.done) }, uSweep: { value: 0 },
     uDots: { value: light(f.dots) }, uScanAt: { value: new THREE.Vector3() }, uR: { value: narrow ? TABLE_R.narrow : TABLE_R.wide },
@@ -193,7 +201,7 @@ export function buildRoom(look: Look, stand: Stand, narrow: boolean, mirror: boo
   const bare = lay(new THREE.Mesh(plate, new THREE.ShaderMaterial({ uniforms: { ...shared, textureMatrix: { value: new THREE.Matrix4() } }, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(false).replace("uniform vec3 color; uniform sampler2D tDiffuse;", "") })));
   let reflector: Reflector | null = null;
   if (mirror) {
-    reflector = new Reflector(plate, { textureWidth: 1024, textureHeight: 1024, clipBias: 0.002, multisample: 4, shader: { name: "Floor", uniforms: empty, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(true) } });
+    reflector = new Reflector(plate, { textureWidth: MIRROR[0], textureHeight: MIRROR[1], clipBias: 0.002, multisample: 4, shader: { name: "Floor", uniforms: empty, vertexShader: FLOOR_VERTEX, fragmentShader: floorShader(true) } });
     Object.assign((reflector.material as THREE.ShaderMaterial).uniforms, shared);
     // the softer copies of the mirror picture are made by the graphics card
     const seen = reflector.getRenderTarget().texture;

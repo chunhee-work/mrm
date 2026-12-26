@@ -32,6 +32,9 @@ export type Surface = {
 /** how much of the scan's light a finish throws back: rubber and black plastic nearly nothing. What is inside the car gets none, or it would twinkle through the seams of the closed car */
 const TAKES: Record<string, number> = { tyre: 0.25, rubber: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, trim: 0, seat: 0, leather: 0 };
 
+/** strips that shine by themselves are half round: brightest where they look at you, going dark to their sides. Lit evenly, a strip three times as bright as white breaks into steps along its rims */
+const ROUND = new Set(["drl", "grilleLed", "tailGlow"]);
+
 const put = (src: string, chunk: string, add: string) => {
   if (!src.includes(chunk)) throw new Error("the surface shader has changed: " + chunk);
   return src.replace(chunk, `${chunk}\n${add}`);
@@ -51,6 +54,7 @@ export function buildSurface(look: Look): Surface {
     uApart: { value: 0 },
     uAmberColor: { value: light(a.color) },
     uAmberIs: { value: new THREE.Vector4(a.roughness, a.metalness, a.coat, a.lift) },
+    uAmberEdge: { value: a.edge },
   };
   const ambers = new Map<string, { k: { value: number }; reach: { value: THREE.Vector2 } }>();
 
@@ -58,7 +62,7 @@ export function buildSurface(look: Look): Surface {
     material.side = sheet ? THREE.DoubleSide : THREE.FrontSide;
     const amber = (part && ambers.get(part)) || { k: { value: 0 }, reach: { value: new THREE.Vector2(0, 1) } };
     if (part) ambers.set(part, amber);
-    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 }, uPane: { value: finish === "glass" ? 1 : 0 } };
+    const own = { uAmber: amber.k, uReach: amber.reach, uShare: { value: part ? a.share[finish] ?? 0.8 : 0 }, uBack: { value: sheet ? look.backs : 1 }, uTakes: { value: TAKES[finish] ?? 1 }, uPane: { value: finish === "glass" ? 1 : 0 }, uRound: { value: ROUND.has(finish) ? 1 : 0 } };
     if (finish === "glass") { material.transparent = true; material.forceSinglePass = true; }
     material.customProgramCacheKey = () => "bay-car";
     material.onBeforeCompile = (shader) => {
@@ -76,7 +80,7 @@ export function buildSurface(look: Look): Surface {
       f = put(f, "#include <normal_pars_fragment>", "centroid varying vec3 vFacing;\n#define vNormal vFacing");
       f = `
         uniform mat4 uToCar; uniform vec3 uBall; uniform vec2 uScan; uniform vec3 uScanColor; uniform vec4 uScanLine; uniform vec3 uScanSlice; uniform float uCover;
-        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes; uniform float uPane; uniform float uClear; uniform float uApart;
+        uniform vec3 uAmberColor; uniform vec4 uAmberIs; uniform float uAmberEdge; uniform float uRound; uniform float uAmber; uniform vec2 uReach; uniform float uShare; uniform float uBack; uniform float uTakes; uniform float uPane; uniform float uClear; uniform float uApart;
         varying vec3 vCarAt;
         float sq( float x ) { return x * x; }
         ${f}`;
@@ -90,7 +94,9 @@ export function buildSurface(look: Look): Surface {
         diffuseColor.rgb = mix( diffuseColor.rgb, uAmberColor * ( gl_FrontFacing ? 1.0 : 0.5 ), warm );`);
       f = put(f, "#include <roughnessmap_fragment>", "roughnessFactor = mix( roughnessFactor, uAmberIs.x, warm );");
       f = put(f, "#include <metalnessmap_fragment>", "metalnessFactor = mix( metalnessFactor, uAmberIs.y, warm );");
-      f = put(f, "#include <emissivemap_fragment>", "totalEmissiveRadiance = mix( totalEmissiveRadiance, uAmberColor * uAmberIs.w, warm );");
+      f = put(f, "#include <emissivemap_fragment>", `
+        totalEmissiveRadiance *= mix( 1.0, smoothstep( 0.02, 0.8, abs( dot( normal, normalize( vViewPosition ) ) ) ), uRound );
+        totalEmissiveRadiance = mix( totalEmissiveRadiance, uAmberColor * uAmberIs.w, warm );`);
       f = put(f, "#include <lights_physical_fragment>", `
         #ifdef USE_COLOR
           // where little light gets to, there is little to mirror either: a metal has that in its colour already
@@ -98,6 +104,7 @@ export function buildSurface(look: Look): Surface {
           material.specularF90 *= vColor.r;
         #endif
         material.specularF90 *= back;
+        material.specularF90 *= mix( 1.0, uAmberEdge, warm );
         #ifdef USE_CLEARCOAT
           material.clearcoat *= mix( 1.0, uAmberIs.z, warm ) * back;
           #ifdef USE_COLOR
