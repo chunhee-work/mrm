@@ -26,6 +26,7 @@ function cond(name){var n=(name||'').toLowerCase().replace(/sensor holes?/g,'hol
  if(/lamp panel/.test(n))return'Bent';
  if(/reinforcement/.test(n))return'Bent';
  if(/liner/.test(n))return'Damage';
+ if(/blind sp|radar rear/.test(n)&&!/mirror|bracket/.test(n))return'Broken'; // 2026-12-26 WB8100R: plastic box, cracked cover; was Bent
  if(/glove (compartment|box)/.test(n)&&!/lock|striker/.test(n))return'Broken'; // 2026-12-26 BPL9459: plastic box, cracked back side; was Bent
  if(/reflector|fog lamp|lamp assembly|head ?lamp|signal lamp|tail ?lamp|\blamp\b/.test(n))return'Cracked';
  if(/regulator|motor|switch|channel|run\b/.test(n)&&/window/.test(n)&&!/glass/.test(n))return'Bent'; // 2026-12-05 b14 review: Door Window Regulator = Bent, not Cracked

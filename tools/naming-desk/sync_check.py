@@ -34,6 +34,7 @@ def side(s):
 # photo name -> catalogue wording (playbook 07 / 10). ONLY pairs the USER confirmed (user 2026-11-04: never add a pair on my own
 # judgement — the PART NUMBER decides). An unconfirmed pair = check the part number first, never alias by name.
 ALIAS = [
+    (r"Blind Spo?r?t ECU", "ECU Blind Spot Monitor|Blind Spot ECU|Radar Rear"),   # user 2026-12-26 WB8100R: photo name Blind Spot ECU = this catalogue row
     (r"Door Front Moulding", "Door Lower Moulding Front"),   # user 2026-12-14 web DBB1830 Gen-2: the door moulding photo = the Door Lower Moulding row
     (r"Door Rear Moulding", "Door Lower Moulding Rear"),     # same pair, rear door
     (r"Front Chassis Member (LH|RH)", "Fender Front Inner Wheel House & Chassis Member"),   # user 2026-12-14 b17 CBL181 Kancil: one combined part (Kenari too)

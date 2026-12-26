@@ -275,7 +275,8 @@ FINAL = [  # (regex on the final label, replacement; None = never use / drop)
     (r"(?i)^spare wheel foam$", "Spare Wheel Foam"),  # user 2026-10-23: this exact format
     (r"(?i)^tail ?gate strut( LH| RH)?$", lambda m: "Tailgate Support Strut" + (m.group(1) or "").upper()),  # user 2026-10-23: full name
     (r"(?i)^door glass (front|rear) window (LH|RH)$", lambda m: "Door " + m.group(1).capitalize() + " Window " + m.group(2).upper()),  # user 2026-10-23
-    (r"(?i)^rear radar distance sensor( LH| RH)?$", lambda m: "Blind Sport ECU" + (m.group(1) or "").upper()),  # user 2026-10-23: = Blind Sport ECU, LH and RH
+    (r"(?i)^(?:rear radar distance sensor|blind sport ecu|blind spot ecu|(?:blind ecu spot|ecu blind spot (?:monitor|sensor))(?: rear)?|radar (?:assy )?rear|radar sensor rear)( LH| RH)?$",
+     lambda m: "Blind Spot ECU" + (m.group(1) or "").upper()),  # user 2026-12-26 (WB8100R photos 35-36; 2026-10-23 it was spelt Blind Sport ECU)
     (r"(?i)^(rr|rear) panel trim$", "Rear Panel Inner Trim"),  # user 2026-10-23: never "RR PANEL TRIM"
     (r"(?i)^rr bumper after dismantle$", None),
     (r"(?i)^rear panel,? ?boot ?floor$", None),  # user 2026-10-23: never use; name the one part at the crosshair  # user 2026-10-23: never use; name the part at the crosshair

@@ -69,7 +69,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Spare Wheel Well: not in catalogue → manual (the user keyed it; don't duplicate). Rear Bumper Bracket Side LH/RH; Quarter Liner LH.
 ### Vios 2023 To 2026 4 Dr Sal 1.5 (NGC102) · CCQ6119
 - **Rear Bumper Spoiler** (photo name) = catalogue **Bumper Rear Lower Cover**. The catalogue has no spoiler item (user 2026-10-23).
-- **Blind Sport ECU LH + RH** (photo REAR RADAR DISTANCE SENSOR): no catalogue item → manual rows. Used 2,865.00 each (Almera reference, 1 row: confirm).
+- **Blind Spot ECU LH + RH** (photo REAR RADAR DISTANCE SENSOR): no catalogue item → manual rows. Used 2,865.00 each (Almera reference, 1 row: confirm).
 - Bumper Reflector Rear LH/RH: catalogue items exist (70@). The red pieces sit on the lower spoiler.
 - Rear lamps: Inner (on the boot lid) LH/RH + Outer LH/RH; Inner RH = 120@81580BZ280.
 - Rear Bumper Sensor (catalogue, one row, qty 2, comment).

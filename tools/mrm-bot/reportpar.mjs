@@ -56,11 +56,20 @@ async function reportOne(ctx,PLATE){
   const NM='mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))+' adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
   await T('vaCDPOLICESTATION',D.policeStation);const noIpd=!(D.ipdCode&&await SVexact('slePOLICEDCODE',D.ipdCode))?'\n'+PLATE+' REPORT FIELD GUESSED: slePOLICEDCODE (left empty: no PIAM IPD code known for station '+D.policeStation+', pick it with Browse in Merimen)':''; // 2026-12-26: was the first option = BRU01 Brunei on every case
-  await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');await SVwait('ddlbCollType',D.collType||'Private');await SVwait('ddlbLossDesc',D.lossDescCat);
+  await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');await SVwait('ddlbCollType',D.collType||'Private');const lossOK=await SVwait('ddlbLossDesc',D.lossDescCat);
+  // Takaful Malaysia (CDS7190, 2026-12-26): "THIRD PARTY CLAIM COLLISION" offers only "TPPD - Chain Collision", a normal crash is "THIRD PARTY PROPERTY DAMAGE" /
+  // "Motor Collision". The pink-field filler took the only option, so a two-car crash was saved as a chain collision.
+  if(!lossOK&&D.lossDescCat){const chain=/chain/i.test(D.lossDescCat);const tppd=await page.evaluate(()=>[...((document.querySelector('select[name=ddlbDAMTYPE]')||{}).options||[])].some(o=>/third party property damage/i.test(o.text)));
+   if(tppd&&!chain){PICKS.length=0;await SVwait('ddlbDAMTYPE','third party property damage');await SVwait('ddlbCollType',D.collType||'Private');}
+   const got=await SVwait('ddlbLossDesc',chain?'chain collision':'^motor collision$');console.log(PLATE+(got?': cause of loss = '+(chain?'Chain Collision':'THIRD PARTY PROPERTY DAMAGE / Motor Collision')+' (this insurer has no "'+D.lossDescCat+'")':': CHECK BY HAND: cause of loss, this insurer has no "'+D.lossDescCat+'"'));}
   await page.evaluate(()=>{var e=document.querySelector('[name=mleLossDesc]');if(e)e.value='';var a=document.querySelector('[name=AddLD]');if(a)a.click();});await pollUntil(page,()=>!!((document.querySelector('[name=mleLossDesc]')||{}).value),{timeout:1000,settle:100}); // AddLD copies the chosen text in a moment; none = the fallback text below
 
   const ld=await page.evaluate(()=>(document.querySelector('[name=mleLossDesc]')||{}).value);if(!ld){var lp=/rear/i.test(D.impact||D.lossDescCat)?'REAR':/front|(^|[^a-z])on([^a-z]|$)/i.test(D.impact||D.lossDescCat)?'ON':'SIDE';await T('mleLossDesc','COLLISION- HEAD TO '+lp+' (INSURED HIT TP)');}
+  // mleLossDesc as a SELECT with no pick yet: the same cause as ddlbLossDesc
+  await page.evaluate(()=>{var s=document.querySelector('[name=mleLossDesc]'),d=document.querySelector('select[name=ddlbLossDesc]');if(!s||s.tagName!=='SELECT'||s.value||!d||!d.value)return;var t=d.options[d.selectedIndex].text.trim();var o=[...s.options].find(x=>x.text.trim()===t);if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));}});
   // Takaful template: mleLossDesc is a SELECT of cause phrases ("our vehicle/driver" = at-fault) — pick D.lossSelect
+  // no lossSelect in the data: a rear crash = "Rear collision by our vehicle"; any other crash needs a person (the pink filler takes the first phrase: "Against traffic flow")
+  if(!D.lossSelect&&await page.evaluate(()=>{var s=document.querySelector('[name=mleLossDesc]');return !!s&&s.tagName==='SELECT'&&!s.value;})){if(/rear/i.test(D.lossDescCat||''))D.lossSelect='rear collision by our';else console.log(PLATE+': CHECK BY HAND: Description of Accident is a list on this insurer, set lossSelect (playbook 04)');}
   if(D.lossSelect)await page.evaluate((v)=>{var s=document.querySelector('[name=mleLossDesc]');if(s&&s.tagName==='SELECT'){var o=[...s.options].find(x=>new RegExp(v,'i').test(x.text));if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();}}},D.lossSelect);
   await T('sleAccPlace',D.accPlace);await SV('ddlbLocClaim','City Road');
   // INSURED

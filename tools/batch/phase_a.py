@@ -13,7 +13,7 @@ Steps (playbook 00 Phase A), every case in parallel inside each step; a case tha
   11 car-model report table (playbook 09 format) -> <batch_dir>/car_model_report.md
 Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 """
-import json, os, re, subprocess, sys, threading, time, traceback
+import json, os, re, shutil, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
 from pick_model import pick
@@ -420,6 +420,31 @@ def run_lanes(s5, s6, s9, s12, headstart, s7, s8, s10, s11):
                 sys.stderr.write(tb); sys.stderr.flush()
         real = any(not isinstance(e, SystemExit) for _, _, e, _ in ERR)
         sys.exit(75 if 75 in codes else 1 if real or not codes else (codes[0] if codes[0] not in (0, None) else 1))
+
+
+def pdf_as_pictures(path):
+    """Rebuild a PDF from pictures of its own pages (200 dpi, lower until it is under 4.6 MB), same page order. The first file stays in <up>/orig/."""
+    try:
+        import fitz
+        keep = os.path.join(os.path.dirname(path), "orig"); os.makedirs(keep, exist_ok=True)
+        src = os.path.join(keep, os.path.basename(path))
+        if not os.path.exists(src):
+            shutil.copy2(path, src)
+        d = fitz.open(src)
+        for dpi in (200, 170, 150, 120, 100):
+            n = fitz.open()
+            for p in d:
+                z = min(dpi / 72, 2600 / max(p.rect.width, p.rect.height))
+                px = p.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)
+                q = n.new_page(width=p.rect.width, height=p.rect.height)
+                q.insert_image(q.rect, stream=px.tobytes("jpeg", jpg_quality=82))
+            n.save(path + ".new", deflate=True)
+            if os.path.getsize(path + ".new") < 4.6e6:
+                break
+        os.replace(path + ".new", path)
+        return f"{len(d)} pages, {os.path.getsize(path) / 1e6:.1f} MB"
+    except Exception as e:
+        return f"not rebuilt ({str(e)[:80]}), the same file is sent"
 
 
 def main():
@@ -997,6 +1022,8 @@ def main():
                     print(f"   {p}: upload ran over 2400 s: unconfirmed, not sent again [carrying on]"); continue
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
+                for x in miss:   # 2026-12-26 RP4115 (iLovePDF file): Merimen's server failed on the file itself ("Unexpected end of JSON input"), as page pictures it went in
+                    print(f"   {p}: {x['fdesc']} sent as page pictures: {pdf_as_pictures(x['path'])}", flush=True)
                 try:
                     safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
                 except subprocess.TimeoutExpired:
