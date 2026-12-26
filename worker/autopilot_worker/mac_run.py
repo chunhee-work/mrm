@@ -806,7 +806,38 @@ class _PlanBeside:
         return None
 
 
-def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
+class _LookBeside:
+    """photo_look.look beside the photo work, on the final names this run's phase_b.py writes. Its trouble never reaches the case."""
+    WAIT = 60
+
+    def __init__(self, batch: str, plate: str, looker):
+        self.batch, self.plate, self.looker, self.note, self.t0, self.ended = batch, plate, looker, "", time.time(), threading.Event()
+        self.th = threading.Thread(target=self._go, name=f"photo-look-{plate}", daemon=True)
+        self.th.start()
+
+    def _go(self) -> None:
+        fin = os.path.join(self.batch, "report", f"final_{self.plate}.json")
+
+        def fresh():
+            try:
+                return os.path.getmtime(fin) > self.t0 and bool(_names_hash(self.batch, self.plate))
+            except OSError:
+                return False
+        while not fresh():
+            if self.ended.wait(0.5) and not fresh():
+                return
+        try:
+            self.note = self.looker(self.batch, self.plate)
+        except Exception as e:  # noqa: BLE001
+            self.note = f"photo check did not run: {type(e).__name__}"
+
+    def finish(self) -> str:
+        self.ended.set()
+        self.th.join(self.WAIT)
+        return self.note or ("photo check: not ready in time" if self.th.is_alive() else "")
+
+
+def phase_b(batch: str, plate: str, *, planner, looker=None, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True, pressed_at: float | None = None) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
@@ -835,9 +866,12 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     beside = _PlanBeside(batch, plate, planner, mark, os.path.join(batch, f"plan_done_{plate}.txt")).start() \
         if _PlanBeside.wanted(batch, plate, mark, test) else None
+    eyes = _LookBeside(batch, plate, looker) if looker and not test else None
     try:
         code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
     finally:
+        if eyes:
+            eyes.ended.set()
         if beside:
             beside.finish()  # joined on every path: its plan file never lands after Phase B went on
     run = parse("B", plate, code, out, batch, test=test)
@@ -931,6 +965,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
+        if eyes and (said := eyes.finish()):
+            run.lines.append(no_vendor(said)[:200])
         t_apply = time.time() - 1
         code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
