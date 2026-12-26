@@ -151,6 +151,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - **Front Panel replaced** → R on BOTH sides: Chassis Member Front End Closing LH + RH, Chassis Member Front LH + RH Front Section. [estimate-select-parts-rules-2026-10-17] [labour-diff-log]
 - **Fender Front replaced** → R Fender Front Inner Upper (same side). [estimate-select-parts-rules-2026-10-17]
 - **SIDE / door hit** — N: the replaced Door Front/Rear, Runningboard Panel if replaced. R: Door Glass Front/Rear Window, Doorskin, Door Weatherstrip Retainer Panel, Centre Pillar (& Reinforcement), Runningboard Panel Section, Front Pillar Outer. [labour-n-r-selection]
+- ⭐ **Every replaced door also gets R Doorskin of that door** when Merimen offers the label (RP4115, 2026-12-26: the planner left Doorskin Front RH + Rear RH out). `apply_plan.py` (`labour_rules.py`) adds it by itself and prints `labour added: R`.
 - ⭐ **A replaced panel that is a MANUAL row still gets its N labour** (user 2026-12-11, WUH1984: manual Runningboard Panel LH had no N; the user ticked N Runningboard Panel LH). Same for a glass that is replaced as a PART: N its (tts) label, not R (WUH1984: Door Glass Front Window LH part -> N "Door Glass Front Window LH (tts)", the plan had R).
 - **Every replaced door** → R its glass: Door Glass Front Window (front door); Door Glass Rear Window + Door Glass Quarter Rear (rear door). **Front door** → R Door Mirror (tts) (don't tick N Door Mirror unless the mirror itself is damaged). [estimate-select-parts-rules-2026-10-17] [labour-diff-log]
 
