@@ -28,6 +28,16 @@ def test_pick_person_prefers_the_exact_name_and_the_hq_option():
     assert pick_person([("1", "Tan Ah Kow Junior"), ("2", "Lim")], "Tan Ah Kow") == "1"
 
 
+def test_the_policy_number_goes_in_the_form_the_insurer_takes():   # WB8100R 2026-12-26: Great Eastern refused Next without a word
+    from autopilot_worker.merimen_create import policy_in_form
+    ge = r"^[A-Z]{2}\d{6}(-[A-Z0-9]{2})?$"
+    assert policy_in_form("VCV-VF173860-MK", ge) == ("VF173860-MK", True)
+    assert policy_in_form("VF 173860-MK", ge) == ("VF173860-MK", True)
+    assert policy_in_form("V0012345678", ge) == ("V0012345678", False)
+    assert policy_in_form("VCV-VF173860-MK", "") == ("VCV-VF173860-MK", True)
+    assert policy_in_form("AB 12", "(") == ("AB12", True)  # a pattern that cannot be read decides nothing
+
+
 def test_pick_workshop_row_is_exactly_one_never_the_first_of_several():
     rows = ["Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman", "Motor Repairer - Bengkel Kereta Sinar Jaya - Kuantan"]
     assert pick_workshop_row(rows, "Bengkel Kereta Sinar Gemilang") == (0, "")
@@ -198,6 +208,16 @@ def test_a_duplicate_warning_is_not_confirmed(browser):
     rep = run.create(spec())
     try:
         assert not rep.ok and rep.code == "duplicate_warning" and rep.case_id is None
+    finally:
+        ctx.close()
+
+
+def test_a_policy_number_in_no_form_of_the_insurer_stops_before_next(browser, monkeypatch):
+    monkeypatch.setitem(globals(), "FORM", FORM.replace('<input name="slePOLNO">', '<input name="slePOLNO" chkreformat="^ZZ[0-9]{9}$">'))
+    ctx, base, seen = site(browser)
+    try:
+        rep = MerimenCreate(base, timeout_scale=0.02).create(spec())
+        assert not rep.ok and "policy_number_form" in rep.problems and seen["saves"] == 0
     finally:
         ctx.close()
 

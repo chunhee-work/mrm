@@ -135,6 +135,21 @@ def redact(text: str) -> str:
     return _MARKS.sub(r"\1=***", text or "")
 
 
+def policy_in_form(policy: str, pattern: str) -> tuple[str, bool]:
+    """(the number to type, does it fit) for an insurer with its own policy number form (`chkreformat` of slePOLNO; `chkresample` shows it).
+    Great Eastern takes XX000000-XX: "VCV-VF173860-MK" fits without its class prefix. Else the page refuses Next without a word (WB8100R)."""
+    if not pattern:
+        return policy, True
+    whole = re.sub(r"\s+", "", str(policy or ""))
+    for v in (whole, re.sub(r"^[A-Za-z]{2,4}-", "", whole)):
+        try:
+            if re.search(pattern, v):
+                return v, True
+        except re.error:
+            return v, True
+    return whole, False
+
+
 @dataclass
 class CreateReport:
     ok: bool = False
@@ -379,7 +394,11 @@ class MerimenCreate:
             elif chk.get("repName") and f" {norm(spec.workshop_name)} " not in f" {norm(chk['repName'])} ":
                 P.append("workshop_mismatch")
             a = spec.atfault
-            self._need("slePOLNO", a["policy"])
+            want = cur.evaluate("()=>{const e=document.querySelector('[name=slePOLNO]');return e&&e.getAttribute('chkreformat')||''}")
+            polno, fits = policy_in_form(a["policy"], want)
+            if not fits:
+                P.append("policy_number_form")
+            self._need("slePOLNO", polno)
             if a["is_cover_note"]:
                 cur.evaluate(_CLICK, "input[name=siISCOVERNOTE],input[name=chkCOVERNOTE]")
             self._need("slePOLFROM", a["from"])
