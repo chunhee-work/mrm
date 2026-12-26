@@ -19,10 +19,10 @@ const REP = {
   veh: { body: 'Sedan', odo: '12000', cc: '1500', manYear: '2018', eng: 'ENG123', jpjLogbook: 'LB1', jpjReg: 'REG1', colour: 'White' },
   lossPostcode: '40000', lossState: 'Selangor', lossCity: 'Klang',
 };
-async function run(o = {}, mode = 'save') {
+async function run(o = {}, mode = 'save', rep = {}) {
   const id = String(++seq), plate = 'TST' + id;
   cases[id] = newRepCase(o);
-  const rf = f.file(`R_${id}.json`, { [plate]: { ...REP, cid: id, extid: '1' } });
+  const rf = f.file(`R_${id}.json`, { [plate]: { ...REP, ...rep, cid: id, extid: '1' } });
   const r = await f.run('reportpar.mjs', [plate, 'sess.txt', rf, ...(mode ? [mode] : [])]);
   return { ...r, plate, c: cases[id], lines: r.out.split('\n'), note: `\n${r.out}${r.err}\nposts ${JSON.stringify(cases[id].posts.map((p) => ({ ok: p.ok, LD: p.ddlbLossDesc, ICity: p.ddlbICity, ODO: p.sleODO })))}` };
 }
@@ -78,6 +78,14 @@ describe('reportpar', { concurrency: 8 }, () => {
     assert.ok(r.lines.some((l) => l.includes('PHONES:')) && r.lines.some((l) => l.includes('VIS:')), r.note);
     assert.equal(r.c.posts.length, 7, r.note); assert.equal(r.c.saves, 0, r.note);
     assert.ok(r.lines.includes(`${r.plate}: names mgr=1 adj=1`), r.note);
+  });
+  test('the IPD code of the station is picked, never the first of the list; not known: left empty and said', async () => {
+    const r = await run({}, 'save', { ipdCode: 'TRG05' });
+    OK(r); assert.equal(r.c.saved.slePOLICEDCODE, 'TRG05', r.note);
+    assert.ok(!r.lines.some((l) => l.includes('REPORT FIELD GUESSED')), r.note);
+    const n = await run();
+    OK(n); assert.equal(n.c.saved.slePOLICEDCODE, '', n.note);
+    assert.ok(n.lines.some((l) => l.startsWith(`${n.plate} REPORT FIELD GUESSED: slePOLICEDCODE (left empty`)), n.note);
   });
   test('dry run (no "save"): filled, nothing posted', async () => {
     const r = await run({}, '');

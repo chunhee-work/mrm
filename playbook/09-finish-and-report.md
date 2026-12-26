@@ -73,6 +73,7 @@
 - Record every change and its reason in photo-center-crosshair-rule + `name_map.FINAL`; unclear reason → ask with the photo (03). [merimen-batch-workflow] [case-photo-naming-artifact]
 
 ## Labour-diff learning
+- One command (2026-12-26): `python3 tools/batch/user_edits.py <batch> P1 [P2 …]` reads Merimen (read only) and prints every row, part and labour the user added / removed after the autopilot, with the misc prices and the total.
 - When the user has reviewed a case (or at the start of the next batch): re-run `selstate.mjs` and diff against `~/mrm-bot/state/sel_<PLATE>_mine.json`. [merimen-batch-workflow]
 - Every label the user ADDED or REMOVED becomes a rule (part / impact → label) in labour-reference-sinar-batch / estimate-select-parts-rules-2026-10-17; log the diff per case in labour-diff-log.md (mine / user added / I removed / lesson). [merimen-batch-workflow] [labour-diff-log]
 - Every user feedback or mistake goes into the mistakes log so it is never repeated. [mistakes-log-sinar-batch2]

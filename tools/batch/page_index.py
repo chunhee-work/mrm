@@ -19,6 +19,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "typesafe"))
 PLATE = re.compile(r"^[A-Z]{1,3}\d{1,4}[A-Z]?$")
 DPI, THREADS, CHECK = 100, 6, 0.7
+MAXPX = 1170   # 2026-12-26 b21 CDN8745: phone scans with a page size of 34 inch gave 3400 px pictures, Jev refused them ("Invalid image dimensions")
 # documents step 1 needs; own=True -> the page must also be on OUR side (ours >= 0.5). I-search: see the at-fault hint in main()
 NEED = {"RC": (["vehicle_ownership_certificate"], True),
         "our insurance": (["insurance_schedule_or_cover_note"], True),
@@ -42,7 +43,7 @@ def render(b):
             except Exception as e:
                 print(f"{plate}: cannot open {f}: {e}"); continue
             for i, pg in enumerate(doc):
-                pix = pg.get_pixmap(dpi=DPI); png = os.path.join(out, f"{stem}_p{i + 1:02d}.png")
+                pix = pg.get_pixmap(dpi=min(DPI, int(MAXPX * 72 / max(pg.rect.width, pg.rect.height)))); png = os.path.join(out, f"{stem}_p{i + 1:02d}.png")
                 if not os.path.exists(png):
                     pix.save(png)
                 jobs.append({"plate": plate, "pdf": f, "page": i + 1, "png_path": png, "jpg": pix.tobytes("jpg", jpg_quality=85)})

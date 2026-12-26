@@ -59,3 +59,5 @@
 - [worker-photo-model](worker-photo-model.md) — worker runs the shop's photo model (PR #152): weights, name_rules.py + photo-rules.json, heartbeat during long jobs, deploy check
 - [Website stage 0](website-stage0-cloud-browser.md) — cloud browser + Merimen test passed 11-14; website stack plan
 - [Never stop for prices](feedback-never-stop-for-prices.md) — key all prices, finish, flag in report; user previews
+- [Glove Compartment Assy](glove-compartment-assy.md) — the glove box in front of the passenger seat, never Interior View / Door Trimboard (user 2026-12-26)
+- [Window glass, not regulator](window-glass-not-regulator.md) — marked / scratched / reflecting door glass = Door Front/Rear Window (user 2026-12-26); an undone name decision also needs a retrain

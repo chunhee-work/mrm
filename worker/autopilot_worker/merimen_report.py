@@ -10,12 +10,27 @@ same values, so a retry cannot make anything twice."""
 
 from __future__ import annotations
 
+import importlib.util
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from . import rules
 from .create_spec import fmt_ic
 from .merimen_create import CLAIMS, pick_person, redact, session_query
+
+
+def ipd_code_of(station: str, reportno: str) -> str | None:
+    """tools/mrm-bot/ipd_code.py (one copy, the batch scripts use it too); None when the station is not in the list or the file is missing."""
+    try:
+        spec = importlib.util.spec_from_file_location("ipd_code", os.path.join(rules.REPO, "tools", "mrm-bot", "ipd_code.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except (OSError, ValueError):
+        return None
+    return mod.code(station, reportno)
+
 
 MYT = timezone(timedelta(hours=8))
 NEVER_SAVES = ("sleTINTBRAND", "mleDATEALTERREASON")  # playbook 04: these stay pink whatever is done; flag, never retry
@@ -199,10 +214,15 @@ class MerimenReport:
                 cur.evaluate("({n, v}) => { var s = document.querySelector('select[name=' + n + ']'); s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); }", {"n": sel, "v": v})
             elif not cur.evaluate("(n) => { var s = document.querySelector('select[name=' + n + ']'); return !!(s && s.value); }", sel):
                 res.notes.append("manager and adjuster")
-        # police (playbook 04 "Claim loss / police"); the IPD code is never a random option: a person sets it with Browse
+        # police (playbook 04 "Claim loss / police"); the IPD code is looked up from the station, never a random option: not known -> a
+        # person sets it with Browse
         T("slePoliceRef", D["police"]); T("slePOLICERPTDT", D["policeDate"]); cur.evaluate(_HOUR, {"n": "slePOLICERPTTM", "hh": D["policeTimeBand"]})
         T("vaCDPOLICESTATION", D["policeStation"])
-        res.notes.append("police station and PIAM IPD code (Browse)" if D.get("stationGuessed") else "PIAM IPD code (Browse)")
+        ipd = ipd_code_of("" if D.get("stationGuessed") else D["policeStation"], D["police"])
+        ipd = ipd and cur.evaluate(_SVX, {"n": "slePOLICEDCODE", "v": ipd})
+        check = [w for w, need in (("police station", D.get("stationGuessed")), ("PIAM IPD code (Browse)", not ipd)) if need]
+        if check:
+            res.notes.append(" and ".join(check))
         for g in D.get("cityGuessed") or []:  # a city the bundle did not give, filled from the address or postcode (my_postcode)
             res.notes.append(g)
         SV("ddlbFault", "Third Party"); SV("ddlbDAMTYPE", D.get("damType") or "Collision"); w(1200)

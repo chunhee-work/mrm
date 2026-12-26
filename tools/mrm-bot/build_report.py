@@ -1,5 +1,6 @@
 # usage: python3 build_report.py <cases.json> <extract.json> <extmap.json> <out_report.json>
 import json,re,sys,os,importlib.util
+import ipd_code   # 2026-12-26: the IPD code of the station, never the first of the list
 # the postcode table (a police-report postcode names its town): website repo = worker/autopilot_worker/my_postcode.py,
 # rules repo = tools/batch/my_postcode.py, live ~/mrm-bot = my_postcode.py next to this file (merged 2026-11-30). Missing -> skipped.
 _here=os.path.dirname(os.path.abspath(__file__)); MP=None
@@ -58,7 +59,7 @@ for p,c in C.items():
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",
      "inspectAt":"Bengkel Kereta Sinar Gemilang, Kemaman",
-     "police":c["police"]["reportno"],"policeDate":ac["date"],"policeTimeBand":str(min(int(ac["time"][:2])+2,22)).zfill(2),"policeStation":c["police"]["station"],
+     "police":c["police"]["reportno"],"policeDate":ac["date"],"policeTimeBand":str(min(int(ac["time"][:2])+2,22)).zfill(2),"policeStation":c["police"]["station"],"ipdCode":ipd_code.code(c["police"]["station"],c["police"]["reportno"]),
      "lossDescCat":"Motor Collision" if tm else ("Head to Rear" if "rear" in ac["impact"] else "Head to Side"),
      "accPlace":ac["place"],"lossState":ac["state"],"lossCity":ac["city"],"lossPostcode":ac["postcode"],
      "insured":ins,"insDriver":dict(drv,exp=ex(idob,ac.get("date"))),

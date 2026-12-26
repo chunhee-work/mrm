@@ -94,6 +94,10 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 ### Vellfire (Grey Import) MPV 2.4 ANH20W/ANH25W · BLN93, CDT2000 (b18 2026-12-15)
 - Sliding door running gear in the catalogue (part numbers decide): Sliding Door LH/RH Lower Roller (68360/68350), Upper Roller (68320/68310), **Centre Roller** (68390/68380), Centre Runner (68304/68303), Upper Runner (68309/68308), Centre Runner Cover. Photo name **Sliding Door LH/RH Centre Roller** (user 2026-12-15; "Center" spelling maps to Centre).
 
+### Wish MPV 1.8 UA-ZNE10G (recond import, LH side hit) · BPL9459 (b21 2026-12-26)
+- White option: NO catalogue, every part is a manual row.
+- ⭐ **Glove box in front of the passenger seat (the swing-down box, or the hole it leaves) = "Glove Compartment Assy"** (Toyota 55550 "door assy, glove compartment"; Merimen CE0217, group 140 Dashboard And Console). Other Merimen items there: Glove Compartment Lid (CE0020, the top / centre-console lid), Glove Compartment Housing (CT0996, the frame), Glove Box Lid Lock (CT5339), Glove Box Striker (CT0955). Never Door Front Trimboard / Interior View. Prices: Vios 2016 874.00, Saga 119.23, Myvi 94.20.
+
 ### Avanza 1.5 G (MPV) · SK64A
 - Tailgate MPV: Tailgate Spare Wheel Carrier. Quarter Liner LH/RH.
 - **Yaris 2020+ hatch (batch 11 TCH1133 / VGL7278):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,067.00 (Toyota 58311 ref), group 75; Rear Panel = Rear Panel Lower 583070D400 (only rear panel part); Rear Lamp = Lamp Assembly Rear [LED Type] 815600DD01, inner = 815900DA31; Tailgate Hinge LH/RH = one value 688010D180 (qty 2, 'Rear LH & Rear RH'); Tailgate Aperture Weatherstrip = Tailgate Weatherstrip 67881; Rear Bumper Bracket Side = Bumper Rear Retainer 52576/52575; Quarter Liner manual 345.00 / 405.60 (Toyota refs, no Yaris row); Spare Wheel Foam manual 250.00 (no refs - confirm); badge = Emblem [YARIS] 754420D470, page name Tailgate Badge (YARIS).

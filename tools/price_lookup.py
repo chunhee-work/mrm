@@ -89,6 +89,8 @@ def seg_of(model):
 USER_REF = [
     (r"^suspension crossmember rear$", r"\bproton\b.*\bgen-?2\b", 750.0,
      "user 2026-12-14 web DBB1830: RM650-850 (no Gen-2 row; the brand median RM1,344.77 is too high)"),
+    (r"^glove compartment assembly$", r"\btoyota\b|\bwish\b", 874.0,
+     "price list, 1 row, Toyota Vios 2016 555500D250C0: confirm (2026-12-26 BPL9459)"),
 ]
 PRICE_ALIAS = [(r"^rear wheelhouse", "wheel house inner rear"), (r"^wheel arch inner rear", "wheel house inner rear"), (r"^front wheelhouse", "wheel house inner front")]
 
@@ -182,7 +184,7 @@ def ref_info(blocks, kw, model):
     want = toks(kw)
     for prx, mrx, val, why in USER_REF:   # n=5: a user price is never flagged "< 5 rows"
         if re.search(prx, " ".join(want)) and re.search(mrx, m, re.I):
-            return val, 5, f"user price ({why})", []
+            return (val, 5, f"user price ({why})", []) if why.startswith("user") else (val, 1, f"reference ({why})", [])   # one row is still flagged
     KIND = {"trim", "clip", "clips", "moulding", "garnish", "cover", "seal", "weatherstrip", "bracket", "finisher", "lamp", "badge", "emblem",
             "retainer", "sticker", "liner", "mat", "handle", "switch", "sensor", "motor", "hinge", "lock", "striker", "strut", "reinforcement",
             "inner", "extension", "bolt", "nut", "screw", "rubber", "pad", "cap", "bush", "mounting"}

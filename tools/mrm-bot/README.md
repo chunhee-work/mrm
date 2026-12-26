@@ -140,7 +140,7 @@ node applyall.mjs <cid> <ext> session_base.txt s2/apply_ABC1234.json ABC1234
 #   tick + Save + Thatcham -> read back, tick again what is missing -> Next -> paint popup -> manual rows + conditions +
 #   misc prices + qty + comments + deletes in TWO details saves -> read back -> total.
 #   last line: RESULT {"ok":true|false,"why":[...],"sel":{...},"notTicked":[...],"notOnPage":[...],"rows":[...],"cmt":[...],"empty":[...],"total":"…"}
-#   env: SLOW=1 fixed waits · LIFT=1 misc lift prices (Paintwork 700, Car-O-Liner 600)
+#   env: SLOW=1 fixed waits · LIFT=<100|200|300> RM added to Paintwork Materials (500) and to Car-O-Liner (400); LIFT=1 = 200
 ```
 
 ## Step 10 · estimate details (`playbook/08-estimate-details.md`)

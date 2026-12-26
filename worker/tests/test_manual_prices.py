@@ -451,3 +451,11 @@ def test_review_r27_hinge_only_record_is_kept_by_the_first_apply(tmp_path):
     _, _, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "", "1", "Front Bumper"]], [])
     assert not any("not reused" in l for l in lines)
     assert st["hinge"] == {"catalogue|Door Hinge|": {"cmt": "Upper LH"}} and st["case_id"] == "999"
+
+
+def test_a_reference_price_of_one_row_stays_flagged():
+    """2026-12-26 BPL9459: the glove box price is ONE price-list row, not a price the user gave: n = 1 keeps the "< 5 rows" flag."""
+    import price_lookup as pl
+
+    val, n, why, _ = pl.ref_info([], "Glove Compartment Assembly", "TOYOTA WISH 1.8")
+    assert (val, n) == (874.0, 1) and why.startswith("reference")

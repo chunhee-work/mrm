@@ -55,7 +55,7 @@ async function reportOne(ctx,PLATE){
   await T('sleFILENO',D.adjFile);await T('sleASGMT',TODAY);await T('sleINSPECT',TODAY);await T('sleNUM_REPDAYS','25');await T('mleINSPECTAT',D.inspectAt);await T('sleRESERVE',D.reserve);
   const NM='mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))+' adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
-  await T('vaCDPOLICESTATION',D.policeStation);await SVany('slePOLICEDCODE');
+  await T('vaCDPOLICESTATION',D.policeStation);const noIpd=!(D.ipdCode&&await SVexact('slePOLICEDCODE',D.ipdCode))?'\n'+PLATE+' REPORT FIELD GUESSED: slePOLICEDCODE (left empty: no PIAM IPD code known for station '+D.policeStation+', pick it with Browse in Merimen)':''; // 2026-12-26: was the first option = BRU01 Brunei on every case
   await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');await SVwait('ddlbCollType',D.collType||'Private');await SVwait('ddlbLossDesc',D.lossDescCat);
   await page.evaluate(()=>{var e=document.querySelector('[name=mleLossDesc]');if(e)e.value='';var a=document.querySelector('[name=AddLD]');if(a)a.click();});await pollUntil(page,()=>!!((document.querySelector('[name=mleLossDesc]')||{}).value),{timeout:1000,settle:100}); // AddLD copies the chosen text in a moment; none = the fallback text below
 
@@ -110,7 +110,7 @@ async function reportOne(ctx,PLATE){
   // Some templates (e.g. Takaful Malaysia) require Driver License No + Address 2 for all parties — fill "-" (user 2026-08-17)
   for(const f of ['sleILicenseNo','sleDLicenseNo','sleCLMLicenseNo','sleCMDLicenseNo'])await T(f,'-');
   for(const f of ['sleIAddr2','sleDAddr2','sleCLMAddr2','sleCMDAddr2'])await T(f,'-');
-  if(!DO){await page.close();return PLATE+': filled (dry)\n'+PLATE+': names '+NM;}
+  if(!DO){await page.close();return PLATE+': filled (dry)\n'+PLATE+': names '+NM+noIpd;}
   let fa='',rounds=[];
   const CORE={sleFILENO:D.adjFile,sleRESERVE:D.reserve,slePoliceRef:D.police,mleINSPECTAT:D.inspectAt};if(!D.isCompanyInsured)CORE.sleInm=D.insured.name;
   // GST Registered? = No for both Insured and TP/Claimant (user rule 2026-08-10)
@@ -143,7 +143,7 @@ async function reportOne(ctx,PLATE){
   }
   if(fa!=='dsp_selection'&&fa!=='dsp_details'){await page.screenshot({path:process.env.HOME+'/mrm-bot/rep_'+PLATE+'.png',fullPage:true}).catch(()=>{});var vis=await page.evaluate(()=>{var o=[];[...document.querySelectorAll('*')].forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|format/i.test(t)&&e.offsetParent!==null&&t.length<130)o.push(t);});return [...new Set(o)].slice(0,8);});var phd=await page.evaluate(()=>{var o={};[...document.querySelectorAll("input,select")].forEach(e=>{if(/Phone/i.test(e.name||"")&&e.offsetParent!==null){o[e.name]=(e.value||"(EMPTY)");}});return o;});rounds.push('PHONES:'+JSON.stringify(phd));rounds.push('VIS:'+JSON.stringify(vis));}
   if(fa==='dsp_selection'||fa==='dsp_details'||process.env.MRM_WORKER==='1')await page.close().catch(()=>{});   // review r6: under the worker nobody looks at a failed tab (the screenshot is kept)
-  return PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')+(rounds.length?'\n   '+rounds.join('\n   '):'')+(dialogs.length?'\n   DIALOGS:'+JSON.stringify(dialogs.slice(0,4)):'')+'\n'+PLATE+': names '+NM+(guessed.size?'\n'+PLATE+' REPORT FIELD GUESSED: '+[...guessed].join(', ')+' (left empty, Merimen required it: the first option was picked, check in Merimen)':'');
+  return PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')+(rounds.length?'\n   '+rounds.join('\n   '):'')+(dialogs.length?'\n   DIALOGS:'+JSON.stringify(dialogs.slice(0,4)):'')+'\n'+PLATE+': names '+NM+(guessed.has('slePOLICEDCODE')?'':noIpd)+(guessed.size?'\n'+PLATE+' REPORT FIELD GUESSED: '+[...guessed].join(', ')+' (left empty, Merimen required it: the first option was picked, check in Merimen)':'');
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,60);}
 }
 const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
