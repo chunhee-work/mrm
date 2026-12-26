@@ -30,3 +30,4 @@
 - Leave 550/560/570/580 unticked — except a TOTAL LOSS case, where narrpar adds 550: "In view of the extent of damage sustained, the subject vehicle is deemed BEYOND ECONOMICAL REPAIR and we recommend this claim be settled on a TOTAL LOSS basis." [merimen-adjuster-report-fields] [merimen-batch-workflow]
 - Tick boxes with `.click()` (`input[name=cbxNarr][value=<slot>]`, onclick `NarrCheck`), never `.checked=true` (doesn't persist); body `mlePara<slot>`, title `AWTitle<slot>`. [merimen-adjuster-report-fields]
 - Save `SaveReport(1)` + OK modals; verify by re-opening. [merimen-az-progress]
+- **Narratives that did not save (2026-12-26):** `phase_a.py` saves such a case once more by itself, alone. Still not there → "⚠ narratives NOT SAVED: <PLATE>" and `phase_a_failures.py` reports the plate (HOLD): run that plate again.

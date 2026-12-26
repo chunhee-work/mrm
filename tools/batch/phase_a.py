@@ -15,6 +15,7 @@ Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 """
 import json, os, re, shutil, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mrm
 from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
 from pick_model import pick
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mrm-bot"))
@@ -465,6 +466,21 @@ def pdf_as_pictures(path):
         return f"{len(d)} pages, {os.path.getsize(path) / 1e6:.1f} MB"
     except Exception as e:
         return f"not rebuilt ({str(e)[:80]}), the same file is sent"
+
+
+def narratives(plates, rf):
+    """save the narratives; a case whose texts are not all there on the reload goes once more, alone. -> the cases still not saved (said loudly; the run goes on)"""
+    todo = list(plates)
+    for last in (False, True):
+        out = safe("narrpar.mjs", ",".join(todo), mrm.SESSF, rf, timeout=1800) or ""
+        good = {m.group(1) for m in re.finditer(r"^(\S+) VERIFY: (.+)$", out, re.M) if all(x.endswith(":✓T") for x in m.group(2).split())}
+        todo = [p for p in todo if p not in good]
+        # a case that goes once more is not printed as a failure yet: phase_a_failures.py reads these lines
+        print("\n".join("   " + l for l in out.splitlines() if ("VERIFY" in l or "STOP" in l or ": ERR " in l or ": WAIT TIMEOUT " in l) and (last or re.split(r"[ :]", l, maxsplit=1)[0] not in todo)))
+        if not todo: return []
+        if not last: print("   narratives once more: " + ", ".join(todo), flush=True)
+    print("   ⚠ narratives NOT SAVED: " + ", ".join(todo), flush=True)
+    return todo
 
 
 def main():
@@ -956,8 +972,7 @@ def main():
     def s7():
         if TEST and WORKER:
             print("   TEST: narratives not saved"); return
-        out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
-        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l or ": ERR " in l or ": WAIT TIMEOUT " in l))
+        narratives(ok, rf)
 
     @step("8 DOC upload")
     def s8():

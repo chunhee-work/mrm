@@ -225,5 +225,22 @@ class Step3(unittest.TestCase):
         self.assertEqual(end, "step 5"); self.assertEqual(len(self.runs), 1); self.assertEqual(self.ids, [self.W1, self.W2])
 
 
+class Narratives(unittest.TestCase):
+    OK1, BAD, OK2 = "AAA1 VERIFY: 530:✓T 540:✓T", "BBB2 VERIFY: 530:✓0 540:✗T", "BBB2 VERIFY: 530:✓T 540:✓T"
+    def go(self, *outs):
+        n = []; out = io.StringIO()
+        def safe(name, plates, *a, **k): n.append(plates); return outs[len(n) - 1]
+        with mock.patch.object(A, "safe", safe), contextlib.redirect_stdout(out): bad = A.narratives(["AAA1", "BBB2"], "r.json")
+        return bad, n, out.getvalue()
+
+    def test_all_saved(self): self.assertEqual(self.go(self.OK1 + "\n" + self.OK2)[:2], ([], ["AAA1,BBB2"]))
+    def test_a_case_that_did_not_save_goes_once_more_alone(self): self.assertEqual(self.go(self.OK1 + "\n" + self.BAD, self.OK2)[:2], ([], ["AAA1,BBB2", "BBB2"]))
+    def test_a_first_try_that_was_put_right_is_not_printed_as_a_failure(self):   # the worker reads these lines
+        self.assertNotIn("✗", self.go(self.OK1 + "\n" + self.BAD, self.OK2)[2]); self.assertIn("✗", self.go(self.OK1 + "\n" + self.BAD, self.BAD)[2])
+
+    def test_an_error_twice_is_said(self):
+        bad, n, out = self.go(self.OK1 + "\nBBB2: ERR closed", ""); self.assertEqual((bad, n), (["BBB2"], ["AAA1,BBB2", "BBB2"])); self.assertIn("⚠ narratives NOT SAVED: BBB2", out)
+
+
 if __name__ == "__main__":
     unittest.main()
