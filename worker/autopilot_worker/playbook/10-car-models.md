@@ -304,6 +304,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 ### Mazda 3 2014 To 2019 4 Dr Sal 2.0 GL SkyActiv-G (rear-LH) · WB8100R (b22c)
 - Great Eastern policy number: the form takes only `VF173860-MK`, without `VCV-` (playbook 02).
 - Not in the catalogue, manual rows: Bumper Rear Sensor (4 of them, 271.50), door outer handles, weather sheeting, rear door hinges, Blind Spot ECU LH 1,852.40 (1 ref, CX-5), Boot Side Trim LH 1,501.80 (1 ref, 2022 car), Rear Bumper Spoiler.
+- ⭐ Torn light-grey bracket behind the wheel-arch cover, above the trailing arm bush (photo 98) = **Rear Suspension Upper Arm LH** (user 2026-12-26; the model said "Suspension Lhr") → Suspension Arm Rear Upper, comment "Rear LH".
 - Knuckle Arm Rear LH = B45A2612X (1,722.30); Bumper Reflector Rear LH = D350515L0F: goes with a torn-off corner.
 ### Mazda 3 2022 To 2025 4 Dr Sal 2.0 High Plus · PRM7898 (batch 7)
 - Merimen calls the rear wheelhouse **Wheel Arch Inner Rear LH/RH** (BCYA7115XA / BEYN7015X = Mazda -71-15X / -70-15X "Panel, Wheel House") and the outer one **Wheel Arch Outer Rear** (-71-11Y). Photo "Rear Wheelhouse RH" → tick Wheel Arch Inner Rear RH (N). Catalogue price N/A → RM1,356.58 (C-compact ref: Civic 2016–2020).
