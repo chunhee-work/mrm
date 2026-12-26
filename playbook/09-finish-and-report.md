@@ -6,6 +6,7 @@
 - Close leftover tabs (keep one Merimen tab). [merimen-logout-causes]
 
 ## Feed the photo model (user 2026-11-07, idea 3)
+- ⭐ **Every name the user changes on the 照片命名台 feeds the photo model** (user 2026-12-26: "when ever what i change in 命名台 all feed to image AI model"): the autopilot runs `add_to_training.py` for each case the moment it is DONE; photos the user renamed are marked `user` and are always learned, new names too. At the end of the batch: retrain with `typesafe/photo_train/train_b7.sh` (only new photos are read again), compare, swap when better.
 - After every batch is done: `python3 typesafe/photo_train/add_to_training.py <batch_dir>/ids.txt` → the user's final photo names go into `train_queue.tsv` (256 px copies in data/queue/). The next label build adds them as training photos.
 - ⭐ Also after every batch (user-approved 2026-12-16): `python3 tools/naming-desk/learn_corrections.py <batch_dir> [older batch dirs] --out <batch_dir>/learn_corrections.md` (report only; appends per-photo records to `typesafe/photo_train/name_corrections.jsonl`, a re-run adds none twice; add `--all-history` to count repeats across batches). Its **rule candidates** (same model→user correction in ≥2 cases, not yet produced by today's rules) are the evidence for numbered items in `改进建议` (item 5 below); never add a naming rule from it without the user's approval.
 

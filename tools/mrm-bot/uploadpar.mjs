@@ -22,7 +22,7 @@ async function pdfRows(pg,D,wait){
   // Only numbered rows count: the table's header row carries the words "Load PDF" too, and a list whose rows were not drawn yet was believed after 0.3 s.
   let last=-1,same=Date.now(),ok=false;
   for(const t0=Date.now();Date.now()-t0<wait;await pg.waitForTimeout(150)){
-    const [n,drawn,login]=await pg.evaluate(()=>[[...document.querySelectorAll('tr')].filter(tr=>/^\s*\d+\s/.test(tr.innerText)&&/Load (PDF|JPG)/.test(tr.innerText)).length,/Documentation 1 per page|Upload Documents/i.test(document.body.innerText)||[...document.querySelectorAll('input')].some(e=>/Upload Documents/i.test(e.value||'')),!!document.querySelector('input[type=password]')]).catch(()=>[-1,false,false]);
+    const [n,drawn,login]=await pg.evaluate(()=>[[...document.querySelectorAll('tr')].filter(tr=>/^\s*\d+\s/.test(tr.innerText)&&/Load (PDF|JPG)/.test(tr.innerText)).length,/Documentation 1 per page|Upload Documents|No documents found/i.test(document.body.innerText)||[...document.querySelectorAll('input')].some(e=>/Upload Documents/i.test(e.value||'')),!!document.querySelector('input[type=password]')]).catch(()=>[-1,false,false]);
     if(n!==last){last=n;same=Date.now();}
     if(login)return -1;   // the login form is no list: unknown
     if((n>0&&Date.now()-same>=300)||(drawn&&n===0&&Date.now()-same>=1000)){ok=true;break;}
@@ -41,6 +41,9 @@ async function uploadOne(ctx,PLATE){
     const page=await ctx.newPage();
     let pop=null, counted=false; page.on('popup',p=>{pop=p;});
     const note=()=>{counted=true; unconf.push(file.fdesc);};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
+    // 2026-12-26 RP4115: a file that did not land says at which step, and what the upload popup shows
+    let step='open the list'; const why=async(x)=>{const t=pop?await pop.evaluate(()=>[...document.querySelectorAll('.template-upload,.template-download,.error,.alert')].map(e=>e.innerText.replace(/\s+/g,' ').trim()).filter(Boolean).join(' || ')||(document.body.innerText||'').replace(/\s+/g,' ').slice(0,300)).catch(e=>'popup closed'):'no popup';
+      console.error('uploadpar: '+PLATE+' '+file.fdesc+' not in the list; step: '+step+(x?' ('+String(x.message||x).split('\n')[0].replace(/https?:\S+/g,'<url>').slice(0,140)+')':'')+'; popup: '+t.slice(0,400));};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
     try{
       await page.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'});
       // the old 2.5 s + the click's own 6 s wait for the button: ends at once when the button is there or the login form shows
@@ -50,27 +53,31 @@ async function uploadOne(ctx,PLATE){
       if(!await page.evaluate(()=>[...document.querySelectorAll('input,button,a')].some(e=>/Upload Documents/i.test(e.value||e.innerText||''))).catch(()=>false)){ note(); await page.close().catch(()=>{}); continue; }
       await page.getByRole('button',{name:/Upload Documents/i}).first().click({force:true,timeout:6000}).catch(()=>{});
       for(let i=0;i<24 && !pop;i++) await page.waitForTimeout(300);
-      if(!pop){ note(); await page.close(); continue; }
+      step='upload popup';
+      if(!pop){ await why(); note(); await page.close(); continue; }
       pop.on('dialog',async d=>{await d.accept().catch(()=>{});});
       // the old 2 s, then setInputFiles' own 30 s wait for the file box: ends at once when the box is there or the login form shows
       if(!await pollUntil(pop,()=>!!document.querySelector('input[type=password],input[type=file]'),{timeout:32000,settle:200}))ceil('the upload popup',32000);
+      step='choose the file';
       await pop.locator('input[type=file]').first().setInputFiles(file.path,{timeout:2000});
       // the old 2.5 s: the popup draws the type and name boxes after the file is chosen; filling them before they exist loses the values
       if(!await pollUntil(pop,()=>!!document.querySelector('select[name=FTYPE]')&&!!document.querySelector('[name=FDESC]'),{timeout:2500,settle:300}))ceil('the type and name boxes',2500);
       await pop.evaluate((fdesc)=>{var ft=document.querySelector('select[name=FTYPE]');if(ft)for(var i=0;i<ft.options.length;i++){if(/^Other$/i.test(ft.options[i].text.trim())){ft.value=ft.options[i].value;ft.dispatchEvent(new Event('change',{bubbles:true}));break;}}var fd=document.querySelector('[name=FDESC]');if(fd){fd.value=fdesc;fd.dispatchEvent(new Event('change',{bubbles:true}));}},file.fdesc);
       // 2026-12-22: a row's own Start button is disabled while the page still reads the file, and "Start upload" skips such a row for good
       if(!await pollUntil(pop,()=>{const b=document.querySelector('.template-upload .start');return !!b&&!b.disabled;},{timeout:10000,settle:200}))ceil('the Start button of the file',10000);
+      step='Start upload';
       let st=false;
       try{ await pop.getByRole('button',{name:/Start upload/i}).first().click({force:true,timeout:3000}); st=true;}catch(e){}
       if(!st) await pop.evaluate(()=>{var b=[...document.querySelectorAll('button,a,input')].find(e=>/Start upload/i.test((e.innerText||e.value||'')));if(b)b.click();});
       // r9: the confirm wait shares the run budget too (2200 s of phase_a's 2400 s), so the run ends itself and closes its popups
+      step='wait for the row';
       let ok=false; const t0=Date.now(), lim=Math.min(1000*(Number(process.env.UPLOAD_WAIT_S)||90), RUN_T0+2200000-Date.now());
       // the list never read: this file cannot be confirmed here. Wait the old fixed time so the next popup does not start on top
       // of this upload (DBB1830, 2026-12-14), and report it unconfirmed: phase_a's verify after this script decides
       if(before<0){ await pop.waitForTimeout(15000); }
       while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(1000); }
-      if(ok){ done++; counted=true; } else note();
-    }catch(e){ if(!counted) note(); }   // review r6: a file that threw is said, not only counted
+      if(ok){ done++; counted=true; } else {await why(); note();}
+    }catch(e){ await why(e); if(!counted) note(); }   // review r6: a file that threw is said, not only counted
     // review r7: an unconfirmed file may still be uploading (XHR in the popup): closing now would cut it off. Wait while the
     // popup still shows an upload in progress (as uploadphotos), at most UPLOAD_DRAIN_S (default 240 s), then close it.
     // r8: one budget for the whole run, so the drains of many slow files never push the run past phase_a's 2400 s limit

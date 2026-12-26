@@ -69,7 +69,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Spare Wheel Well: not in catalogue → manual (the user keyed it; don't duplicate). Rear Bumper Bracket Side LH/RH; Quarter Liner LH.
 ### Vios 2023 To 2026 4 Dr Sal 1.5 (NGC102) · CCQ6119
 - **Rear Bumper Spoiler** (photo name) = catalogue **Bumper Rear Lower Cover**. The catalogue has no spoiler item (user 2026-10-23).
-- **Blind Sport ECU LH + RH** (photo REAR RADAR DISTANCE SENSOR): no catalogue item → manual rows. Used 2,865.00 each (Almera reference, 1 row: confirm).
+- **Blind Spot ECU LH + RH** (photo REAR RADAR DISTANCE SENSOR): no catalogue item → manual rows. Used 2,865.00 each (Almera reference, 1 row: confirm).
 - Bumper Reflector Rear LH/RH: catalogue items exist (70@). The red pieces sit on the lower spoiler.
 - Rear lamps: Inner (on the boot lid) LH/RH + Outer LH/RH; Inner RH = 120@81580BZ280.
 - Rear Bumper Sensor (catalogue, one row, qty 2, comment).
@@ -138,11 +138,13 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Badges: **Boot Lid Badge (CITY)**; catalogue Emblem Boot/Tailgate [City] and [i-VTEC] are separate values.
 - Rear lamps Inner (boot lid) LH/RH + Outer LH/RH.
 - Rear Lamp Panel LH/RH: no catalogue part → MANUAL row with a price (user 2026-10-29, TCB9624; was "labour only").
+- **Jazz 1.5 V RP4115 (b22 2026-12-26, hit on the right side, RM16,212.88):** small fixed glass at the front of the door = Door Glass Quarter Front RH [Frt. corner] 73331T5ST31; no catalogue row for Door Lock Front RH (manual 913.16), Knuckle Arm Front (650.00), Suspension Spring Front (191.51), Suspension Crossmember Front (2,310.59; the catalogue has only the rear one 42100T5LT11), Runningboard Spoiler (side skirt, 850.00). Owner: a rear door photographed from the front door's side is Door REAR (4 photos were named Door Front).
 - **Jazz 2014+ (batch 11 QS8472K):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,341.35 (Jazz, 13 refs), group 75; Quarter Panel LH/RH = Bodyside Rear Section 04646/04636; Tailgate Lock manual 498.19 (11 refs); Rear Exhaust Pipe manual 1,557.00 (1 ref - confirm). Jazz has 4 rear sensors (inner/outer).
 
 ### HR-V 2015 To 2022 5 Dr SUV 1.8 E (rear hit) · VHC8905 (b13 2026-11-29)
 - Rear Lamp Inner RH = 34150T7AJ31; the catalogue also has J51 (facelift?) — check the lamp type on the details page.
 - Rear Bumper Moulding: manual 420.00 (1 ref). Rear Bumper Reflector RH: manual 400.00 (1 ref). Quarter Liner LH/RH: manual 325.54 (~50 refs).
+- **HR-V 1.8 V NDF9335 (b22 2026-12-26, rear, RM14,865.12):** retainers are in the catalogue on the V (71598T7A000 / 71593T7AJ00); lamp LH in two parts (Outer at quarter 33552, Inner at tailgate 34155); Rear Bumper Reflector LH manual 400.00; Boot Floor Splashshield 74646T7MH00 (the model called it Fuel Tank).
 - Rear Bumper Bracket Side LH/RH = the HR-V Bumper Rear Retainer price 42.49 (manual). Chassis Member Rear Extension exists only LH in the catalogue.
 - New tailgate → N Spoiler Rear R&R + N Windscreen Rear R&R (glass and roof spoiler move over).
 
@@ -178,6 +180,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - RC "SAGA FL 1.3 MANUAL" → FLX (Standard) (M) [07/11-06/14].
 - Front Bumper Bracket LH = Bumper Front Bracket Support LH (not Retainer Reinforcement).
 - Suspension Crossmember Front: manual 1,248.52 (1 Saga ref; Proton median 597.89) — confirm.
+- **Saga 1.3 PLUS (M) [11/15-09/16] CDS7190 (b22 2026-12-26, hit rear right, RM6,988.13):** RC "SAGA FL 1.3 MANUAL" registered 02/2016 + schedule "SAGA PLUS" = 1.3 PLUS (M); 2 rear bumper sensors [RH] PW950522; Rear Bumper Bracket Upper LH/RH manual 75.00 each; Rear Wheelhouse LH manual 184.87; Boot Lid Hinge one item qty 2.
 - Only Wheel Rim Steel [Silver] in the catalogue even with aftermarket alloys.
 
 ## Perodua
