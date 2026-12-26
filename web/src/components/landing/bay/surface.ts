@@ -33,7 +33,7 @@ export type Surface = {
 const TAKES: Record<string, number> = { tyre: 0.25, rubber: 0.25, mesh: 0.25, satin: 0.6, plastic: 0.5, inner: 0, steel: 0, cast: 0, trim: 0, seat: 0, leather: 0 };
 
 /** strips that shine by themselves are half round: brightest where they look at you, going dark to their sides. Lit evenly, a strip three times as bright as white breaks into steps along its rims */
-const ROUND = new Set(["drl", "grilleLed", "tailGlow"]);
+const ROUND = new Set(["drl", "headGlow", "grilleLed", "tailGlow"]);
 
 const put = (src: string, chunk: string, add: string) => {
   if (!src.includes(chunk)) throw new Error("the surface shader has changed: " + chunk);

@@ -83,8 +83,8 @@ export type Look = {
   /** the machine that takes the case file; `over`: the one soft light over it; `slot`: its light as it waits, and while the file goes in */
   machine: { shell: number; roughness: number; coat: number; lift: number; env: number; over: number; slot: [number, number]; slotColor: V3 };
   papers: { light: number; sheen: number };
-  /** the head lamps when they are on: a small hot core and a soft round halo (strength, and width in metres), the light on the floor, and how many times brighter each of their pieces gets */
-  lamps: { color: V3; core: number; coreWide: number; halo: number; haloWide: number; floor: number; up: Record<string, number> };
+  /** the head lamps when they are on: the colour of their light, and how many times brighter each of their pieces gets */
+  lamps: { color: V3; up: Record<string, number> };
   /** the 3D wordmark. `lift` is its own light: only well above 1 it shows as white. While it stands there nothing below `glows` glows, so that the word stays crisp and only the lamps have a glow round them */
   logo: { color: number; roughness: number; coat: number; lift: number; env: number; key: number; glows?: number };
 };
@@ -141,10 +141,10 @@ const NIGHT: Look = {
     mesh: { rgb: [0.012, 0.012, 0.013], metalness: 0.2, roughness: 0.45 },
     drl: { rgb: [0.01, 0.01, 0.011], metalness: 0, roughness: 1, emissive: 0xf2f7ff, emissiveIntensity: 1.5 },
     grilleLed: { rgb: [0.02, 0.02, 0.022], metalness: 0.6, roughness: 0.3, emissive: 0xf2f7ff, emissiveIntensity: 0.12 },
-    headGlow: { rgb: [0.03, 0.031, 0.034], metalness: 0.2, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0xf2f7ff, emissiveIntensity: 0.4 },
+    headGlow: { rgb: [0.03, 0.031, 0.034], metalness: 0.2, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0xf2f7ff, emissiveIntensity: 0.25 },
     tailGlow: { rgb: [0.02, 0.0008, 0.001], metalness: 0, roughness: 0.3, emissive: 0xff1a12, emissiveIntensity: 1.1 },
     headCover: { rgb: [0.01, 0.011, 0.012], metalness: 0, roughness: 0.05, opacity: 0.14, clearcoat: 1, clearcoatRoughness: 0.02 },
-    tailCover: { rgb: [0.05, 0.001, 0.002], metalness: 0, roughness: 0.05, opacity: 0.4, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0xff1a12, emissiveIntensity: 0.18 },
+    tailCover: { rgb: [0.05, 0.001, 0.002], metalness: 0, roughness: 0.05, opacity: 0.6, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0xff1a12, emissiveIntensity: 0.08 },
     clearLens: { rgb: [1, 1, 1], metalness: 0, roughness: 0.04, opacity: 0.08, clearcoat: 1, clearcoatRoughness: 0.02 },
     // under the skin: body-in-white, engine, plastics, hoses, seats, and the inside face of a panel
     steel: { rgb: [0.46, 0.465, 0.478], metalness: 0.8, roughness: 0.35 },
@@ -163,13 +163,13 @@ const NIGHT: Look = {
     sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 0,
   },
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.11, apart: 0.11, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
-  amber: { color: [0.9, 0.36, 0.01], roughness: 0.3, metalness: 0.92, coat: 0.06, lift: 0.05, edge: 0.25, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, trim: 1, headCover: 0.35, clearLens: 0, drl: 0.6, headGlow: 0.6, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.3, steel: 0.5, cast: 0.5 } },
+  amber: { color: [0.9, 0.36, 0.01], roughness: 0.3, metalness: 0.92, coat: 0.06, lift: 0.05, edge: 0.25, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, trim: 1, headCover: 0.35, clearLens: 0, glass: 0, drl: 0, headGlow: 0, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.1, steel: 0.5, cast: 0.5 } },
   ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0, lightColor: 0xeaf4ff },
   carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.8, 0.42], light: 1.5 },
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
   machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.055, env: 1.25, over: 0.4, slot: [0.5, 1.15], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },
-  lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.07, up: { drl: 2.2, headGlow: 8.5, grilleLed: 1.5 } },
+  lamps: { color: [0.94, 0.97, 1.0], up: { drl: 2.2, headGlow: 14, grilleLed: 1.5 } },
   logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 1.25, env: 0.7, key: 1.0, glows: 2.0 },
 };
 
