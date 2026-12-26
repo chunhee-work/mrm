@@ -11,6 +11,34 @@ SC = os.path.join(REPO, "tools", "naming-desk", "sync_check.py")
 row = lambda n, q="1": [n, q, "100.00", "Bent", n, "catalogue", ""]
 
 
+class WheelCentre(unittest.TestCase):   # playbook 07: Suspension Crossmember -> Wheel Centre + Wheel Hub; WB8100R 2026-12-26: the planner forgot it in 1 of 7 runs
+    CAT = {"cat": [["60@1", "CM5072 [Incl. Bearing] Wheel Hub Rear (1)", False], ["130@2", "CM0360 [All] Suspension Crossmember Rear (2)", False], ["80@1", "CM5072 [Incl. Bearing] Wheel Hub Rear (1)", False]]}
+    price = staticmethod(lambda n: "34.70")
+
+    def test_added_where_the_hub_is_with_its_comment(self):
+        P = {"CP": ["60@1", "130@2"], "cmt": {"Wheel Hub Rear": "Rear LH"}}
+        self.assertEqual(side_guard.wheel_centre(P, self.CAT, self.price), ["Wheel Centre Rear LH 34.70"]); self.assertEqual(P["manual"], [["60", "Wheel Centre", "34.70", "1", "Rear LH"]])
+        self.assertEqual(side_guard.wheel_centre(P, self.CAT, self.price), [])   # there now: never twice
+
+    def test_the_catalogue_part_first(self):
+        C = {"cat": self.CAT["cat"] + [["60@9", "CM0006 [For Alloy Wheels] Wheel Centre (9)", False]]}; P = {"CP": ["60@1", "130@2"], "cmt": {"Wheel Hub Rear": "Rear LH"}, "manual": []}
+        side_guard.wheel_centre(P, C, self.price); self.assertIn("60@9", P["CP"]); self.assertEqual((P["manual"], P["cmt"]["Wheel Centre"]), ([], "Rear LH"))
+
+    def test_left_alone(self):
+        for P in ({"CP": ["60@1"], "cmt": {"Wheel Hub Rear": "Rear LH"}}, {"CP": ["130@2"]}, {"CP": ["60@1", "130@2"]},   # no crossmember; no hub; side not known
+                  {"CP": ["60@1", "130@2"], "cmt": {"Wheel Hub Rear": "Rear LH"}, "manual": [["60", "Wheel Centre Rear LH", "20.00", "1", ""]]}):
+            n = len(P.get("manual") or []); self.assertEqual(side_guard.wheel_centre(P, self.CAT, self.price), []); self.assertEqual(len(P.get("manual") or []), n)
+
+    def test_no_price_adds_nothing(self):
+        P = {"CP": ["60@1", "130@2"], "cmt": {"Wheel Hub Rear": "Rear LH"}}; self.assertEqual(side_guard.wheel_centre(P, self.CAT, lambda n: ""), ["Wheel Centre Rear LH: no price, add it by hand"])
+        self.assertFalse(P.get("manual"))
+
+    def test_manual_hub(self):   # a car without catalogue (BPL9459): names carry the side; the front one is there, the rear one is not
+        P = {"CP": [], "manual": [["30", "Wheel Hub Front LH", "450.00", "1", ""], ["130", "Suspension Crossmember Front", "1", "1", ""], ["30", "Wheel Centre Front LH", "74.80", "1", ""],
+                                  ["60", "Wheel Hub Rear LH", "785.00", "1", ""], ["130", "Suspension Crossmember Rear", "1", "1", ""]]}
+        self.assertEqual(side_guard.wheel_centre(P, {}, self.price), ["Wheel Centre Rear LH 34.70"]); self.assertEqual(P["manual"][-1], ["60", "Wheel Centre", "34.70", "1", "Rear LH"])
+
+
 class B22b(unittest.TestCase):
     CAT = {"cat": [["40@1", "CE5000 [RHF & LHR same] Door Regulator Motor (1)", False], ["40@2", "CE5000 [LHF & RHR same] - as above - (2)", False],
                    ["40@3", "LFD000 [All] Door Front LH (3)", False], ["40@4", "RFD000 [All] Door Front RH (4)", False]]}

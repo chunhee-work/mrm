@@ -206,6 +206,30 @@ def manual_places(P, cat):
     return out
 
 
+def wheel_centre(P, cat, price):
+    """playbook 07 "Suspension Crossmember -> Wheel Centre + Wheel Hub" (all 7 reviewed cases with both have it; the planner forgets it now and then):
+    a hub AND a crossmember on one axle and no Wheel Centre there -> added beside the hub with the hub's side. price(name) -> "34.70" or ""."""
+    names = {v: label(l) for v, l, *_ in (cat or {}).get("cat", [])}; cmt = P.get("cmt") or {}
+    rows = [(v.split("@")[0], names[v], cmt.get(names[v]) or "") for v in P.get("CP", []) if v in names]
+    rows += [(str(m[0]), " ".join(str(m[1]).split()), (m[4] if len(m) > 4 else "") or cmt.get(m[1]) or "") for m in P.get("manual") or []]
+    out = []
+    for ax in ("Front", "Rear"):
+        on = lambda rx: [r for r in rows if re.search(rx, r[1], re.I) and re.search(rf"\b{ax}\b", r[1] + " " + r[2], re.I)]
+        hub = on(r"\bwheel hub\b")
+        if not hub or not on(r"suspension crossmember"): continue
+        g, n, c = hub[0]; sd = re.findall(r"\b(LH|RH)\b", n + " " + c)
+        if on(r"wheel cent(re|er)\b") or any(r[0] == g and re.search(r"wheel cent(re|er)\b", r[1], re.I) for r in rows) or not sd: continue
+        place = c if c else f"{ax} {sd[0]}"
+        v = next((v for v, l in names.items() if v.split("@")[0] == g and re.match(r"Wheel Cent(re|er)$", l)), None)
+        if v and names[v] not in cmt:
+            P["CP"].append(v); P.setdefault("cmt", {})[names[v]] = place; out.append(f"{names[v]} {place} from the catalogue"); continue
+        rm = price("Wheel Centre")
+        if not rm: out.append(f"Wheel Centre {place}: no price, add it by hand"); continue
+        if not P.get("manual"): P["manual"] = []
+        P["manual"].append([g, "Wheel Centre", rm, "1", place]); out.append(f"Wheel Centre {place} {rm}")
+    return out
+
+
 def row_comments(rows):
     """[[name without its bracket, comment], ...] taken from rows.mjs rows (field 7 = the comment), the same text cmtread.mjs reads on the
     same page (2026-12-22, one page load less). None = no rows, or rows in the old short form without comments: run cmtread.mjs then."""
