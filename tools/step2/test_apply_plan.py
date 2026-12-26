@@ -21,7 +21,7 @@ SEL = {"CP": ["Bumper Front (1)"], "CL": ["N Bumper Front"], "CLR": [], "CM": []
 ROW = [["Bumper Front", "1", "100", "Dented", "Bumper Front", "catalogue", ""]]
 TWO = ["applyall.mjs", "applyall.mjs"]   # Select Parts + Next, then the details page
 CHAIN = ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "estfill.mjs", "setqty.mjs", "setcmt.mjs", "fillempty.mjs", "rows.mjs"]
-MODULES = ("apply_plan.py", "side_guard.py", "manual_prices.py", "hinge_cmt.py", "labour_table.py", "labour_table.json", "tick_check.py", "cmt_verify.py")
+MODULES = ("apply_plan.py", "side_guard.py", "labour_rules.py", "manual_prices.py", "hinge_cmt.py", "labour_table.py", "labour_table.json", "tick_check.py", "cmt_verify.py")
 
 class ApplyPlan(unittest.TestCase):
     def go(self, result, plan=None, head="", sel=None, env=None):

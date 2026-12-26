@@ -164,9 +164,11 @@ def score(opt, c):
                     continue
                 if re.search(r"(?<![A-Z0-9])(?:GRADE\s+)?" + re.escape(x) + r"(?![A-Z0-9])", T):
                     sc += 3; why.append("sched-trim:" + x); break
+    # b22 NDF9335: RC "HR-V 1.8L V" got 1.8 E: the grade V was found in the NAME "HR-V" of every option -> look behind the family name
+    Tt = re.sub(r"^" + re.escape(fam) + r"(?![A-Z0-9])", " ", T) if fam else T
     for w in trims:
         alts = SYN.get(w, [w])
-        if any(re.search(r"(?<![A-Z])" + re.escape(a) + r"(?![A-Z])", T) for a in alts):
+        if any(re.search(r"(?<![A-Z])" + re.escape(a) + r"(?![A-Z])", Tt) for a in alts):
             sc += 5; why.append("trim:" + w)
     # date bracket containing the registration date
     br = bracket(t); reg = c.get("jpjReg", "")
