@@ -8,7 +8,7 @@ import { longLines, openEdges, outlinePiece } from "./outlines";
  * Car space: nose +x, up +y, the damaged (camera) side is -z, wheels on y = 0, centre of the length at x = 0.
  * The file holds the parts by name (bonnet, doorFL, lampL ...) and each piece of a part names its finish; this module
  * joins the pieces into one mesh per part with its origin at the part's middle, and says how each part behaves:
- *   - where it goes when the car is taken apart (`out`), and when (`lag`)
+ *   - where it goes when the car is taken apart (`out`), and when (`lag`: 0 with the first, 1 with the last)
  *   - whether it is one of the five damaged parts that are keyed on the claim form
  * The car is the same on both sides, so the file has one side of it: a right-hand part is the left-hand one turned over
  * by its node, and so is the other half of a part that lies across the middle. The rear wheels are the front ones, moved.
@@ -27,6 +27,8 @@ export type Part = {
   out: THREE.Vector3;
   /** 0 at the nose, 1 at the tail: the car comes apart from the front to the back */
   lag: number;
+  /** the share of their way its neighbours are out before it sets off itself (see `apartAt`) */
+  wait: number;
   /** its own slow rhythm, so floating parts do not move as one block */
   phase: number;
   /** the part's outline, as pairs of points in the part's own space */
@@ -76,7 +78,7 @@ type V3 = [number, number, number];
 const OUT: [string, V3][] = [
   ["bumperF", [0.62, 0, 0]],
   ["grille", [0.4, 0, 0]],
-  ["lamp", [0.34, 0.05, 0.24]],
+  ["lamp", [0.34, 0.14, 0.24]],
   ["bonnet", [0.1, 0.58, 0]],
   ["fender", [0.12, 0, 0.6]],
   ["doorF", [0.05, 0, 0.78]],
@@ -90,9 +92,10 @@ const OUT: [string, V3][] = [
   ["roof", [0, 0.74, 0]],
   ["rearGlass", [-0.2, 0.46, 0]],
   ["tailgate", [-0.5, 0.3, 0]],
-  ["tail", [-0.42, 0.1, 0.14]],
+  ["tail", [-0.42, 0.02, 0.2]],
   ["quarter", [-0.16, 0, 0.6]],
   ["bumperR", [-0.64, 0, 0]],
+  ["wheelRR", [0, 0, 0.1]], // further out it stands behind the open door on that side, and looks like a tyre on the back seat
   ["wheel", [0, 0, 0.34]],
   ["under", [0, 0, 0]],
 ];
@@ -355,6 +358,7 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
       home: mesh.position.clone(),
       out: new THREE.Vector3(o[0], o[1], o[2] * sideOf(name)),
       lag: 0,
+      wait: name.startsWith("lamp") ? 0.2 : 0, // the bumper reaches round the head lamp: together they would cut through each other
       phase: (k++ * 2.399) % (Math.PI * 2),
       edges: edgesOf(name, mesh, joined),
       source: (middleOf(joined, "headGlow") ?? new THREE.Vector3()).multiply(mesh.scale),
@@ -364,6 +368,8 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const xs = parts.map((p) => p.home.x);
   const front = Math.max(...xs), back = Math.min(...xs);
   for (const p of parts) p.lag = (front - p.home.x) / Math.max(1e-6, front - back);
+  // a tail lamp sits in the corner of the boot lid: it is out before the lid moves, and goes in after it
+  for (const p of parts) if (/^tail[LR]$/.test(p.name)) p.lag = 0;
 
   const byName = (names: readonly string[]) => names.map((n) => parts.find((p) => p.name === n)).filter((p): p is Part => !!p);
   const materials = [...made.values()];

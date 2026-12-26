@@ -61,6 +61,20 @@ test("the car is whole before the scan is over and at the end, and wholly apart 
   for (const t of steps(2000)) if (lampsAt(t) > 0 || ringAt(t) > 0.01) for (const lag of TAIL_TO_NOSE) assert.equal(apartAt(t, lag), 0, `t ${t}: every panel is home before the lamps come on and the ring closes`);
 });
 
+test("a head lamp stays where it is until the bumper is out of its way, and is home before the bumper closes over it", () => {
+  let gone = 0, back = 0;
+  for (const t of steps(4000)) {
+    const bumper = apartAt(t, 0), lamp = apartAt(t, 0, 0.2);
+    assert.ok(lamp <= bumper + 1e-12, `t ${t}: never ahead of the bumper`);
+    if (bumper <= 0.2) assert.equal(lamp, 0, `t ${t}: the bumper has only gone ${bumper.toFixed(2)} of its way`);
+    if (bumper === 1) assert.equal(lamp, 1, `t ${t}`);
+    gone = Math.max(gone, lamp - apartAt(t - 1 / 4000, 0, 0.2)); back = Math.max(back, apartAt(t - 1 / 4000, 0, 0.2) - lamp);
+  }
+  // it catches up without a jerk: its quickest step is not much longer than the bumper's own
+  const quick = Math.max(...steps(4000).map((t) => Math.abs(apartAt(t, 0) - apartAt(t - 1 / 4000, 0))));
+  assert.ok(Math.max(gone, back) < quick * 1.6, `${(Math.max(gone, back) / quick).toFixed(2)} times the bumper's quickest step`);
+});
+
 test("the turntable makes one full turn as the car comes apart, and ends with the nose to the viewer", () => {
   // a full turn and the first few degrees of the slow one that goes on while the form is filled in: the picture beside the form stood still for a tenth of the page
   const turned = headingAt(0.7) - headingAt(0.465);

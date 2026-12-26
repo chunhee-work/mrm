@@ -520,7 +520,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     let apart = 0, sum = 0;
     for (let i = 0; i < car.parts.length; i++) {
       const p = car.parts[i];
-      const e = apartAt(t, p.lag);
+      const e = apartAt(t, p.lag, p.wait);
       apart = Math.max(apart, e);
       sum += e;
       p.mesh.position.copy(p.home).addScaledVector(p.out, e);

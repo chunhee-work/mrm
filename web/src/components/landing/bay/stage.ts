@@ -161,10 +161,12 @@ export const settledAt = (t: number, i: number) => seg(t, doneAt(i), doneAt(i) +
 export const flashAt = (t: number, i: number) => pulse(t, doneAt(i), doneAt(i) + TICKS, doneAt(i) + TICKS + 0.003, doneAt(i) + TICKS + 0.024);
 
 // ── apart, front first, and together again, back first: every part is home before the lamps come on
-export function apartAt(t: number, lag: number) {
+/** How far out a part is, 0..1. `wait`: it only sets off when its neighbours have gone that share of their way, and is home again before them. */
+export function apartAt(t: number, lag: number, wait = 0) {
   const out = clamp01((t - 0.5 - lag * 0.034) / 0.086);
   const home = clamp01((t - 0.8 - (1 - lag) * 0.026) / 0.06);
-  return ease(out) * (1 - ease(home));
+  const gone = ease(out) * (1 - ease(home));
+  return wait ? clamp01((gone - wait) / (1 - wait)) ** 1.25 : gone;
 }
 const ease = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
 
