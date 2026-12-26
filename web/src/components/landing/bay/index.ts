@@ -159,6 +159,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const { min, max } = p.mesh.geometry.boundingBox!;
     surface.reach(p.name, p.home.x + min.x, p.home.x + max.x);
   }
+  for (const m of car.materials) if (m.inside) surface.inside(m.material);
   const skins = car.materials.map((m) => m.material);
   // the lenses of the head lamps: while the light is with the machine they are dark glass, and only the line of light round them shows
   const lenses = car.materials.filter((m) => m.finish === "headGlow").map((m) => m.material);
@@ -183,6 +184,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const wheel = (n: string) => car.parts.find((p) => p.name === n)?.home ?? new THREE.Vector3();
   const front = wheel("wheelFL"), rear = wheel("wheelRL");
   const room = buildRoom(look, { foot: [1.95, 0.72], wheels: [(front.x + rear.x) / 2, (front.x - rear.x) / 2, Math.abs(front.z)] }, narrow, !small);
+  surface.hubs(front, rear);
   scene.add(room.group);
   const machine = buildConsole(narrow, casefile, casefileHero, look, env, ABOVE);
   scene.add(machine.group);
@@ -193,8 +195,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   scene.add(bot.group);
   bot.light.visible = look.ball.light + look.scan.lamp > 0;
   if (!faceBot) scene.add(bot.key);
+  car.open(false); // the fan ends on the skin of the shut car
   const sheet = buildSheet(car.parts, look);
-  sheet.mesh.layers.set(ABOVE);
+  sheet.mesh.traverse((o) => o.layers.set(ABOVE));
   car.group.add(sheet.mesh);
   const carried = car.damaged.map(() => buildCarried(look));
   for (const c of carried) { c.mesh.renderOrder = 24; c.mesh.layers.set(ABOVE); scene.add(c.mesh); }
@@ -252,6 +255,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const ball = new THREE.Vector3(), desk = new THREE.Vector3(), formMid = new THREE.Vector3(), gaze = new THREE.Vector3(), aimed = new THREE.Vector3();
   /** where the scan light leaves the ball: the middle of its face */
   const muzzle = new THREE.Vector3();
+  const ballToCar = new THREE.Matrix4();
   /** where the ball stops at the end of its scan, in the car's space; and where in the frame it leaves the car from */
   const perch = new THREE.Vector3(SCAN_REST, 1.9, -0.9);
   const left: Spot = { x: 0.46, y: 0.24, depth: 5 }, leftAim = new THREE.Vector3(0, -1, 0);
@@ -472,7 +476,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     // ── its eyes: two eyes, the scan bar, three dots, the tick; and once it is the logo's "o", its own two eyes again
     const on = scanLight(t);
     let mode = 0, near = 1;
-    for (const e of [0.3, 0.535, KEYED + 0.012, 0.912]) { if (t >= e) mode++; near = Math.min(near, Math.abs(t - e) / 0.014); }
+    for (const e of [0.3, 0.484, KEYED + 0.012, 0.912]) { if (t >= e) mode++; near = Math.min(near, Math.abs(t - e) / 0.014); }
     const home = mode === 4;
     if (home) mode = 0;
     let open = smooth(near);
@@ -508,7 +512,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     car.group.worldToLocal(surface.ball.copy(muzzle));
     const at = cut + scanAhead(t);
     surface.scan(at, on);
-    sheet.set(surface.ball, on, at - surface.ball.x);
+    bot.group.updateMatrixWorld(true);
+    sheet.set(on * open, at, ballToCar.multiplyMatrices(surface.toCar, bot.group.matrixWorld), bend, vb.copy(camera.position).applyMatrix4(surface.toCar));
     room.scan(at, on);
 
     // ── the car comes apart, is keyed, and goes back together
@@ -523,7 +528,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     car.open(apart > 0);
     tray.visible = t > 0.5 && apart === 0;
-    surface.apart(seg(sum / car.parts.length, 0, 0.5));
+    surface.apart(seg(sum / car.parts.length, 0, 0.5), seg(apart, 0, 0.3));
     if (car.frame) {
       // through the windows of the closed car you see its seats (the file's own shade keeps the bare body behind them black). A file
       // without them shows the frame only as the panels leave it, and an older one, a little larger than the shell in places, once they are well off
@@ -551,9 +556,11 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── light: at Upload the machine has it, everywhere else the car
     const lit = carLightAt(t);
+    // while the ball scans, the studio goes down a little on the car: the line is the brightest thing on it
+    const calm = lit * (1 - look.scan.dims * on);
     const seen = seg(apart, 0, 0.18);
     surface.clear(car.frameFits ? lerp(car.cabin ? look.windows : 0, 1, seg(apart, 0.04, 0.45)) : 0);
-    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * lit * (inside[i] && !car.cabin ? seen : 1);
+    for (let i = 0; i < skins.length; i++) skins[i].envMapIntensity = shine[i] * look.studio.light * calm * (inside[i] && !car.cabin ? seen : 1);
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
     room.turn(spin, apart, lit);
@@ -573,7 +580,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const facing = smooth(clamp01((va.dot(vb) - 0.55) / 0.42)); // a glow only shows to someone the lamp is pointed at
     // they go dark as the car closes, so that it is the finished car that switches them on
     const dark = 1 - 0.88 * seg(t, 0.79, 0.83) * (1 - lampsOn);
-    car.lit(lampsOn, lerp(0.25, 1, lit) * dark, smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)) / dark);
+    car.lit(lampsOn, lerp(0.25, 1, lit) * (1 - look.scan.dims * on) * dark, smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)) / dark);
     for (const m of lenses) m.emissiveIntensity *= lit;
     // what their light on the floor sends back up: on the bumper, the tyres, everything that looks down
     sky.groundColor.copy(ground).lerp(BOUNCE, lampsOn);

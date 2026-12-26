@@ -63,10 +63,12 @@ export type Look = {
     color: V3;
     /** the bright line, half its width in metres; the soft light beside it; the fine slices behind it, how far apart and how far they reach */
     line: number; lineWide: number; soft: number; softWide: number; slices: number; slicesEvery: number; slicesReach: number;
-    /** the sheet of light in the air */
-    sheet: number; sheetColor: V3;
+    /** the sheet of light in the air, how much brighter it is where it lands on the car, and the line where it lands on the floor beside it */
+    sheet: number; sheetColor: V3; lands: number; floor: number;
     /** the light the ball throws on everything round it while it scans; it shows in the glass as a round spot */
     lamp: number;
+    /** how much of the studio's light on the car goes while the ball scans, 0..1 */
+    dims: number;
   };
   /** the hairline round every panel */
   lines: { width: number; feather: number; color: V3; read: number; apart: number; warm: V3; warmStrength: number };
@@ -159,8 +161,8 @@ const NIGHT: Look = {
   backs: 0.22,
   windows: 0.8,
   scan: {
-    color: [0.86, 0.95, 1.0], line: 2.4, lineWide: 0.011, soft: 0.34, softWide: 0.05, slices: 0.5, slicesEvery: 0.04, slicesReach: 0.26,
-    sheet: 0.1, sheetColor: [0.86, 0.95, 1.0], lamp: 0,
+    color: [0.86, 0.95, 1.0], line: 2.3, lineWide: 0.0095, soft: 0.34, softWide: 0.05, slices: 0.44, slicesEvery: 0.04, slicesReach: 0.26,
+    sheet: 0.18, sheetColor: [0.86, 0.95, 1.0], lands: 1.4, floor: 0.5, lamp: 0, dims: 0.3,
   },
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.11, apart: 0.11, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
   amber: { color: [0.9, 0.36, 0.01], roughness: 0.3, metalness: 0.92, coat: 0.06, lift: 0.05, edge: 0.25, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, trim: 1, headCover: 0.35, clearLens: 0, glass: 0, drl: 0, headGlow: 0, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.1, steel: 0.5, cast: 0.5 } },
