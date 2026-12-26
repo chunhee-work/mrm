@@ -422,6 +422,17 @@ def run_lanes(s5, s6, s9, s12, headstart, s7, s8, s10, s11):
         sys.exit(75 if 75 in codes else 1 if real or not codes else (codes[0] if codes[0] not in (0, None) else 1))
 
 
+def side_from_names(impact, names):
+    """The damaged side the photo names show, when it is the opposite of `impact` (RP4115 2026-12-26: "left-side" read, 0 LH and 61 RH photos,
+    and the narrative was saved with "left side"). None = agrees, no side in it, or not clear. A side counts from 8 photos and 5 times the other."""
+    m = re.search(r"left|right", impact or "")
+    if not m:
+        return None
+    n = {"left": sum(bool(re.search(r"\bLH\b", x)) for x in names), "right": sum(bool(re.search(r"\bRH\b", x)) for x in names)}
+    own = m.group(0); other = "right" if own == "left" else "left"
+    return impact.replace(own, other) if n[other] >= 8 and n[other] > 5 * n[own] else None
+
+
 def pdf_as_pictures(path):
     """Rebuild a PDF from pictures of its own pages (200 dpi, lower until it is under 4.6 MB), same page order. The first file stays in <up>/orig/."""
     try:
@@ -459,6 +470,17 @@ def main():
     # 2026-11-04: a missing CLAIMANT own insurance is not a blocker (playbook 01) -> never skip a case for it (VDV9302 was skipped)
     blocking = lambda d: [m for m in d.get("missing", []) if not re.search(r"own insurance|claimant.*insurance|\bINS\b", m, re.I)]
     plates = sys.argv[2:] or [p for p, d in data.items() if "case" in d and not blocking(d)]
+    for p in plates:   # 2026-12-26 RP4115: the side read from the documents against the photo names
+        try:
+            f = next(f for f in (os.path.join(b, "report", f"{k}_{p}.json") for k in ("final", "rows")) if os.path.exists(f))
+            r = data[p].get("report") or {}; new = side_from_names(r.get("impact"), [x.get("name") or "" for x in json.load(open(f))])
+        except (StopIteration, OSError, ValueError, AttributeError, TypeError):
+            continue
+        if new:
+            print(f"   {p}: WARN damaged side: the data says {r['impact']}, the photo names say {new} -> {new} used (check photo 1-4)", flush=True)
+            r["impact"] = new
+            if isinstance((data[p].get("case") or {}).get("acc"), dict): data[p]["case"]["acc"]["impact"] = new
+            json.dump(data[p], open(os.path.join(b, "data", f"{p}.json"), "w"), indent=1, ensure_ascii=False)
     # 2026-11-19: TM2555 was skipped with no word (its "missing" held notes, not missing documents) -> say it loudly
     for p in sorted(set(data) - set(plates)):
         print(f"   SKIPPED {p}: missing {blocking(data[p]) or 'no case key'}  (notes that are not missing documents go in 'notes')", flush=True)

@@ -72,6 +72,7 @@
 - Police investigation: report no. (no spaces, e.g. `TRAFIKKUANTAN/008375/26`), report date/time, place, accident date/time, disalahkan plate. [claim-extraction-output-format] [merimen-adjuster-report-fields]
 - Police reports (each party): name, NRIC, address, phone (Butir Pengadu); our client's report no. goes into narrative 510. [claim-extraction-output-format] [merimen-adjuster-report-fields]
 - At-fault vehicle: plate, insurer, policy no., effective/expiry dates, E-Cover Note (tick cover-note box), cover type, owner + driver. [claim-extraction-output-format] [merimen-create-case-procedure]
+- ⭐ **Left or right (RP4115, 2026-12-26: "left-side" read, the car was hit on the RIGHT, and the narrative was saved wrong):** seen from the FRONT the car's right side is on the LEFT of the picture; the driver's door (steering wheel) is RH. `phase_a.py` compares the side with the photo names (nearly all on the other side → it takes that side and prints `WARN damaged side`): look at photos 1-4 when it does.
 - From photos: odometer, colour, road-tax expiry, impact area (front / rear / side / corner), body type/doors. [merimen-adjuster-report-fields] [merimen-create-case-procedure]
 
 ## "send me data" output format
