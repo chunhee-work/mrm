@@ -15,6 +15,9 @@ import threading
 import json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the worker loads this file by its path
+import split_plan
+
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 H = os.path.expanduser("~/mrm-bot")
 
@@ -175,10 +178,16 @@ def prices(names, model):
         return [f"- {n}: {r}" for n, r in zip(names, ex.map(lambda n: price(n, model), names))]
 
 
-def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
+def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True, share=None):
     """names_file: the names to plan on (website head start: headstart_names_<P>.json); revise_lines: the changed names as lines
     (website REVISE); price_cmd: the price script as the planner may run it; extra: host lines (MANUAL_PRICES / LABOUR_TABLE);
-    lookup=False: no price lookups here (the code prices the manual rows)."""
+    lookup=False: no price lookups here (the code prices the manual rows).
+    share = one of split_plan.SHARES: only that planner's part of the case"""
+    S = sections(B, p, revise, out, names_file, revise_lines, price_cmd, extra, lookup)
+    return "\n\n".join(split_plan.prompt(S, share) if share else S)
+
+
+def sections(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
     out = out or os.path.join(H, "s2", f"final_plan_{p}.json")
     pc = price_cmd or "python3 tools/price_lookup.py"
     meta, imp, rep, cs, fin, ext, notes = case(B, p, names_file)
@@ -259,7 +268,7 @@ Remove what only a removed name needed, add what each new name needs (companions
 
 EXISTING PLAN:
 {old}""")
-    return "\n\n".join(S)
+    return S
 
 
 if __name__ == "__main__":
