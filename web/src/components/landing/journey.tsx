@@ -400,13 +400,19 @@ const MIDDLE = [
   [0.5, 0.723, 0.5, 0.725],
 ];
 
+/** Both files of a still: the plain one, and one for a screen with finer dots. A phone's are fine to begin with, so there it is 2 and 3 instead of 1 and 2. */
+const files = (i: number, tail: string) => {
+  const dots = /-[lmsq]/.test(tail) ? 2 : 1;
+  return `/landing/bay-${i}${tail}.jpg ${dots}x, /landing/bay-${i}${tail}-hd.webp ${dots + 1}x`;
+};
+
 /** A stop as a still picture, lying exactly where the live scene draws the same thing. */
 function Still({ i, className = "" }: { i: number; className?: string }) {
   const [x, y, phoneX, phoneY] = MIDDLE[i];
   return (
     <picture className={`poster ${className}`} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
-      {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={`/landing/bay-${i}${tail}.jpg`} />)}
-      <img src={`/landing/bay-${i}-s.jpg`} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
+      {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={files(i, tail)} />)}
+      <img src={`/landing/bay-${i}-s.jpg`} srcSet={files(i, "-s")} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
     </picture>
   );
 }

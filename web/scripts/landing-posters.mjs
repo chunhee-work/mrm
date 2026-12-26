@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg, and -x -w -l -m -s -q for other shapes of window) from the live 3D scene.
+ * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg, and -x -w -l -m -s -q for other shapes of window) from the live 3D scene,
+ * each of them a second time as `-hd.webp` for screens with finer dots.
  * They are what the page shows before the 3D has loaded, with reduced motion, or where WebGL is not available.
  * Run it again whenever the scene in src/components/landing/bay changes.
  *
  *   npm run dev            (in another terminal)
  *   node scripts/landing-posters.mjs [http://localhost:3000]
  *
- * Needs Playwright (`npm i --no-save playwright`). Frames are widened and saved as JPEG by the browser itself.
+ * Needs Playwright (`npm i --no-save playwright`). Frames are widened and saved by the browser itself.
  */
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -22,8 +23,9 @@ mkdirSync(out, { recursive: true });
 const STOPS = [0, 0.2, 0.45, 0.7, 1];
 // A window is often a little wider than the picture that suits it best. So the room goes on past both sides of every picture: its last
 // columns, drawn out over `wing` times its height. `.poster` in globals.css counts with the same two wings.
-const desk = { deviceScaleFactor: 1, quality: 78, wing: 0.25 };
-const phone = { deviceScaleFactor: 2, isMobile: true, hasTouch: true, quality: 74, wing: 0.1 };
+// `dots` for each css pixel: of the plain file and of the fine one. The same two numbers stand at Still in journey.tsx.
+const desk = { dots: [1, 2], quality: [78, 80], wing: 0.25 };
+const phone = { dots: [2, 3], isMobile: true, hasTouch: true, quality: [74, 76], wing: 0.1 };
 // the shapes of window; which window shows which picture stands in journey.tsx (SHAPES)
 const SIZES = [
   { suffix: "", viewport: { width: 1600, height: 900 }, ...desk },
@@ -37,21 +39,22 @@ const SIZES = [
 // software WebGL, so this also runs on a machine with no GPU
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const lab = await (await browser.newContext()).newPage();
-const widened = (png, quality, wing) => lab.evaluate(async ([src, quality, wing]) => {
+const widened = (png, type, quality, wing, dots) => lab.evaluate(async ([src, type, quality, wing, dots]) => {
   const img = new Image();
   img.src = src;
   await img.decode();
   const { width: w, height: h } = img;
   const side = Math.round(h * wing);
+  const edge = 8 * dots;
   const sheet = (width) => Object.assign(document.createElement("canvas"), { width, height: h });
   const out = sheet(w + 2 * side);
   const pen = out.getContext("2d");
-  for (const [from, to, near, far] of [[0, 0, side, 0], [w - 8, side + w, side + w, w + 2 * side]]) {
-    // eight columns made into one first: drawn out one by one their grain would be streaks
+  for (const [from, to, near, far] of [[0, 0, side, 0], [w - edge, side + w, side + w, w + 2 * side]]) {
+    // the outermost columns made into one first: drawn out one by one their grain would be streaks
     const one = sheet(1);
     const p = one.getContext("2d");
     p.imageSmoothingQuality = "high";
-    p.drawImage(img, from, 0, 8, h, 0, 0, 1, h);
+    p.drawImage(img, from, 0, edge, h, 0, 0, 1, h);
     pen.drawImage(one, to, 0, side, h);
     // the light of the room falls off to its sides
     const dusk = pen.createLinearGradient(near, 0, far, 0);
@@ -61,11 +64,12 @@ const widened = (png, quality, wing) => lab.evaluate(async ([src, quality, wing]
     pen.fillRect(to, 0, side, h);
   }
   pen.drawImage(img, side, 0);
-  return out.toDataURL("image/jpeg", quality / 100).split(",")[1];
-}, [`data:image/png;base64,${png.toString("base64")}`, quality, wing]);
+  return out.toDataURL(type, quality / 100).split(",")[1];
+}, [`data:image/png;base64,${png.toString("base64")}`, type, quality, wing, dots]);
 
-for (const { suffix, quality, wing, ...ctxOpts } of SIZES) {
-  const page = await (await browser.newContext(ctxOpts)).newPage();
+for (const { suffix, dots, quality, wing, ...ctxOpts } of SIZES) for (const [k, type, tail] of [[0, "image/jpeg", ".jpg"], [1, "image/webp", "-hd.webp"]]) {
+  const context = await browser.newContext({ ...ctxOpts, deviceScaleFactor: dots[k] });
+  const page = await context.newPage();
   await page.goto(`${origin}/?still=1`, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForFunction("window.__bayReady === true", null, { timeout: 180000 });
   // the frame only: no navigation, no words, no buttons. The words are moved out of the picture, not hidden: at the ending the 3D logo
@@ -74,8 +78,10 @@ for (const { suffix, quality, wing, ...ctxOpts } of SIZES) {
   for (let i = 0; i < STOPS.length; i++) {
     await page.evaluate((t) => new Promise((r) => { window.__setT(t); requestAnimationFrame(() => requestAnimationFrame(r)); }), STOPS[i]);
     await page.waitForTimeout(200);
-    writeFileSync(join(out, `bay-${i}${suffix}.jpg`), await widened(await page.screenshot(), quality, wing), "base64");
-    console.log(`bay-${i}${suffix}.jpg`);
+    const file = `bay-${i}${suffix}${tail}`;
+    writeFileSync(join(out, file), await widened(await page.screenshot(), type, quality[k], wing, dots[k]), "base64");
+    console.log(file);
   }
+  await context.close();
 }
 await browser.close();
