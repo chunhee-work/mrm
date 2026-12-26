@@ -185,11 +185,13 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
         g.restore();
       }
     } else if (f.mode === 2) {
-      for (const x of EX) flat(1 - open, x);
+      // the closed eyes are gone before the dots come: never two faces at once
+      for (const x of EX) flat(1 - open * 2.5, x);
       g.fillStyle = EYE;
+      const come = Math.max(0, (open - 0.4) / 0.6);
       for (let i = 0; i < 3; i++) {
         const lift = Math.max(0, Math.sin((f.phase - i * 0.16) * Math.PI * 2));
-        g.globalAlpha = open * (0.5 + 0.5 * lift);
+        g.globalAlpha = come * (0.5 + 0.5 * lift);
         g.beginPath(); g.arc(CX + (i - 1) * 60, CY - lift * 9, 15, 0, Math.PI * 2); g.fill();
       }
       g.globalAlpha = 1;

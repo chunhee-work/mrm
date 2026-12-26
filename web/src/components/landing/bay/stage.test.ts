@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, STOPS, amberAt, apartAt, carLightAt, carriedAt, clearOf, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, machineLightAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, viewOf, wordAt, type View } from "./stage";
+import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, STOPS, acrossStill, amberAt, apartAt, carLightAt, carriedAt, clearOf, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, levelAt, machineLightAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, viewOf, wordAt, type View } from "./stage";
 
 // The picture is a pure function of the page's one number. These tests hold the promises the page is written against.
 
@@ -48,6 +48,23 @@ test("a window narrower than the picture sees the same width of the room, a wide
   assert.ok(Math.abs(fieldFor(28, 21 / 9, false) - 28) < 1e-9);
   const across = (fov: number, aspect: number) => Math.tan((fov * Math.PI) / 360) * aspect;
   assert.ok(Math.abs(across(fieldFor(28, 4 / 3, false), 4 / 3) - across(28, 16 / 9)) < 1e-9);
+});
+
+test("in a narrower window the ball keeps its height in the picture, in the window it was made for its height in the frame", () => {
+  const middle = 0.624;
+  assert.equal(levelAt(0.5, middle, squeezeFor(16 / 9, false)), 0.5);
+  assert.equal(levelAt(0.5, middle, squeezeFor(21 / 9, false)), 0.5);
+  assert.ok(Math.abs(levelAt(0.5, middle, squeezeFor(4 / 3, false)) - 0.531) < 1e-9);
+  assert.equal(levelAt(middle, middle, 0.5), middle);
+});
+
+test("a still picture has the ball where the live scene has it, but in a window of another shape than its own", () => {
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} and ${b}`);
+  near(acrossStill(0.13, 0.542, 16 / 9, 16 / 9, false), 0.13);
+  near(acrossStill(0.13, 0.542, 16 / 9, 4 / 3, false), 0.13); // the whole picture, as wide as the window
+  near(acrossStill(0.17, 0.546, 390 / 844, 390 / 844, true), 0.17);
+  near(acrossStill(0.13, 0.542, 2.1, 3440 / 1305, false), 0.2138); // the widest picture in a very wide window
+  near(acrossStill(0.17, 0.546, 0.7, 673 / 770, true), 0.245); // a phone unfolded
 });
 
 test("the car is whole before the scan is over and at the end, and wholly apart while the form is filled in", () => {
@@ -134,7 +151,8 @@ test("a part answers its own tick: its outline lights up once and it is settled,
 
 test("the finished form stands beside the car for a while, and has left before the word is there", () => {
   const signed = steps(5000).find((t) => signedAt(t) >= 1)!, leaves = steps(5000).find((t) => formGoneAt(t) > 0)!, gone = steps(5000).find((t) => formGoneAt(t) >= 1)!;
-  assert.equal(formUpAt(0.64), 1);
+  assert.equal(formUpAt(0.612), 0); // the car's tail turns out of its place first
+  assert.equal(formUpAt(0.64), 1); // and the first light finds it standing
   assert.ok(leaves - signed >= 0.025, `${signed} to ${leaves}`);
   assert.ok(wordAt(leaves) < 0.15 && wordAt(gone) < 0.95, "it goes as the word comes");
   assert.equal(lampsAt(gone - 0.001), 0);

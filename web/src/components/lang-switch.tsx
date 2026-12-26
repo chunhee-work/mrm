@@ -28,6 +28,7 @@ export default function LangSwitch() {
   function pick(l: Lang) {
     setLangCookie(l);
     setOpen(false);
+    btn.current?.focus(); // the row that had the keyboard is gone
     router.refresh();
   }
 

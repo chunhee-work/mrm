@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg, and -x -w -l -m -s -q for other shapes of window) from the live 3D scene,
- * each of them a second time as `-hd.webp` for screens with finer dots.
+ * each of them a second time as `-hd.webp` for screens with finer dots, and the picture a chat shows with a shared address (src/app/opengraph-image.jpg).
  * They are what the page shows before the 3D has loaded, with reduced motion, or where WebGL is not available.
  * Run it again whenever the scene in src/components/landing/bay changes.
  *
  *   npm run dev            (in another terminal)
- *   node scripts/landing-posters.mjs [http://localhost:3000]
+ *   node scripts/landing-posters.mjs [http://localhost:3000] [share]      with "share": only the picture for a shared address
  *
  * Needs Playwright (`npm i --no-save playwright`). Frames are widened and saved by the browser itself.
  */
@@ -67,7 +67,9 @@ const widened = (png, type, quality, wing, dots) => lab.evaluate(async ([src, ty
   return out.toDataURL(type, quality / 100).split(",")[1];
 }, [`data:image/png;base64,${png.toString("base64")}`, type, quality, wing, dots]);
 
-for (const { suffix, dots, quality, wing, ...ctxOpts } of SIZES) for (const [k, type, tail] of [[0, "image/jpeg", ".jpg"], [1, "image/webp", "-hd.webp"]]) {
+const only = process.argv[3];
+
+for (const { suffix, dots, quality, wing, ...ctxOpts } of only ? [] : SIZES) for (const [k, type, tail] of [[0, "image/jpeg", ".jpg"], [1, "image/webp", "-hd.webp"]]) {
   const context = await browser.newContext({ ...ctxOpts, deviceScaleFactor: dots[k] });
   const page = await context.newPage();
   await page.goto(`${origin}/?still=1`, { waitUntil: "domcontentloaded", timeout: 120000 });
@@ -84,4 +86,15 @@ for (const { suffix, dots, quality, wing, ...ctxOpts } of SIZES) for (const [k, 
   }
   await context.close();
 }
+
+// A shared address: the hero as it is, its words a step bigger because a chat shows the picture small, without the things to press.
+const card = await (await browser.newContext({ viewport: { width: 1200, height: 630 } })).newPage();
+await card.goto(`${origin}/?still=1`, { waitUntil: "domcontentloaded", timeout: 120000 });
+await card.waitForFunction("window.__bayReady === true", null, { timeout: 180000 });
+await card.addStyleTag({ content: `canvas{transition:none!important;opacity:1!important} header{background:none!important;backdrop-filter:none!important} header::after,header :is(nav,button,a:not([href="/"])),[data-words] a,[data-words]>:last-child,a[aria-label*="WhatsApp"],nextjs-portal{display:none!important}
+  header a{transform:scale(1.6);transform-origin:0 0} [data-words]>:first-child{translate:0 14px} .hero-line{font-size:84px!important} .hero-sub{font-size:30px!important;margin-top:16px!important}` });
+await card.evaluate(() => new Promise((r) => { window.__setT(0); requestAnimationFrame(() => requestAnimationFrame(r)); }));
+await card.waitForTimeout(400);
+writeFileSync(join(out, "..", "..", "src", "app", "opengraph-image.jpg"), await card.screenshot({ type: "jpeg", quality: 86 }));
+console.log("opengraph-image.jpg");
 await browser.close();

@@ -92,7 +92,7 @@ const OUT: [string, V3][] = [
   ["roof", [0, 0.74, 0]],
   ["rearGlass", [-0.2, 0.46, 0]],
   ["tailgate", [-0.5, 0.3, 0]],
-  ["tail", [-0.42, 0.02, 0.2]],
+  ["tail", [-0.42, 0.02, 0.28]],
   ["quarter", [-0.16, 0, 0.6]],
   ["bumperR", [-0.64, 0, 0]],
   ["wheelRR", [0, 0, 0.1]], // further out it stands behind the open door on that side, and looks like a tyre on the back seat
@@ -368,8 +368,9 @@ export function buildCar(gltf: GLTF, { finishes, surface, up = {}, mend = false 
   const xs = parts.map((p) => p.home.x);
   const front = Math.max(...xs), back = Math.min(...xs);
   for (const p of parts) p.lag = (front - p.home.x) / Math.max(1e-6, front - back);
-  // a tail lamp sits in the corner of the boot lid: it is out before the lid moves, and goes in after it
-  for (const p of parts) if (/^tail[LR]$/.test(p.name)) p.lag = 0;
+  // a tail lamp sits in the corner of the boot lid: it sets off just before the lid and goes in just after it. No sooner than it
+  // has to, or it hangs in the air alone behind a boot that is still shut
+  for (const p of parts) if (/^tail[LR]$/.test(p.name)) p.lag = 0.6;
 
   const byName = (names: readonly string[]) => names.map((n) => parts.find((p) => p.name === n)).filter((p): p is Part => !!p);
   const materials = [...made.values()];

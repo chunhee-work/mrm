@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import Link from "next/link";
 import { gap, type JourneyCopy } from "@/lib/landing-copy";
@@ -17,6 +17,8 @@ import { pace } from "./bay/pace";
  *
  * With reduced motion, or when there is no graphics card to draw on (no WebGL, or WebGL drawn on the
  * processor), the same five frames are shown as still pictures in an ordinary page (mode "still").
+ * The same pictures stand in for the room while it is still being loaded (mode "boot"), and take over if the
+ * graphics card is taken away and not given back.
  * The live scene draws only while someone is there to see it: not off screen, not in a hidden tab,
  * and not after a minute without a scroll, a pointer or a key.
  */
@@ -38,11 +40,16 @@ const WINDOWS: [number, number, number, number][] = [
 const UPLOAD_UPRIGHT: [number, number, number, number] = [0.125, 0.18, 0.25, 0.29];
 // And at the ending the car comes down from above the form, to stand under the last words: they take their time, so that the button is not on its roof.
 const DONE_UPRIGHT: [number, number, number, number] = [0.868, 0.95, 2, 2];
+// Between two blocks of words, where neither shows: there one stop's still picture gives way to the next while the room is being built.
+const BORDERS = [0, 1, 2, 3].map((i) => (WINDOWS[i][3] + WINDOWS[i + 1][0]) / 2);
+const stopAt = (t: number) => BORDERS.filter((b) => t >= b).length;
 // where each of the four progress dots becomes the current one (the last value only closes the list)
 const MARKS = [0.1, 0.33, 0.56, 0.815, 1.1];
 
 // how long the scene keeps breathing with nobody touching the page
 const IDLE_MS = 60_000;
+// how long the page waits for a graphics card that was taken away before it does without
+const LOST_MS = 3_000;
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -58,7 +65,7 @@ function tOfScroll(p: number) {
   return STOPS[i] + (STOPS[i + 1] - STOPS[i]) * smooth(x - i);
 }
 
-type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; sharpen(step: number): boolean; degrade(): boolean; dispose(): void };
+type Bay = { setProgress(t: number): void; setDock(d: { cx: number; cy: number; w: number; by: number; bh: number } | null): void; setPointer(x: number, y: number): void; boxes(): Record<string, number[]>; render(timeMs: number): void; resize(): void; follow?(shape: number): void; sharpen(step: number): boolean; degrade(): boolean; dispose(): void };
 type Mode = "boot" | "live" | "still";
 
 export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
@@ -72,8 +79,12 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
   const oRef = useRef<SVGGElement>(null);
   const repaint = useRef<(() => void) | null>(null);
   const [mode, setMode] = useState<Mode>("boot");
-  // how often the phone was turned round, and the stop it was nearest to: the room is built again in its other setting, that stop's picture stands in meanwhile
-  const [turned, setTurned] = useState({ times: 0, stop: 0 });
+  // how often the phone was turned round: each time the room is built again in its other setting
+  const [turns, setTurns] = useState(0);
+  // the stop whose still picture stands in for the room while it is being built
+  const [stop, setStop] = useState(0);
+  // where the page was when it had to do without the room after all
+  const left = useRef<{ at: number; into: number } | null>(null);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -91,9 +102,10 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     let alive = true;
     let visible = true;
     let awakeUntil = 0;
-    let t: number = STOPS[turned.stop]; // while the room is being built: the moment of the picture and the words that stand in for it
-    let target = t;
+    let t = 0;
+    let target = 0;
     let last = 0;
+    let lost = 0; // the graphics card was taken away: a timer, until it is back
     let beat: ReturnType<typeof pace> | null = null;
     const light = section.nextElementSibling;
     let at = 0; // the place in the scroll: 0 to 1 over the four moves, more once they are over
@@ -195,7 +207,14 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       bay.setPointer((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
     };
     const onPointerGone = () => bay?.setPointer(0, 0);
-    const onScroll = () => { measure(); wake(); };
+    // until the room stands the page answers to the scroll all the same: the words move, and every stop has its still picture
+    const standIn = () => {
+      if (wide.matches !== built) return;
+      t = target;
+      paint(t);
+      setStop(stopAt(t));
+    };
+    const onScroll = () => { measure(); if (!bay) standIn(); wake(); };
     // The section is as tall as the window makes it, so in a window of another height (a tablet or a phone turned round, a window dragged)
     // the same scroll position is another place: a phone turned at Scan landed at the ending. Go to the place p instead, or, once the
     // light part has begun to come up, as far into that as before.
@@ -206,15 +225,18 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     const onResize = () => {
       bay?.resize();
       if (stage.offsetHeight !== tall && wide.matches === built) stay(at);
-      measure(); paint(t); wake();
+      measure();
+      if (bay) paint(t); else standIn();
+      wake();
     };
     const onShown = () => { if (!document.hidden) wake(); };
     const onTurn = () => {
-      const stop = Math.round(clamp01(at) * 4);
-      stay(at < 1.05 ? stop / 4 : at);
-      paint(STOPS[stop]);
+      const near = Math.round(clamp01(at) * 4);
+      stay(at < 1.05 ? near / 4 : at);
+      paint(STOPS[near]);
       setMode("boot");
-      setTurned((was) => ({ times: was.times + 1, stop }));
+      setStop(near);
+      setTurns((n) => n + 1);
     };
     // the ending's button can get the keyboard while the light part lies over it: scroll back until it is clear
     const onFocus = () => { const over = 2 * stage.offsetHeight - section.getBoundingClientRect().bottom; if (over > 0) window.scrollBy(0, -over); };
@@ -230,7 +252,10 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
     const quit = () => {
       alive = false;
       cancelAnimationFrame(raf);
+      window.clearTimeout(lost);
       io.disconnect();
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onBack);
       wide.removeEventListener("change", onTurn);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
@@ -244,11 +269,25 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       bay?.dispose();
       bay = null;
     };
+    // without the room: the still pictures. They are an ordinary page, and nothing here may move it any more
+    const giveUp = () => {
+      if (!alive) return;
+      left.current = { at, into };
+      quit();
+      setMode("still");
+    };
+    // A computer that wakes up, or has too much open, may take the graphics card away. It mostly comes back at once, and the picture with it
+    const onLost = () => { window.clearTimeout(lost); lost = window.setTimeout(giveUp, LOST_MS); };
+    const onBack = () => { window.clearTimeout(lost); lost = 0; if (bay) setMode("live"); };
 
     wide.addEventListener("change", onTurn);
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onBack);
     if (!capture) {
-      // from the start, not only once the room stands: a phone turned while it is still being built keeps its place as well
+      // from the start, not only once the room stands: a phone turned while it is still being built keeps its place as well, and
+      // someone who comes back to the middle of the page finds the picture and the words of that place
       measure();
+      standIn();
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onResize);
     }
@@ -266,9 +305,12 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         measure();
         t = target;
         bay.setProgress(t);
+        // the picture that stood in for the room, if it had come: the ball starts where it is there. (Its sides are drawn out by --wing, see `.poster`)
+        const img = stage.querySelector<HTMLImageElement>("[data-now] img");
+        if (img?.naturalWidth && !capture) bay.follow?.(img.naturalWidth / img.naturalHeight - 2 * Number(getComputedStyle(img).getPropertyValue("--wing")));
         bay.render(performance.now());
         paint(t);
-        setMode("live");
+        if (!lost) setMode("live");
         if (capture) {
           // `time` (ms) is for filming: it runs the idle motion on a clock of the script's own
           const w = window as unknown as { __setT?: (v: number, time?: number) => void; __setPointer?: (x: number, y: number) => void; __bayBoxes?: () => Record<string, number[]>; __bayReady?: boolean };
@@ -287,12 +329,20 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
         io.observe(seenRef.current ?? section);
         wake();
       } catch {
-        // the still pictures are an ordinary page: nothing here may move it any more
-        if (alive) { quit(); setMode("still"); }
+        giveUp();
       }
     })();
     return quit;
-  }, [turned]);
+  }, [turns]);
+
+  // the still pictures took over from the room: they begin at the stop where the page was, or as far into the light part
+  useLayoutEffect(() => {
+    const was = left.current, section = sectionRef.current;
+    if (mode !== "still" || !was || !section) return;
+    left.current = null;
+    const to = was.at < 1.05 ? section.children[Math.round(clamp01(was.at) * 4)] : section.nextElementSibling;
+    if (to) window.scrollBy(0, to.getBoundingClientRect().top + (was.at < 1.05 ? 0 : was.into * to.clientHeight));
+  }, [mode]);
 
   // another language brings new pieces of text: put them where the scroll has them
   useEffect(() => { repaint.current?.(); }, [c]);
@@ -302,7 +352,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
   if (mode === "still") {
     // Five ordinary screens, one still frame each, the words in the same places. On an upright tablet a frame is only as tall as it is wide.
     return (
-      <section aria-label={c.h1.join(" ")}>
+      <section ref={sectionRef} aria-label={c.h1.join(" ")}>
         {words.map((s, i) => (
           <div key={i} className="relative h-[100svh] min-h-[520px] overflow-hidden [--seam:0.1] [--stage:max(100svh,520px)] wide:max-h-[100vw]">
             <Still i={i} />
@@ -317,6 +367,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
 
   return (
     <section ref={sectionRef} aria-label={c.h1.join(" ")} data-pinned="" className="relative h-[725svh]">
+      {/* without scripts nothing moves here: the hero, and then the light part */}
+      <noscript><style>{"[data-pinned] { height: 200svh; }"}</style></noscript>
       <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-16 focus:z-50 focus:rounded-full focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-onice">
         {c.skip}
       </a>
@@ -324,8 +376,8 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       <div ref={seenRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(100svh+2px)] top-0" />
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* the first frame as a picture, so the hero is there before the 3D has loaded; the live one fades in on top of it, and then it goes */}
-        <Still i={turned.stop} className={`transition-[visibility] duration-700 ${mode === "live" ? "invisible" : ""}`} />
-        <canvas key={turned.times} ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
+        <StandIn stop={stop} gone={mode === "live"} />
+        <canvas key={turns} ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
         {/* a phone's window grows when its address bar goes away, the stage does not: the black page shows below it, so the picture's last strip fades into that */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(100lvh-100svh)] bg-[linear-gradient(#0000,#000)]" />
 
@@ -408,13 +460,24 @@ const files = (i: number, tail: string) => {
   return `/landing/bay-${i}${tail}.jpg ${dots}x, /landing/bay-${i}${tail}-hd.webp ${dots + 1}x`;
 };
 
-/** A stop as a still picture, lying exactly where the live scene draws the same thing. */
-function Still({ i, className = "" }: { i: number; className?: string }) {
+/** What stands in for the room while it is being built: the still picture of the stop the page is at. Another stop's fades in once it has come, and the one before it out. */
+function StandIn({ stop, gone }: { stop: number; gone: boolean }) {
+  const [asked, setAsked] = useState([stop]);
+  const [come, setCome] = useState([0]); // the first one is part of the page: it shows while it loads
+  if (!asked.includes(stop)) setAsked([...asked, stop]);
+  return asked.map((i) => (
+    <Still key={i} i={i} now={i === stop} onLoad={() => setCome((was) => (was.includes(i) ? was : [...was, i]))}
+      className={`transition-[opacity,visibility] duration-700 ${gone ? "invisible" : ""} ${i === stop && come.includes(i) ? "" : "opacity-0"}`} />
+  ));
+}
+
+/** A stop as a still picture, lying exactly where the live scene draws the same thing. `now`: it is wanted at once. */
+function Still({ i, className = "", now = !i, onLoad }: { i: number; className?: string; now?: boolean; onLoad?: () => void }) {
   const [x, y, phoneX, phoneY] = MIDDLE[i];
   return (
-    <picture className={`poster ${className}`} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
+    <picture className={`poster ${className}`} data-now={now ? "" : undefined} style={{ "--wide-x": x, "--wide-y": y, "--phone-x": phoneX, "--phone-y": phoneY } as React.CSSProperties}>
       {SHAPES.map(([tail, media]) => <source key={tail} media={media} srcSet={files(i, tail)} />)}
-      <img src={`/landing/bay-${i}-s.jpg`} srcSet={files(i, "-s")} alt="" fetchPriority={i ? "auto" : "high"} loading={i ? "lazy" : "eager"} />
+      <img src={`/landing/bay-${i}-s.jpg`} srcSet={files(i, "-s")} alt="" fetchPriority={now ? "high" : "auto"} loading={now ? "eager" : "lazy"} onLoad={onLoad} />
     </picture>
   );
 }
@@ -454,7 +517,7 @@ function StepText({ n, word, line }: { n: number; word: string; line: string[] }
   return (
     <h2>
       <span data-bit="" className="kicker block">
-        <span className="mr-[0.6em] text-mute">{n}</span>
+        <span className="mr-[0.33em] text-mute">{n}</span>{" "}
         {word}
       </span>
       <span className="statement mt-1.5 block max-w-[12em] wide:mt-2.5"><Pieces line={line} className="inline-block" /></span>

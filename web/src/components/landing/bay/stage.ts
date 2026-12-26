@@ -52,6 +52,18 @@ export function fieldFor(fov: number, aspect: number, narrow: boolean) {
   return (Math.atan(Math.tan((fov * Math.PI) / 360) / squeezeFor(aspect, narrow)) * 360) / Math.PI;
 }
 
+/**
+ * The ball and the claim form have their places in the frame, not in the room. A window narrower than its picture shows that whole
+ * picture, smaller, round the same middle: what stands at a height of the frame keeps its place in the picture. Otherwise it would
+ * hang far over the car on an upright tablet, close under the words.
+ */
+export const levelAt = (y: number, middle: number, squeeze: number) => middle + (y - middle) * squeeze;
+/**
+ * In a wider window those two keep their distance from the window's edge instead, so a still picture made in another shape of window has them at another
+ * place. Where a still picture `shape` wide (by its height, without the drawn-out sides) shows across the window what the live scene has at `x`.
+ */
+export const acrossStill = (x: number, middle: number, shape: number, aspect: number, narrow: boolean) => middle + ((x - middle) * shape) / Math.max(aspect, narrow ? SHAPE.tall : SHAPE.wide);
+
 export type View = { pos: V3; look: V3; fov: number; shift: [number, number] };
 
 export function viewOf(s: Shot): View {
@@ -151,7 +163,7 @@ export const tickedAt = (t: number, row: number) => seg(t, doneAt(row), doneAt(r
 export const KEYED = doneAt(ROWS - 1) + TICKS;
 /** the claim is signed and every row turns green; it stands there complete until the car is whole again, and leaves as the logo comes */
 export const signedAt = (t: number) => seg(t, KEYED + 0.002, KEYED + 0.022);
-export const formUpAt = (t: number) => seg(t, 0.6, 0.64);
+export const formUpAt = (t: number) => seg(t, 0.612, 0.64); // not before the car's tail has turned out of its place
 export const formGoneAt = (t: number) => seg(t, 0.862, 0.9);
 
 // ── the mark: the five damaged parts turn amber one after another, and give it up as the car closes again

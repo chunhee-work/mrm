@@ -23,7 +23,7 @@ import { buildOutlines } from "./outlines";
 import { keepReflections } from "./reflections";
 import { buildEnvironment, buildRoom } from "./room";
 import { buildSheet } from "./scan";
-import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, amberAt, apartAt, carLightAt, carriedAt, clearOf, closingAt, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, wordAt, type Frame, type View } from "./stage";
+import { KEYED, ROWS, SCANNED, SCAN_FROM, SCAN_REST, acrossStill, amberAt, apartAt, carLightAt, carriedAt, clearOf, closingAt, fieldFor, flashAt, formGoneAt, formUpAt, headingAt, lampsAt, levelAt, ringAt, scanAhead, scanAt, scanLight, settledAt, shots, signedAt, squeezeFor, tickedAt, typedAt, viewAt, wordAt, type Frame, type View } from "./stage";
 import { buildSurface } from "./surface";
 
 /**
@@ -66,6 +66,11 @@ export type Bay = {
   boxes(): BayBoxes;
   render(timeMs: number): void;
   resize(): void;
+  /**
+   * A still picture stood in for the room until now, `shape` times as wide as it is high (its drawn-out sides left out), and gives way to it in
+   * the next moments. The ball starts where that picture has it and glides to its place in this window: there are never two of them.
+   */
+  follow?(shape: number): void;
   /** how sharp the picture is, 0 to 2, and when: see pace.ts. False when that changes nothing. */
   sharpen(step: number): boolean;
   /** drop one step of quality; false when there is nothing left to drop */
@@ -81,8 +86,10 @@ const BOUNCE = new THREE.Color().setRGB(5, 4.8, 4.5);
 const ABOVE = 1;
 
 type Spot = { x: number; y: number; depth: number };
-// where the ball waits in the frame, and how far from the viewer: at the hero, over the machine, at the end of its scan, beside the form
+// where the ball waits in the frame (in a narrower window: in the picture, see levelAt), and how far from the viewer: at the hero, over the machine, at the end of its scan, beside the form
 const BALL_WIDE = { rest: { x: 0.13, y: 0.5, depth: 5.7 }, watch: { x: 0.55, y: 0.25, depth: 6.6 }, perch: { x: 0.46, y: 0.24 }, desk: { x: 0.662, y: 0.2, depth: 3.3 }, deskSize: 0.46 };
+/** and over the machine on a phone on its side: there the words begin beside it, and close to them it would read as a dot in front of the line */
+const WATCH_LOW = 0.49;
 const BALL_TALL: typeof BALL_WIDE = { rest: { x: 0.17, y: 0.46, depth: 8.6 }, watch: { x: 0.86, y: 0.635, depth: 5.9 }, perch: { x: 0.26, y: 0.42 }, desk: { x: 0.88, y: 0.3, depth: 3.3 }, deskSize: 0.22 };
 // the claim form's place in the frame, metres from the viewer, and how far it is turned toward the car
 const FORM_WIDE = { frame: [0.72, 0.15, 0.965, 0.88] as Frame, depth: 3.3, yaw: -0.13 };
@@ -96,6 +103,8 @@ const MENU = 46;
 const CORNER = 84;
 /** how far to the right the ball may stand while it scans, in fractions of the frame */
 const EDGE = 0.955;
+/** After a still picture has given way to the live room, in ms: how long the two lie over each other (the page's own fade), how long the ball then takes to its place, and until the idle motion is up */
+const FADE = 700, GLIDE = 1400, AWAKE = 2000;
 /** How many pixels are drawn: what a middling graphics chip does comfortably, and what a quick one gets (a 4K screen, a new phone). `most` is for each css pixel. */
 const PIXELS = {
   wide: { usual: { most: 2, all: 3.6e6 }, sharp: { most: 3, all: 8.3e6 } },
@@ -248,6 +257,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   let rimsBelow = 1;
   const rims = car.materials.filter((m) => /alloy/i.test(m.finish)).map((m) => m.material);
   const spots = narrow ? BALL_TALL : BALL_WIDE;
+  const watch: Spot = { ...spots.watch };
+  /** how far the window is a phone on its side, so low that the words reach down to the car */
+  let low = 0;
   const formAt = narrow ? FORM_TALL : FORM_WIDE;
   let cur: View = viewAt(0, narrow);
   const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), ve = new THREE.Vector3();
@@ -274,6 +286,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const aimTo = new THREE.Vector2(), aim = new THREE.Vector2();
   let moved = true;
   let lastMove = 0, lastTime = 0, breath = 0;
+  /** how long the room has been live, in ms; and the shape of the still picture that stood in for it (0: there was none) */
+  let since = 0, pictured = 0;
+  /** 0 at the first live frame, which is as still as the picture before it, then up to 1; and how much of the ball's way from its place in that picture is still ahead of it */
+  let awake = 1, behind = 0;
   let handSpin = 0;
 
   function setProgress(tt: number) {
@@ -314,6 +330,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     out.x = 0.5 + vc.x * 0.5; out.y = 0.5 - vc.y * 0.5;
   }
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
+  /** a height in the frame, as the picture was composed */
+  const level = (y: number) => levelAt(y, 0.5 + cur.shift[1], squeezeFor(W / H, narrow));
+  const stand = (s: Spot, out: THREE.Vector3) => inFrame(s.x, level(s.y), s.depth, out);
   const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up, away: (p) => vc.copy(p).sub(camera.position).dot(fwd) };
 
   /** Where the ball has to stop so that, at the Scan stop, it stands at its place in the frame with the light on the damaged corner; and where in the frame it is when it leaves the car. */
@@ -322,7 +341,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     cur = viewAt(0.45, narrow);
     aimCamera(cur);
     turnCar(headingAt(0.45) * RAD);
-    inFrame(spots.perch.x, spots.perch.y, 1, va).sub(camera.position).transformDirection(surface.toCar);
+    inFrame(spots.perch.x, level(spots.perch.y), 1, va).sub(camera.position).transformDirection(surface.toCar);
     vb.copy(camera.position).applyMatrix4(surface.toCar);
     const s = Math.abs(va.x) > 1e-4 ? (SCAN_REST - vb.x) / va.x : 5;
     perch.copy(vb).addScaledVector(va, s);
@@ -388,8 +407,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
     // ── the claim form rises beside the car, turned a little toward it
     const formUp = formUpAt(t), formGone = formGoneAt(t);
-    const [x0, y0, x1, low] = formAt.frame;
-    const y1 = Math.min(low, 1 - CORNER / H);
+    const [x0, top, x1, foot] = formAt.frame;
+    const y0 = level(top), y1 = Math.min(level(foot), 1 - CORNER / H);
     const formH = Math.min((y1 - y0) * tall(formAt.depth), ((x1 - x0) * tall(formAt.depth) * (W / H)) / form.aspect);
     inFrame((x0 + x1) / 2, (y0 + y1) / 2, formAt.depth, formMid);
     // it comes up out of the dark, and goes off to its own side: out of the way of the logo beside it, or on a phone of the car that comes down to its place
@@ -422,7 +441,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const toDesk = seg(t, SCANNED, 0.6);
     const toDock = seg(t, 0.857, 0.915);
     const cut = scanAt(t); // where along the car the light stands
-    spot(spots.rest, ball).lerp(spot(spots.watch, va), toWatch);
+    stand(spots.rest, ball).lerp(stand(watch, va), toWatch);
     ball.addScaledVector(up, Math.sin(toWatch * Math.PI) * 0.12);
     if (toScan > 0) {
       overCar(t, desk);
@@ -432,7 +451,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     let scale = 1;
     if (toDesk > 0) {
-      spot(spots.desk, desk);
+      stand(spots.desk, desk);
       desk.addScaledVector(up, Math.sin(wave + 1.1) * 0.008 * idle);
       ball.lerp(desk, toDesk);
       scale = lerp(1, spots.deskSize, toDesk);
@@ -454,8 +473,14 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
         spot(hop, ball);
       }
     }
+    // it starts where the still picture had it
+    if (behind > 0 && toDock < 1) {
+      spotOf(ball, hop);
+      hop.x = lerp(hop.x, acrossStill(hop.x, 0.5 + cur.shift[0], pictured, W / H, narrow), behind * (1 - toDock));
+      spot(hop, ball);
+    }
     // it is never quite still; more so when the page is
-    ball.y += Math.sin(wave + 0.6) * 0.035 * scale * (time ? 0.4 + 0.6 * breath : 0) * (1 - toDock) * (1 - toScan * (1 - toDesk) * 0.7);
+    ball.y += Math.sin(wave + 0.6) * 0.035 * scale * (time ? (0.4 + 0.6 * breath) * awake : 0) * (1 - toDock) * (1 - toScan * (1 - toDesk) * 0.7);
 
     // ── what it looks at: the viewer, the slot, the car, the form, the viewer again
     gaze.set(0, 0, 0)
@@ -611,6 +636,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     if (ratio !== usual) bloom.setSize(w * usual, h * usual);
     bloom.resolution.set((w * usual) / 2, (h * usual) / 2);
     edges?.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
+    low = narrow || w < h * 1.7 ? 0 : clamp01((470 - h) / 140);
+    watch.x = lerp(spots.watch.x, WATCH_LOW, low);
     findPerch();
   }
 
@@ -624,10 +651,12 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       if (moved) { lastMove = time; moved = false; }
       const want = smooth((time - lastMove - 140) / 650);
       breath += (want - breath) * (1 - Math.exp(-dt / 240));
-    } else { breath = 0; moved = false; aim.copy(aimTo); }
-    // a phone on its side is so low that the words reach down to the car: where they stand above it, it stands further off and lower
-    const wanted = cur;
-    const low = narrow || W < H * 1.7 ? 0 : clamp01((470 - H) / 140), closing = closingAt(t);
+      awake = smooth(clamp01(since / AWAKE));
+      behind = pictured ? 1 - smooth(clamp01((since - FADE) / GLIDE)) : 0;
+      since += dt;
+    } else { breath = behind = 0; awake = 1; moved = false; aim.copy(aimTo); }
+    const wanted = cur, closing = closingAt(t);
+    // on a phone on its side the car stands further off and lower where the words stand above it
     if (low) {
       const early = 1 - seg(t, 0, 0.2), late = seg(t, SCANNED, 0.635) * (1 - closing);
       const further = 1 - 0.2 * low * (early + late);
@@ -639,7 +668,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       if (shows < 1) cur = { ...cur, fov: (2 * Math.atan(Math.tan((cur.fov * RAD) / 2) / lerp(1, shows, closing))) / RAD, shift: [cur.shift[0], cur.shift[1] + lower * closing] };
     }
     // idle: a breath of drift, never enough to change what the frame says
-    aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 : 0);
+    aimCamera(cur, time ? Math.sin(time * 0.00021) * 0.05 * awake : 0, time ? Math.sin(time * 0.00017 + 1.3) * 0.025 * awake : 0);
     pose(time);
     cur = wanted;
     composer.readBuffer = drawn; composer.writeBuffer = target; // the passes swap them, and the scene must land in the smooth one every time
@@ -700,6 +729,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     setBotDrift() { /* the ball follows the page here */ },
     botAt() { va.setFromMatrixPosition(bot.group.matrixWorld).project(camera); return [va.x * 0.5 + 0.5, 0.5 - va.y * 0.5]; },
     boxes: () => ({ car: boxOf(car.parts.map((p) => p.mesh)), form: boxOf([form.group]), ball: boxOf([bot.group]), machine: boxOf([machine.body]) }),
+    follow(shape) { pictured = shape; since = 0; },
     setPointer(x, y) { aimTo.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(y, -1, 1)); },
     render,
     resize,

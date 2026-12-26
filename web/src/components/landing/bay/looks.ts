@@ -167,7 +167,7 @@ const NIGHT: Look = {
   lines: { width: 1.25, feather: 0.9, color: [0.75, 0.8, 0.84], read: 0.11, apart: 0.11, warm: [1.0, 0.5, 0.06], warmStrength: 0.75 },
   amber: { color: [0.9, 0.36, 0.01], roughness: 0.3, metalness: 0.92, coat: 0.06, lift: 0.05, edge: 0.25, share: { paint: 1, satin: 0.95, gloss: 0.95, mesh: 0.85, chrome: 1, darkChrome: 1, alloy: 1, darkAlloy: 0.9, trim: 1, headCover: 0.35, clearLens: 0, glass: 0, drl: 0, headGlow: 0, grilleLed: 0.6, inner: 0.6, plastic: 0.5, rubber: 0.1, steel: 0.5, cast: 0.5 } },
   ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0, lightColor: 0xeaf4ff },
-  carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.8, 0.42], light: 1.5 },
+  carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.68, 0.24], light: 1.5 },
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
   machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.055, env: 1.25, over: 0.4, slot: [0.5, 1.15], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },

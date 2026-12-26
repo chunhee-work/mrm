@@ -14,7 +14,7 @@ const N = 24;
 /** the tail's length, as a share of the way */
 const TAIL = 0.24;
 /** in css pixels of a picture 810 high: half the tail's width at the light, and half the light's own width with all of its glow */
-const WIDE = 7, ROUND = 36;
+const WIDE = 4, ROUND = 20;
 
 export type Carried = {
   mesh: THREE.Mesh;
