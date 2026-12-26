@@ -11,7 +11,7 @@ import glob, json, os, re, sys
 from collections import defaultdict
 H = os.path.expanduser("~/mrm-bot"); S2 = os.path.join(H, "s2")
 PP = json.load(open(os.path.join(H, "photoplan.json")))
-norm = lambda l: re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[[^\]]*\] ", "", l)).strip()
+norm = lambda l: re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[(?:[^\[\]]|\[[^\]]*\])*\] ", "", l)).strip()
 
 
 def case(p):

@@ -39,4 +39,4 @@ def door_set(P, C, price):
 
 
 def _name(l):
-    return re.sub(r"\s*\([^()]*\)\s*$", "", re.sub(r"^\S+\s+(\[[^\]]*\]\s*)?", "", l)).strip()
+    return re.sub(r"\s*\([^()]*\)\s*$", "", re.sub(r"^\S+\s+(\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)?", "", l)).strip()

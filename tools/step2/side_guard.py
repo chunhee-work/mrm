@@ -110,7 +110,7 @@ def names_for(batch, plate, home):
 
 
 def label(l):
-    return re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[[^\]]*\] ", "", l)).strip()
+    return re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[(?:[^\[\]]|\[[^\]]*\])*\] ", "", l)).strip()
 
 
 def full_names(C):
