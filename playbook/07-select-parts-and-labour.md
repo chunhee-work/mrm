@@ -126,6 +126,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - Also part of every door set (user 2026-10-20): Hinge, Lock, Striker, Trimboard, Weatherstrip Sheeting, **Regulator Motor**, Aperture Weatherstrip, **Handle Outer Release** (qty 1 each). Add each one the catalogue has for that door; if one is missing, add a manual row. [estimate-companion-parts-rule]
   - ⭐ **Automated 2026-12-26 (WB8100R: the planner only flagged the gaps):** `labour_rules.door_set` in `apply_plan.py` adds Outer Handle, Weather Sheeting and Hinge Upper + Lower of a replaced door as manual rows at the same-model price; an item the catalogue HAS but the plan left out, or one without a price, is a `PHOTO CHECK look:` line.
 - Door hinge as one manual row: qty 2, comment "Upper LH & Lower LH" / "Upper RH & Lower RH". [estimate-companion-parts-rule]
+- ⭐ **Photo "Front / Rear Number Plate" = the Misc line "Number plate, front / rear", not a Number Plate Holder** (4 of 4 finished cases, 2026-12-26). The holder only when a name says Holder; `side_guard.guard` takes it out otherwise.
 - **Door Front** → also Door Mirror (same side). **Door Rear only → no mirror.** [estimate-select-parts-rules-2026-10-17]
 - ⭐⭐ **SUSPENSION SET (user 2026-10-23, MUST):** if ANY ONE of these is in the photos for a corner, select ALL of that corner's set in Select Parts, front or rear, LH or RH:
   - **Front corner:** Shock Absorber, Suspension Spring, Steering Tie Rod, Suspension Lower Arm, Suspension Crossmember, Knuckle Arm, Driveshaft, Stabiliser Bar Front Link.

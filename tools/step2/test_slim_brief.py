@@ -68,6 +68,29 @@ class BumperSensors(unittest.TestCase):
         self.assertEqual(len(line), 1, allowed); self.assertIn("open that bumper photo", line[0]); self.assertIn("sensor holes", line[0])
 
 
+class DoorPrices(unittest.TestCase):
+    def test_the_usual_door_copies_are_priced_before_the_planner_starts(self):   # every planner with a door asked for the same ones (5-8 s)
+        d = slim_brief.door_names(["Door Front LH", "Door Rear LH", "Runningboard Panel LH", "Rear Bumper"], ["Runningboard Panel LH"])
+        for n in ("Door Striker", "Door Outer Release Handle Front LH", "Door Outer Release Handle Rear LH", "Door Regulator Motor LH", "Weather Sheeting Door Front LH", "Weather Sheeting Door Rear LH",
+                  "Door Front Hinge Upper LH", "Door Rear Hinge Lower LH", "Door Check Strap Rear LH"): self.assertIn(n, d)
+        self.assertNotIn("Runningboard Panel LH", d)   # priced already
+        self.assertEqual(len(d), len(set(d)))
+
+    def test_a_bare_name_is_not_offered(self):   # WB8100R run 4: bare names in the list -> the planner wrote one bare row for two doors, at the bare price
+        d = slim_brief.door_names(["Door Rear LH"], [])
+        for n in ("Door Outer Release Handle", "Door Rear Hinge", "Weather Sheeting Door Rear", "Door Check Strap Rear"): self.assertNotIn(n, d)
+
+    def test_only_for_the_doors_that_are_there(self):
+        self.assertEqual(slim_brief.door_names(["Rear Bumper", "Door Mirror LH"], []), [])
+        d = slim_brief.door_names(["Door Rear RH"], [])
+        self.assertFalse([n for n in d if "Front" in n or "LH" in n or "Mirror" in n]); self.assertIn("Door Rear Hinge Upper RH", d)
+
+    def test_they_are_in_the_prompt(self):
+        sb = slim_brief; keep = sb.door_names; sb.door_names = lambda n, h: ["Door Striker"]
+        try: self.assertIn("- Door Striker: 1.00", fake_build())
+        finally: sb.door_names = keep
+
+
 class Prices(unittest.TestCase):
     def test_lookups_run_in_parallel_and_keep_order(self):
         sb = slim_brief; n = 3; bar = threading.Barrier(n, timeout=3)

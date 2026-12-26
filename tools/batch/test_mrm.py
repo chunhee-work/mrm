@@ -59,6 +59,28 @@ class LoggedIn(unittest.TestCase):
 
 
 
+class NoWindow(unittest.TestCase):
+    """WYP5152 test 2026-12-26: the Chrome window was closed in the middle of a case; every script failed, one after the other"""
+    GONE = "browserType.connectOverCDP: Protocol error (Browser.setDownloadBehavior): Browser context management is not supported.\nNode.js v24.20.0\n"
+
+    def go(self, answers):
+        ran = []; A = iter(answers)
+        def run(cmd, **k):
+            ran.append(cmd[1]); return types.SimpleNamespace(stdout="" if cmd[1] == "ensurewin.mjs" else next(A), stderr="")
+        with mock.patch.object(mrm.subprocess, "run", run), mock.patch.object(mrm, "sync_session", lambda: None), mock.patch.object(mrm, "_stagger", lambda: None), \
+             mock.patch.object(mrm, "_log_time", lambda *a: None), mock.patch.object(mrm, "NEED", "/nonexistent/x", create=True):
+            return mrm.run("rows.mjs", "1"), ran
+
+    def test_the_window_is_opened_again_and_the_script_runs_once_more(self):
+        self.assertEqual(self.go([self.GONE, "[]"]), ("[]", ["rows.mjs", "ensurewin.mjs", "rows.mjs"]))   # it never connected: nothing was written
+
+    def test_only_once(self):
+        self.assertEqual(self.go([self.GONE, self.GONE])[1], ["rows.mjs", "ensurewin.mjs", "rows.mjs"])
+
+    def test_other_errors_are_not_run_again(self):
+        self.assertEqual(self.go(["TypeError: x"])[1], ["rows.mjs"])
+
+
 class CountLine(unittest.TestCase):
     """what chkorder said about the photo list, also when something is printed after it (stderr comes last)"""
     def test_the_count_line_is_found_under_a_later_line(self):

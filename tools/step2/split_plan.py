@@ -34,7 +34,8 @@ def prompt(sections, share):
                  'is not shown here); work out which parts are replaced and decide the labour from that. Write nothing about parts.')
     else:
         S.append(HEAD + f'Yours: the PARTS of {ENDS if share == "ends" else SIDE}. Write only "CP", "manual", "qty", "cmt", "delete", "flags". NO "N", "R", "CM": another planner '
-                 'does all labour and misc. A part belongs to the area of the PLACE it sits on the car, whichever catalogue group its value is in.')
+                 'does all labour and misc. A part belongs to the area of the PLACE it sits on the car, whichever catalogue group its value is in. '
+                 'A photo named Front / Rear Number Plate is a misc line, never a Number Plate Holder.')
     return S
 
 

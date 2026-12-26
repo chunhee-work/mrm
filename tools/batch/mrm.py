@@ -11,6 +11,7 @@ import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 H = os.path.expanduser("~/mrm-bot")
+NO_WINDOW = re.compile(r"connectOverCDP: .*Browser context management is not supported")
 LOGOUT = ("Not Logged", "Please login", "Session Timeout", "LOGGEDOUT")
 
 
@@ -166,7 +167,7 @@ def _log_time(a, secs, wait):
         pass
 
 
-def run(*a, timeout=900, env=None):
+def run(*a, timeout=900, env=None, _again=False):
     sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
     t0 = time.time(); _stagger(); t1 = time.time()   # never two Merimen scripts in the same instant (0.5 s apart)
     a = [SESSF if x == "session_base.txt" else x for x in a]
@@ -174,7 +175,12 @@ def run(*a, timeout=900, env=None):
         r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
     finally:
         _log_time(a, time.time() - t1, t1 - t0)
-    return r.stdout + r.stderr
+    o = r.stdout + r.stderr
+    # 2026-12-26 (WYP5152 test): Chrome runs but its window was closed. The script never connected, so nothing was written: open a window, run it once more
+    if not _again and NO_WINDOW.search(o):
+        subprocess.run(["node", "ensurewin.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env())
+        return run(*a, timeout=timeout, env=env, _again=True)
+    return o
 
 
 def sync_session():
