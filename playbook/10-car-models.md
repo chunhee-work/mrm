@@ -224,6 +224,10 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - ⭐ Same Thatcham Door Rear auto-add as Saga (user 2026-10-24) → delete on the parts page if no Door Rear photo. Price list: tools/price-refs/Perodua_Myvi_2017.tsv.
 
 
+### Alza 2009 On MPV 1.5 Advanced (RC "1500 AV", 2014) · CDN8745
+- Right side + rear corner (b21 2026-12-26): Suspension Crossmember Rear 893.40 (the rear beam); Shock Absorber 117.50 / Spring 70.00 / Wheel Hub Rear [with Bearing] 465.40 are one row for both sides -> comment "Rear RH"; Spoiler Runningboard Extension RH 203.60; Wheel Rim Alloy [15X6J] 544.20.
+- Shared front/rear rows (tick once + manual copy): Door Striker 384.20, Door Outer Release Handle 34.40, Door Regulator Motor RH 86.50. Hinges: Front Upper RH 214.00, Front Lower RH = [RH Lower LH Upper] 175.80, Rear Upper RH 214.80, Rear Lower RH 249.50.
+
 ### Alza 2009 On 1.5 EZ · WA9150L, WYN5733
 - Runningboard Spoiler RH: manual 290.34 (same model, 1 row).
 - **Bezza 2020 (batch 11 RAS7511):** Door Lock Rear manual 188.00 (3 refs); rear sensor colour variants (White/Silver/B1/D1/E0/J1) - pick the car colour. **Myvi 2021+ (TCP2136 / VMX9916):** Striker 69410BZ070 and hinges 68750/68760BZ120 are shared front/rear -> tick once + manual copy (8.80 / 16.40); front sensor [Sensor Ultrasonic] 89341BZ440D1 on black trim; Driveshaft Front manual 685.60 (2 refs). **Myvi 2005 (BSK1561):** catalogue has Quarter Panel LH only -> RH manual 962.40; Tailgate Support Strut = one value (qty 2).
@@ -320,7 +324,8 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Rear Bumper Moulding: manual 289.30 (3 Mazda refs; a CX-9 ref was 785.00) — confirm. Bumper Rear Proximity Sensor ×2: check the colour variant.
 - Never N Quarter Panel without a quarter photo (pulls both panels in) → R only.
 
-### Wira 1993 On 4 Dr Sal 1.5 GL · JJL6007
+### Wira 1993 On 4 Dr Sal 1.5 GL · JJL6007, CBL3758
+- **CBL3758 (rear hit, b21 2026-12-26):** Boot Lid 626.24, Boot Floor 743.38, Rear Panel 377.87, Bumper Rear Cover 350.40 + Reinforcement 65.65, Chassis Member Rear Extension 213.27 + Rear Section Rear 542.96 each side; Rear Lamp Mask Panel [Outer(Long)] 29.98; the bumper brackets have only [Side,upper] 1.95; Bumper Rear Sensor [RH] 124.00 -> qty 2 "Rear LH & Rear RH"; Boot Lid Hinge RH 49.89 -> qty 2. A full rear hit still ends just under RM6,000: use the RM6,000 lift (playbook 08).
 - Rear lamps: Inner = Lamp Assembly Rear Reverse LH/RH [Inner (at Bootlid)], Outer = Lamp Assembly Rear LH/RH (tts) [outer]. Rear Lamp Mask Panel LH/RH [Inner(Short)] exists. Boot Lid Finisher: no catalogue item → manual 361.23 (Saga ref). No Bumper Rear R&R / Lamp (tts) labour labels. Parts total low (~RM4,253).
 
 ### Axia 2014 To 2019 1 G · TBR2682 (2026-12-26, RM19,406.84)
