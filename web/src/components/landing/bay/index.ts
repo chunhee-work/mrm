@@ -79,8 +79,8 @@ const ABOVE = 1;
 
 type Spot = { x: number; y: number; depth: number };
 // where the ball waits in the frame, and how far from the viewer: at the hero, over the machine, at the end of its scan, beside the form
-const BALL_WIDE = { rest: { x: 0.13, y: 0.5, depth: 5.7 }, watch: { x: 0.53, y: 0.2, depth: 4.5 }, perch: { x: 0.46, y: 0.24 }, desk: { x: 0.662, y: 0.2, depth: 3.3 }, deskSize: 0.46 };
-const BALL_TALL: typeof BALL_WIDE = { rest: { x: 0.17, y: 0.46, depth: 8.6 }, watch: { x: 0.87, y: 0.63, depth: 5.4 }, perch: { x: 0.26, y: 0.42 }, desk: { x: 0.88, y: 0.3, depth: 3.3 }, deskSize: 0.22 };
+const BALL_WIDE = { rest: { x: 0.13, y: 0.5, depth: 5.7 }, watch: { x: 0.55, y: 0.25, depth: 6.6 }, perch: { x: 0.46, y: 0.24 }, desk: { x: 0.662, y: 0.2, depth: 3.3 }, deskSize: 0.46 };
+const BALL_TALL: typeof BALL_WIDE = { rest: { x: 0.17, y: 0.46, depth: 8.6 }, watch: { x: 0.86, y: 0.635, depth: 5.9 }, perch: { x: 0.26, y: 0.42 }, desk: { x: 0.88, y: 0.3, depth: 3.3 }, deskSize: 0.22 };
 // the claim form's place in the frame, metres from the viewer, and how far it is turned toward the car
 const FORM_WIDE = { frame: [0.72, 0.15, 0.965, 0.88] as Frame, depth: 3.3, yaw: -0.13 };
 const FORM_TALL: typeof FORM_WIDE = { frame: [0.03, 0.655, 0.97, 0.885], depth: 3.3, yaw: 0 };
@@ -155,6 +155,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     surface.reach(p.name, p.home.x + min.x, p.home.x + max.x);
   }
   const skins = car.materials.map((m) => m.material);
+  // the lenses of the head lamps: while the light is with the machine they are dark glass, and only the line of light round them shows
+  const lenses = car.materials.filter((m) => m.finish === "headGlow").map((m) => m.material);
   if (car.frame && !car.frameFits) car.frame.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
     if (!m) return;
@@ -285,7 +287,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     out.x = 0.5 + vc.x * 0.5; out.y = 0.5 - vc.y * 0.5;
   }
   const spot = (s: Spot, out: THREE.Vector3) => inFrame(s.x, s.y, s.depth, out);
-  const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up };
+  const viewer: Viewer = { at: inFrame, tall, squeeze: 1, middle: 0.5, quat: camera.quaternion, up, away: (p) => vc.copy(p).sub(camera.position).dot(fwd) };
 
   /** Where the ball has to stop so that, at the Scan stop, it stands at its place in the frame with the light on the damaged corner; and where in the frame it is when it leaves the car. */
   function findPerch() {
@@ -417,7 +419,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     // ── what it looks at: the viewer, the slot, the car, the form, the viewer again
     gaze.set(0, 0, 0)
       .addScaledVector(va.copy(camera.position).lerp(vb.set(0.6, 0.9, 0), 0.25), 1 - toWatch)
-      .addScaledVector(vb.copy(slot).lerp(camera.position, 0.45), toWatch * (1 - toScan))
+      .addScaledVector(vb.copy(slot).lerp(camera.position, 0.27), toWatch * (1 - toScan))
       .addScaledVector(ve.copy(aimed).multiplyScalar(2).add(ball), toScan * (1 - toDesk))
       .addScaledVector(va.copy(formMid).lerp(camera.position, 0.55), toDesk * (1 - toDock))
       .addScaledVector(camera.position, toDock);
@@ -434,7 +436,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     for (const e of [0.3, 0.535, 0.862, 0.948]) { if (t >= e) mode++; near = Math.min(near, Math.abs(t - e) / 0.014); }
     const home = mode === 4;
     if (home) mode = 0;
-    let open = smooth(near), lookX = 0, lookY = 0;
+    let open = smooth(near);
+    // while the file goes in, its eyes are on the slot too
+    let lookX = -0.5 * toWatch * (1 - toScan), lookY = -0.9 * toWatch * (1 - toScan);
     if (mode === 0 && time) {
       // a blink now and then; in the logo, now and then two in a row
       const b = (time % 4300) / 150;
@@ -510,10 +514,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     key.intensity = look.lights.key * lit;
     sky.intensity = look.lights.fill * lerp(0.4, 1, lit);
     room.turn(spin, apart, lit);
-    const there = 1 - seg(lit, 0.14, 1); // how much the light on the floor is with the machine
+    const there = 1 - seg(lit, 0.26, 1); // how much the light on the floor is with the machine
     // the higher the viewer stands the more floor is behind the car, so the light goes there from the wall
     const above = seg(t, 0.47, 0.6) * (1 - seg(t, 0.86, 0.97));
-    room.pool(slot.x * there, lerp(2.4 * above, slot.z, there), 1 + 0.3 * above, 1 + 0.5 * above, 1 + 0.2 * there + 1.5 * above, 0.8 * there);
+    room.pool(slot.x * there, lerp(2.4 * above, slot.z, there), 1 + 0.3 * above, 1 + 0.5 * above, 1 + 0.2 * there + 1.5 * above, 0.3 * there);
     // and the light on the wall stays behind whatever the picture is about
     va.set(slot.x * there, 0.6, slot.z * there).sub(camera.position).normalize();
     room.wall(1 - 0.6 * above, va.x);
@@ -524,7 +528,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     va.set(1, 0, 0).transformDirection(car.group.matrixWorld);
     vb.copy(camera.position).normalize();
     const facing = smooth(clamp01((va.dot(vb) - 0.55) / 0.42)); // a glow only shows to someone the lamp is pointed at
-    car.lit(lampsOn, lit, smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)));
+    car.lit(lampsOn, lerp(0.25, 1, lit), smooth(clamp01((-0.1 - va.dot(vb)) / 0.4)));
+    for (const m of lenses) m.emissiveIntensity *= lit;
     const side = ve.set(0, 0, 1).transformDirection(car.group.matrixWorld).dot(right);
     lamps.set(lampsOn, facing, aim, side, { quat: camera.quaternion, right, up });
 

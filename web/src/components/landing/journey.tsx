@@ -371,7 +371,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
 const CORNER = "inset-x-5 top-[max(8%,60px)] wide:inset-x-[max(4.5%,calc(50%-1200px+4.5vw))] wide:top-[max(12%,60px)]";
 const PLACE = [
   "inset-x-5 top-[max(8%,60px)] text-center wide:top-[max(11%,min(60px,18.5%))] tablet:top-[20%]",
-  "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[42%] wide:-translate-y-1/2 wide:[@media(max-height:480px)]:top-[calc(54%-33px)] wide:[@media(max-height:480px)]:-translate-y-full",
+  "inset-x-5 top-[max(8%,60px)] wide:left-[min(62%,calc(50%+var(--stage,100svh)*0.213))] wide:right-[4.5%] wide:top-[35%] wide:-translate-y-1/2 wide:[@media(max-height:480px)]:top-[calc(48%-33px)] wide:[@media(max-height:480px)]:-translate-y-full",
   CORNER,
   CORNER,
   // the logo's middle is at one fifth of the height
@@ -394,7 +394,7 @@ const SHAPES = [
 // These are the cameras' own numbers (0.5 + `shift` in bay/stage.ts).
 const MIDDLE = [
   [0.542, 0.624, 0.546, 0.625],
-  [0.47, 0.56, 0.5, 0.7],
+  [0.47, 0.655, 0.48, 0.71],
   [0.674, 0.598, 0.542, 0.63],
   [0.39, 0.658, 0.524, 0.455],
   [0.5, 0.723, 0.5, 0.725],

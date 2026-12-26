@@ -80,8 +80,8 @@ export type Look = {
   /** the small light that takes a part to its row: its glow and tail, and its hot middle */
   carried: { color: V3; core: V3; light: number };
   form: { glass: V3; cover: number; frame: V3; grid: number; bright: number };
-  /** the machine that takes the case file; `slot`: its light as it waits, and while the file goes in */
-  machine: { shell: number; roughness: number; coat: number; lift: number; env: number; slot: [number, number]; slotColor: V3 };
+  /** the machine that takes the case file; `over`: the one soft light over it; `slot`: its light as it waits, and while the file goes in */
+  machine: { shell: number; roughness: number; coat: number; lift: number; env: number; over: number; slot: [number, number]; slotColor: V3 };
   papers: { light: number; sheen: number };
   /** the head lamps when they are on: a small hot core and a soft round halo (strength, and width in metres), the light on the floor, and how many times brighter each of their pieces gets */
   lamps: { color: V3; core: number; coreWide: number; halo: number; haloWide: number; floor: number; up: Record<string, number> };
@@ -167,7 +167,7 @@ const NIGHT: Look = {
   ball: { shell: 0xf2f3f5, roughness: 0.3, coat: 0.6, lift: 0.1, env: 1.9, rim: 0x77797e, halo: 0, light: 0, lightColor: 0xeaf4ff },
   carried: { color: [1.0, 0.5, 0.06], core: [1.0, 0.8, 0.42], light: 1.5 },
   form: { glass: [0.012, 0.0125, 0.0135], cover: 0.93, frame: [0.3, 0.35, 0.38], grid: 0.02, bright: 1.0 },
-  machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.05, env: 1.3, slot: [0.9, 1.6], slotColor: [0.96, 0.98, 1.0] },
+  machine: { shell: 0xf2f3f5, roughness: 0.34, coat: 0.5, lift: 0.055, env: 1.25, over: 0.4, slot: [0.5, 1.15], slotColor: [0.96, 0.98, 1.0] },
   papers: { light: 0.86, sheen: 0.12 },
   lamps: { color: [0.94, 0.97, 1.0], core: 0.8, coreWide: 0.42, halo: 0.1, haloWide: 1.5, floor: 0.07, up: { drl: 2.2, headGlow: 8.5, grilleLed: 1.5 } },
   logo: { color: 0xffffff, roughness: 0.42, coat: 0.2, lift: 1.25, env: 0.7, key: 1.0, glows: 2.0 },

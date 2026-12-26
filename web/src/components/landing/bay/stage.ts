@@ -22,21 +22,21 @@ export type Shot = {
 export const STOPS = [0, 0.2, 0.45, 0.7, 1] as const;
 
 /** where the machine stands: ahead of the car's nose, on the viewer's side, and so far from the car that at Upload the words have the dark between them */
-export const MACHINE: V3 = [3.7, 0, -2.2];
-const AT_MACHINE: V3 = [MACHINE[0] + 0.03, 0.86, MACHINE[2] - 0.06];
+export const MACHINE: V3 = [3.22, 0, -1.45];
+const AT_MACHINE: V3 = [MACHINE[0], 0.5, MACHINE[2]];
 
 // The camera hardly moves: it stands in front of the turntable, and the car does the turning, so the light on the car
 // comes from the same side at every stop. For Upload it looks away from the car, to the machine.
 const WIDE: Shot[] = [
   { az: 78, el: 5.5, dist: 7.1, look: [0, 0.6, 0], fov: 26, shift: [0.042, 0.124] },
-  { az: 102, el: 7.5, dist: 4.9, look: AT_MACHINE, fov: 30, shift: [-0.03, 0.06] },
+  { az: 98, el: 9.2, dist: 6.2, look: AT_MACHINE, fov: 22.3, shift: [-0.03, 0.155] },
   { az: 84, el: 8.5, dist: 6.7, look: [0, 0.6, 0], fov: 28, shift: [0.174, 0.098] },
   { az: 86, el: 14, dist: 9.7, look: [0, 0.6, 0], fov: 26, shift: [-0.11, 0.158] },
   { az: 90, el: 2, dist: 6.85, look: [0, 0.6, 0], fov: 28, shift: [0, 0.223] },
 ];
 const TALL: Shot[] = [
   { az: 66, el: 9, dist: 11.1, look: [0, 0.6, 0], fov: 40, shift: [0.046, 0.125] },
-  { az: 111, el: 11, dist: 6.4, look: AT_MACHINE, fov: 42, shift: [0, 0.2] },
+  { az: 118, el: 11, dist: 5.4, look: AT_MACHINE, fov: 42, shift: [-0.02, 0.21] },
   { az: 78, el: 12, dist: 11.2, look: [0, 0.6, 0], fov: 40, shift: [0.042, 0.13] },
   { az: 80, el: 20, dist: 14.6, look: [0, 0.6, 0], fov: 40, shift: [0.024, -0.045] },
   { az: 90, el: 4, dist: 7.6, look: [0, 0.6, 0], fov: 40, shift: [0, 0.225] },
@@ -66,7 +66,7 @@ export function viewOf(s: Shot): View {
  * form rises until the last row is ticked. A phone sees little of the room beside the machine, so there it leaves the machine
  * later: the last sheet is in before the machine is out of the picture.
  */
-const LEGS = { wide: [[0, 0.2], [0.222, 0.35], [0.45, 0.635], [0.818, 1]], tall: [[0, 0.2], [0.24, 0.36], [0.45, 0.635], [0.818, 1]] };
+const LEGS = { wide: [[0, 0.2], [0.222, 0.35], [0.45, 0.635], [0.818, 1]], tall: [[0, 0.2], [0.262, 0.364], [0.45, 0.635], [0.818, 1]] };
 
 /** The camera at `t`: it rests at every stop and glides between two of them without a corner. */
 export function viewAt(t: number, narrow: boolean): View {
@@ -133,5 +133,5 @@ export const tickedAt = (t: number, row: number) => seg(t, 0.688 + row * 0.031, 
 export const carriedAt = (t: number, row: number) => clamp01((t - (0.627 + row * 0.031)) / 0.03);
 
 /** The light on the car and on the machine: at Upload the machine has it, everywhere else the car. */
-export const carLightAt = (t: number) => 1 - 0.86 * seg(t, 0.05, 0.16) * (1 - seg(t, 0.262, 0.35));
+export const carLightAt = (t: number) => 1 - 0.74 * seg(t, 0.05, 0.16) * (1 - seg(t, 0.262, 0.35));
 export const machineLightAt = (t: number) => seg(t, 0.03, 0.13) * (1 - seg(t, 0.306, 0.33));
