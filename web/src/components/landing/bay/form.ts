@@ -217,7 +217,8 @@ export function buildForm(look: Look, narrow: boolean, layer: number): Form {
 
   const canvas = document.createElement("canvas");
   canvas.width = L.w * (narrow ? 1 : 1.25); canvas.height = L.h * (narrow ? 1 : 1.25);
-  const g = canvas.getContext("2d")!;
+  // in ordinary memory: it outlives a lost graphics card (see bot-face.ts)
+  const g = canvas.getContext("2d", { willReadFrequently: true })!;
   g.scale(canvas.width / L.w, canvas.height / L.h);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

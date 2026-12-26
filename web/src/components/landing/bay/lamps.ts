@@ -6,8 +6,9 @@ import { CAPPED } from "./hdr";
 
 /**
  * The head lamps at the ending. Each has a glow round it, the way a lamp has in the air of a dark room: hot in the middle,
- * soft and round, wider and fainter outward without an end one could point at, and no rays. And both together put a warm
- * pool of light on the floor in front of the car, in which its front tyres stand.
+ * soft and round, wider and fainter outward without an end one could point at, and no rays. Round that stand two thin soft
+ * rings, as when a lamp is seen through glass: the owner asked to keep them (2026-12-26), but never glaring. And both lamps
+ * together put a warm pool of light on the floor in front of the car, in which its front tyres stand.
  */
 
 const QUAD_VERTEX = "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }";
@@ -22,9 +23,11 @@ export type Lamps = {
 };
 
 /** how wide the glow is all in all, in metres, and how strong its three rounds are, from the hot middle outward */
-const GLOW = 2.4, ROUNDS = [0.62, 0.085, 0.016];
+const GLOW = 4.6, ROUNDS = [0.46, 0.08, 0.018];
+/** the two rings round a lamp: how far out, how soft (both in metres) and how strong. Never even all the way round */
+const RINGS = [[0.62, 0.045, 0.034], [1.08, 0.075, 0.013]] as const;
 /** the light on the floor: a warm white, how strong, and the piece of floor it lies on (metres along the car from `from`, and across) */
-const POOL = { color: [1.0, 0.965, 0.91] as const, light: 0.09, from: 0.7, long: 8, wide: 9 };
+const POOL = { color: [1.0, 0.965, 0.91] as const, light: 0.13, from: 0.7, long: 8, wide: 9 };
 /** how far the light on the floor swings after the mouse, each way */
 const SWING = (7 * Math.PI) / 180;
 
@@ -36,16 +39,20 @@ export function buildLamps(scene: THREE.Scene, car: Car, look: Look, layer: numb
   const each = car.lamps.map((lamp: Part) => {
     const material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, depthTest: false, blending,
-      uniforms: { uColor: { value: color }, uK: { value: 0 }, uLean: { value: new THREE.Vector2() } },
+      uniforms: { uColor: { value: color }, uK: { value: 0 }, uLean: { value: new THREE.Vector2() }, uTurn: { value: Math.sign(lamp.home.z) * 1.1 } },
       vertexShader: QUAD_VERTEX,
       fragmentShader: `
-        uniform vec3 uColor; uniform float uK; uniform vec2 uLean; varying vec2 vUv;
+        uniform vec3 uColor; uniform float uK; uniform vec2 uLean; uniform float uTurn; varying vec2 vUv;
         ${CAPPED}
         void main() {
           vec2 p = ( vUv - 0.5 ) * ${GLOW.toFixed(1)};
           float r2 = dot( p, p );
           vec2 q = p - uLean; // the wide part of it drifts a little after the mouse
-          float k = ${ROUNDS[0]} * exp( - r2 / 0.0081 ) + ${ROUNDS[1]} * exp( - r2 / 0.052 ) + ${ROUNDS[2]} * exp( - dot( q, q ) / 0.3 );
+          float k = ${ROUNDS[0]} * exp( - r2 / 0.0081 ) + ${ROUNDS[1]} * exp( - r2 / 0.052 ) + ${ROUNDS[2]} * exp( - dot( q, q ) / 0.42 );
+          float far = length( q );
+          float turn = far > 0.01 ? atan( q.y, q.x ) + uTurn : 0.0;
+          float some = 0.68 + 0.2 * sin( turn * 2.0 ) + 0.12 * sin( turn * 5.0 + 1.7 );
+${RINGS.map(([out, soft, much]) => `          k += ${much} * some * exp( - ( far - ${out} ) * ( far - ${out} ) / ${(soft * soft).toFixed(5)} );`).join("\n")}
           k *= 1.0 - smoothstep( ${(GLOW * 0.34).toFixed(2)}, ${(GLOW * 0.5).toFixed(2)}, sqrt( r2 ) );
           gl_FragColor = capped( vec4( uColor, uK * k ) );
         }`,

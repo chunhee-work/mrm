@@ -14,7 +14,7 @@ export type HomeCopy = {
     figure: string;
   };
   time: {
-    title: string; handValue: string; handLabel: string; autoValue: string; autoLabel: string;
+    title: string; autoValue: string; autoLabel: string;
     unit: string; yours: string; proof: string;
   };
   how: { title: string; steps: { name: string; line: string }[]; zip: string; or: string; photos: string[]; cases: { name: string; done: boolean }[] };
@@ -58,13 +58,11 @@ const en: HomeCopy = {
   },
   time: {
     title: "Time per case",
-    handValue: "15–20",
-    handLabel: "by hand",
     autoValue: "5",
     autoLabel: `with ${B}`,
     unit: "min",
     yours: "1 of them yours",
-    proof: "12 cases in 60 minutes, measured on a real batch.",
+    proof: "Upload the case. It’s done in minutes.",
   },
   how: {
     title: "How it works",
@@ -127,13 +125,11 @@ const zh: HomeCopy = {
   },
   time: {
     title: "每个案件的用时",
-    handValue: "15–20",
-    handLabel: "人工录入",
     autoValue: "5",
     autoLabel: `用 ${B}`,
     unit: "分钟",
     yours: "其中 1 分钟是你的",
-    proof: "实测一批真实案件：60 分钟完成 12 个。",
+    proof: "上传案件，几分钟就做好。",
   },
   how: {
     title: "怎么用",
@@ -196,13 +192,11 @@ const ms: HomeCopy = {
   },
   time: {
     title: "Masa bagi setiap kes",
-    handValue: "15–20",
-    handLabel: "secara manual",
     autoValue: "5",
     autoLabel: `dengan ${B}`,
     unit: "min",
     yours: "1 minit sahaja masa anda",
-    proof: "12 kes dalam 60 minit, diukur pada kelompok kes sebenar.",
+    proof: "Muat naik kes. Siap\u00a0dalam beberapa minit.",
   },
   how: {
     title: "Cara ia berfungsi",

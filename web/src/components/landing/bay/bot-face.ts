@@ -32,6 +32,31 @@ const EYE_X = 82;
 const LOOK_X = 44;
 const LOOK_Y = 20;
 
+/** For the shaders: where on the ball a point is, and how far it is from the edge of the visor, in pixels of the drawing (below zero: on the glass). */
+const ON_BALL = `
+  varying vec3 vBall;
+  uniform mat3 normalMatrix;
+  float fromVisor( vec2 p ) { return length( vec2( max( abs( p.x ) - ${((PILL_W - PILL_H) / 2).toFixed(1)}, 0.0 ), p.y ) ) - ${(PILL_H / 2).toFixed(1)}; }
+  // the way out from the visor, over the ball's skin
+  vec3 outward( vec3 n, vec2 p ) {
+    vec2 q = vec2( sign( p.x ) * max( abs( p.x ) - ${((PILL_W - PILL_H) / 2).toFixed(1)}, 0.0 ), p.y );
+    q /= max( length( q ), 1e-3 );
+    vec3 east = normalize( vec3( n.z, 0.0, - n.x ) + vec3( 1e-5, 0.0, 0.0 ) );
+    return east * q.x + cross( n, east ) * q.y;
+  }`;
+
+/** The shell's own surface: a fine cast grain under clear lacquer. Heights as smooth noise, with their slope; no picture, so no seam and nothing to download. */
+const GRAIN = `
+  float hash1( vec3 p ) { p = fract( p * 0.3183099 + vec3( 0.11, 0.17, 0.13 ) ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
+  vec4 grain( vec3 x ) {
+    vec3 i = floor( x ), w = fract( x );
+    vec3 u = w * w * ( 3.0 - 2.0 * w ), du = 6.0 * w * ( 1.0 - w );
+    float a = hash1( i ), b = hash1( i + vec3( 1, 0, 0 ) ), c = hash1( i + vec3( 0, 1, 0 ) ), d = hash1( i + vec3( 1, 1, 0 ) );
+    float e = hash1( i + vec3( 0, 0, 1 ) ), f = hash1( i + vec3( 1, 0, 1 ) ), g = hash1( i + vec3( 0, 1, 1 ) ), h = hash1( i + vec3( 1, 1, 1 ) );
+    float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + g, k6 = a - b - e + f, k7 = - a + b + c - d + e - f - g + h;
+    return vec4( du * vec3( k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y ), a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z );
+  }`;
+
 function pill(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   const r = Math.min(w, h) / 2;
   g.beginPath();
@@ -65,7 +90,7 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
   body.castShadow = true;
   if (look) {
     const m = body.material;
-    m.color.set(look.shell); m.roughness = look.roughness; m.clearcoat = look.coat; m.sheen = 0;
+    m.color.set(look.shell); m.roughness = look.roughness; m.clearcoat = look.coat; m.clearcoatRoughness = 0.07; m.metalness = 0; m.sheen = 0;
     m.emissive.set(0xffffff); m.emissiveIntensity = look.lift; m.envMap = env; m.envMapIntensity = look.env;
   }
   if (ink) { body.material.emissive.set(0xffffff); body.material.emissiveIntensity = 0.62; }
@@ -73,10 +98,12 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
 
   // a patch of a slightly larger ball, facing +z
   const patch = (r: number) => keep(new THREE.SphereGeometry(r, 48, 28, Math.PI / 2 - LON, LON * 2, Math.PI / 2 - LAT1, LAT1 - LAT0));
+  // every drawing here is kept in ordinary memory (willReadFrequently): when the graphics card is really taken away and comes back,
+  // the browser empties the others, and the ball had no face any more
   const mask = (grow: number) => {
     const c = document.createElement("canvas");
     c.width = TW; c.height = TH;
-    const m = c.getContext("2d")!;
+    const m = c.getContext("2d", { willReadFrequently: true })!;
     m.fillStyle = "#000"; m.fillRect(0, 0, TW, TH);
     m.fillStyle = "#fff"; pill(m, (TW - PILL_W) / 2 - grow, (TH - PILL_H) / 2 - grow, PILL_W + grow * 2, PILL_H + grow * 2);
     return keep(new THREE.CanvasTexture(c));
@@ -94,13 +121,18 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     keep(new THREE.MeshPhysicalMaterial({ color: 0x020304, roughness: 0.22, metalness: 0, specularIntensity: 0.3, clearcoat: 0.14, clearcoatRoughness: 0.05, alphaMap: mask(0), transparent: true, depthWrite: false })),
   );
   visor.renderOrder = 5;
-  if (look) visor.material.roughness = visor.material.clearcoatRoughness = 0.42; // so the logo's lamp leaves no bright dot between the eyes
+  if (look) {
+    // black glass: it mirrors the studio, softly
+    const m = visor.material;
+    m.roughness = 0.16; m.specularIntensity = 0.8; m.clearcoat = 0.5; m.clearcoatRoughness = 0.16; m.envMap = env; m.envMapIntensity = look.glass;
+    rim.material.roughness = 0.5; body.material.name = "shell"; rim.material.name = "rim"; m.name = "glass";
+  }
   if (ink) { visor.material.emissive.set(0xffffff); visor.material.emissiveIntensity = 0.95; }
   tilt.add(visor);
 
   const eyeCanvas = document.createElement("canvas");
   eyeCanvas.width = TW; eyeCanvas.height = TH;
-  const g = eyeCanvas.getContext("2d")!;
+  const g = eyeCanvas.getContext("2d", { willReadFrequently: true })!;
   const eyeTex = keep(new THREE.CanvasTexture(eyeCanvas));
   eyeTex.colorSpace = THREE.SRGBColorSpace;
   const eyes = new THREE.Mesh(
@@ -108,6 +140,7 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
     keep(new THREE.MeshBasicMaterial({ map: eyeTex, color: glow(new THREE.Color(0xffffff), 1.25), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })),
   );
   eyes.renderOrder = 6;
+  eyes.material.name = "eyes";
   // in ink the eyes are a dark drawing on the bright glass: the same texture, used as its own cut-out
   if (ink) { eyes.material.map = null; eyes.material.alphaMap = eyeTex; eyes.material.blending = THREE.NormalBlending; eyes.material.color.set(0x000000); }
   tilt.add(eyes);
@@ -115,21 +148,62 @@ export function buildFaceBot({ ink = false, look, env = null }: { ink?: boolean;
   // seen from above, a straight face on a ball looks like a smile, and from below like a frown: every column of the drawing
   // slides up or down by just that much, so the visor and what is in it stay straight to the viewer
   const uBend = { value: 0 };
-  const straighten = (m: THREE.Material, at: string) => {
+  const straighten = (m: THREE.Material, at: string, surface?: (fragment: string) => string) => {
     m.onBeforeCompile = (shader) => {
+      if (surface) {
+        shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vBall;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvBall = normalize( position );");
+        shader.fragmentShader = surface(shader.fragmentShader);
+      }
       shader.uniforms.uBend = uBend;
-      shader.vertexShader = "uniform float uBend;\n" + shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>\n${at}.y += uBend * ( 1.0 - cos( ( uv.x - 0.5 ) * ${(LON * 2).toFixed(3)} ) );`);
+      if (at) shader.vertexShader = "uniform float uBend;\n" + shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>\n${at}.y += uBend * ( 1.0 - cos( ( uv.x - 0.5 ) * ${(LON * 2).toFixed(3)} ) );`);
     };
-    m.customProgramCacheKey = () => `face ${at}`;
+    m.customProgramCacheKey = () => `face ${m.name}`;
   };
-  if (look) { straighten(rim.material, "vAlphaMapUv"); straighten(visor.material, "vAlphaMapUv"); straighten(eyes.material, "vMapUv"); }
+  if (look) {
+    const p = `( vAlphaMapUv - 0.5 ) * vec2( ${TW}.0, ${TH}.0 )`;
+    const bent = (tilt: string) => (f: string) => f.replace("#include <common>", `#include <common>\n${ON_BALL}`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        vec2 pAt = ${p}; vec3 nAt = normalize( vBall ); float dAt = fromVisor( pAt );
+        normal = normalize( normalMatrix * ( nAt + outward( nAt, pAt ) * ( ${tilt} ) ) );`)
+      // the small lamps of the scene leave no hot dot on it: it mirrors the studio's soft boxes, and nothing else
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.0;");
+    // the rim is a rounded bead: its inner side leans in to the glass, its outer side out to the shell
+    straighten(rim.material, "vAlphaMapUv", bent(`( clamp( dAt / ${RIM}.0, 0.0, 1.0 ) - 0.5 ) * 1.7`));
+    // the glass is ground round at its edge
+    straighten(visor.material, "vAlphaMapUv", (f) => bent("0.7 * smoothstep( -30.0, 0.0, dAt )")(f)
+      .replace("#include <clearcoat_normal_fragment_maps>", "#include <clearcoat_normal_fragment_maps>\nclearcoatNormal = normal;")
+      .replace("reflectedLight.directSpecular *= 0.0;", "reflectedLight.directSpecular *= 0.0;\nclearcoatSpecularDirect *= 0.0;"));
+    // the eyes are lamps behind that glass: a little less bright toward their edges, and a breath of their light in the glass round them
+    straighten(eyes.material, "vMapUv", (f) => f.replace("#include <map_fragment>", `
+      float lampAt = texture2D( map, vMapUv ).r;
+      float round1 = texture2D( map, vMapUv, 4.4 ).r;
+      diffuseColor.rgb *= lampAt * ( 0.7 + 0.34 * smoothstep( 0.25, 0.95, round1 ) ) + ( 1.0 - lampAt ) * 0.1 * round1;`));
+    // the shell: grain, a clear coat over it, and the soft shade where it goes down to the visor
+    straighten(body.material, "", (f) => f.replace("#include <common>", `#include <common>\nuniform float uBend;\n${ON_BALL}\n${GRAIN}`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        vec3 nAt = normalize( vBall );
+        float dotAt = length( fwidth( vBall ) );
+        vec4 fine = grain( nAt * 44.0 + 7.0 ), coarse = grain( nAt * 15.0 + 3.0 ), wide1 = grain( nAt * 3.1 + 1.0 );
+        float seeFine = 1.0 - smoothstep( 0.25, 0.8, dotAt * 44.0 ), seeCoarse = 1.0 - smoothstep( 0.25, 0.8, dotAt * 15.0 );
+        roughnessFactor = clamp( roughnessFactor + ( fine.w - 0.5 ) * 0.22 * seeFine + ( wide1.w - 0.5 ) * 0.16, 0.05, 1.0 );`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        vec3 slope = fine.xyz * 0.07 * seeFine + coarse.xyz * 0.012 * seeCoarse;
+        normal = normalize( normalMatrix * ( nAt - ( slope - nAt * dot( slope, nAt ) ) ) );`)
+      .replace("#include <opaque_fragment>", `
+        float lon = atan( nAt.x, max( nAt.z, 1e-4 ) );
+        vec2 pAt = vec2( lon * ${PX.toFixed(2)}, ( asin( clamp( nAt.y, -1.0, 1.0 ) ) - ${((LAT0 + LAT1) / 2).toFixed(4)} ) * ${PX.toFixed(2)} + uBend * ${TH}.0 * ( 1.0 - cos( lon ) ) );
+        float downAt = nAt.z > 0.0 ? max( fromVisor( pAt ) - ${RIM}.0, 0.0 ) : 200.0;
+        outgoingLight *= ( 1.0 - 0.42 * exp( - downAt / 7.0 ) ) * ( 1.0 - 0.16 * exp( - downAt / 30.0 ) );
+        outgoingLight *= 1.0 + ( fine.w - 0.5 ) * 0.07 * seeFine + ( coarse.w - 0.5 ) * 0.04 * seeCoarse;
+        #include <opaque_fragment>`));
+  }
 
   const light = new THREE.PointLight(look ? look.lightColor : ICE, 1, 5.5, 1.6);
   group.add(light);
 
   const haloCanvas = document.createElement("canvas");
   haloCanvas.width = haloCanvas.height = 128;
-  const hg = haloCanvas.getContext("2d")!;
+  const hg = haloCanvas.getContext("2d", { willReadFrequently: true })!;
   const grd = hg.createRadialGradient(64, 64, 0, 64, 64, 64);
   grd.addColorStop(0, "rgba(255,255,255,0.9)"); grd.addColorStop(0.3, "rgba(255,255,255,0.28)"); grd.addColorStop(1, "rgba(255,255,255,0)");
   hg.fillStyle = grd; hg.fillRect(0, 0, 128, 128);

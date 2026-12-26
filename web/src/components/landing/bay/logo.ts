@@ -49,7 +49,7 @@ function faces(cy: number): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   const k = DRAWN / (W.width + ROOM * 2);
   canvas.width = DRAWN; canvas.height = Math.ceil((W.height + ROOM * 2) * k);
-  const g = canvas.getContext("2d")!;
+  const g = canvas.getContext("2d", { willReadFrequently: true })!;
   g.fillStyle = "#000"; g.fillRect(0, 0, canvas.width, canvas.height);
   g.setTransform(k, 0, 0, -k, ROOM * k, canvas.height / 2 + cy * k);
   g.fillStyle = "#fff"; g.fill(new Path2D(W.letters));

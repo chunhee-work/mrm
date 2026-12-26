@@ -143,6 +143,8 @@ export const floorShader = (mirror: boolean) => `
     float turn = abs( atan( round1.x, round1.y ) ) / 3.14159265;
     float green = uSweep > 0.001 ? 1.0 - smoothstep( uSweep - 0.12, uSweep, turn ) : 0.0;
     col += mix( uRing, uDone, green ) * line;
+    // and the green lies softly on the floor on both sides of its line
+    col += uDone * green * ( 0.16 * exp( - sq( ( r - uR ) / 0.13 ) ) + 0.05 * exp( - sq( ( r - uR ) / 0.42 ) ) );
 
     // far out the floor is the wall
     col = mix( col, backdrop( ray ), smoothstep( uEnds.x, uEnds.y, r ) );

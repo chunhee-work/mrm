@@ -234,6 +234,7 @@ export default function Journey({ c, cta, href }: { c: JourneyCopy; cta: string;
       const near = Math.round(clamp01(at) * 4);
       stay(at < 1.05 ? near / 4 : at);
       paint(STOPS[near]);
+      left.current = { at: at < 1.05 ? near / 4 : at, into }; // if there is no room to be had after the turn, the stills begin here
       setMode("boot");
       setStop(near);
       setTurns((n) => n + 1);
@@ -526,10 +527,10 @@ function StepText({ n, word, line }: { n: number; word: string; line: string[] }
 }
 
 /** The ending: the logo, the last word, and the way in. Centred, with the finished car facing you under it. */
-function EndText({ word, line, cta, href, oRef, live = false }: { word: string; line: string[]; cta: string; href: string; oRef?: React.Ref<SVGGElement>; /** the 3D room is drawing the logo: keep its place and its name, not its picture */ live?: boolean }) {
+function EndText({ word, line, cta, href, oRef, live = false }: { word: string; line: string[]; cta: string; href: string; oRef?: React.Ref<SVGGElement>; /** the 3D room is drawing the logo: keep its place and its name, not its picture. It goes only once the room has faded in, or the word would be gone for a moment */ live?: boolean }) {
   return (
     <>
-      <Wordmark className={`mx-auto block h-[var(--logo)] w-auto text-fg ${live ? "opacity-0" : ""}`} oRef={oRef} />
+      <Wordmark className={`mx-auto block h-[var(--logo)] w-auto text-fg ${live ? "opacity-0 transition-opacity delay-700 duration-0" : ""}`} oRef={oRef} />
       <h2 data-bit="" className="kicker mt-5 flex items-center justify-center gap-2 wide:mt-[min(28px,3.4svh)]">
         <svg className="text-go" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 10.8l4.2 4.2 8.8-10" /></svg>
         {word}

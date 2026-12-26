@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { appOriginFor } from "@/lib/hosts";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import type { HomeCopy } from "@/lib/home-copy";
 import InView from "@/components/in-view";
 import { IconApprove, IconCells, IconKey, IconShield, Tick } from "@/components/icons";
@@ -36,62 +36,34 @@ export function GoLink({ href, children }: { href: string; children: string }) {
   );
 }
 
-/** One way to do a case: its name, its time in big figures, and that time as a bar on a track that is 20 minutes long. */
-function Time({ label, value, unit, tone, bar, note }: { label: string; value: string; unit: string; tone: { label: string; value: string }; bar: ReactNode; note?: ReactNode }) {
-  return (
-    <div>
-      <dt className={`text-[17px] font-semibold tracking-[-0.022em] first-letter:uppercase ${tone.label}`}>{label}</dt>
-      <dd className={`mt-0.5 ${tone.value}`}>
-        {/* pulled left a little: big figures carry more air at their side than the small label above them */}
-        <span className="-ml-[0.045em] font-display text-[clamp(64px,7.4vw,104px)] font-semibold leading-none tracking-[-0.015em]">{value}</span>
-        <span className="font-display text-[28px] font-semibold"> {unit}</span>
-      </dd>
-      <dd className="relative isolate mt-4 flex h-3 overflow-hidden rounded-full bg-hairsoft lg:mt-5" aria-hidden="true">
-        {bar}
-        <span className="track-lid absolute inset-0 bg-hairsoft" />
-      </dd>
-      {note}
-    </div>
-  );
-}
-
-/** Time per case, drawn to scale, and the batch it was measured on. Both bars fill together at one speed: a second is ten minutes. */
+/** Time per case: the figure, and those minutes as one bar, the first of them marked as the reader's. Beside it, one tick: it is quick. */
 export function Proof({ c }: { c: C["time"] }) {
   return (
     <section id="after-journey" aria-labelledby="proof-h" className="phrases stage-wrap -scroll-mt-[84px] pt-14 lg:pt-[90px]">
       <h2 id="proof-h" className={HEAD}>{c.title}</h2>
       <div className="mt-6 grid gap-5 lg:mt-9 lg:grid-cols-3">
         <InView className={`${HOME} lg:col-span-2`}>
-          <dl className="grid gap-10 lg:gap-12">
-            <Time
-              label={c.handLabel} value={c.handValue} unit={c.unit} tone={{ label: "text-mute", value: "text-[#86868b]" }}
-              // 0 to 15 solid, 15 to 20 lighter: "15 to 20"
-              bar={<><span className="w-3/4 bg-[#86868b]" /><span className="w-1/4 bg-[#c7c7cc]" /></>}
-            />
-            <Time
-              label={c.autoLabel} value={c.autoValue} unit={c.unit} tone={{ label: "text-fg", value: "text-fg" }}
-              // 5 of the 20 minutes; the first of them is the user's
-              bar={<span className="flex w-1/4 overflow-hidden rounded-full"><span className="w-1/5 bg-amber" /><span className="flex-1 bg-fg" /></span>}
-              note={
-                <dd className="mt-4 flex items-center gap-2.5 text-[17px] tracking-[-0.022em]">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber" aria-hidden="true" />
-                  {c.yours}
-                </dd>
-              }
-            />
+          <dl>
+            <dt className="text-[17px] font-semibold tracking-[-0.022em] first-letter:uppercase">{c.autoLabel}</dt>
+            <dd className="mt-0.5">
+              {/* pulled left a little: big figures carry more air at their side than the small label above them */}
+              <span className="-ml-[0.045em] font-display text-[clamp(88px,10vw,144px)] font-semibold leading-none tracking-[-0.015em]">{c.autoValue}</span>
+              <span className="font-display text-[28px] font-semibold"> {c.unit}</span>
+            </dd>
+            {/* five minutes; the first of them is the reader's */}
+            <dd className="relative isolate mt-4 flex h-3 overflow-hidden rounded-full bg-hairsoft lg:mt-5" aria-hidden="true">
+              <span className="w-1/5 bg-amber" /><span className="flex-1 bg-fg" />
+              <span className="track-lid absolute inset-0 bg-hairsoft" />
+            </dd>
+            <dd className="mt-4 flex items-center gap-2.5 text-[17px] tracking-[-0.022em]">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber" aria-hidden="true" />
+              {c.yours}
+            </dd>
           </dl>
         </InView>
-        <InView className={`${HOME} flex flex-col justify-between gap-10 sm:max-lg:flex-row sm:max-lg:items-center`}>
-          {/* twelve cases, done one after another */}
-          <div className="grid w-max shrink-0 grid-cols-4 gap-3" aria-hidden="true">
-            {Array.from({ length: 12 }, (_, i) => (
-              <span key={i} className="relative h-7 w-7 rounded-full bg-hairsoft">
-                <span className="lit absolute inset-0 grid place-items-center rounded-full bg-go text-white" style={css({ "--w": `${300 + i * 110}ms` })}><Tick className="h-5 w-5 [stroke-linecap:round] [stroke-linejoin:round]" /></span>
-              </span>
-            ))}
-          </div>
-          {/* a number stays on the line of the word it counts */}
-          <p className="max-w-[24ch] text-balance font-display text-[24px] font-semibold leading-[1.2]">{c.proof.replace(/(\d) /g, "$1\u00a0")}</p>
+        <InView className={`${HOME} flex flex-col justify-between gap-10 sm:max-lg:flex-row-reverse sm:max-lg:items-center`}>
+          <span className="lit grid h-20 w-20 shrink-0 place-items-center rounded-full bg-go text-white lg:h-24 lg:w-24" style={css({ "--w": "300ms" })} aria-hidden="true"><Tick className="h-3/5 w-3/5 [stroke-linecap:round] [stroke-linejoin:round]" draw /></span>
+          <p className="max-w-[24ch] text-balance font-display text-[24px] font-semibold leading-[1.2]">{c.proof}</p>
         </InView>
       </div>
     </section>
