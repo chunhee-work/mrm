@@ -92,4 +92,39 @@ describe('reportpar', { concurrency: 8 }, () => {
     assert.ok(r.lines.includes(`${r.plate}: filled (dry)`), r.note);
     assert.equal(r.c.posts.length, 0, r.note);
   });
+  // 2026-12-26: TBR2682 / BPL9459 / CBL3758: Etiqa says "Head to Rear Collision", the pink filler took the first line "Accdt @ Traffic Light Junction"
+  for (const [asked, kept] of [['Collision- Head to Rear', 'Head to Rear Collision'], ['Collision- Head to Side', 'Head to Side Collision'], ['Collision- Chain Collision', 'Chain Collision'], ['Collision- Head on collision', 'Head On Collision']])
+    test(`Etiqa's own words: "${asked}" -> "${kept}"`, async () => {
+      const r = await run({ losses: ['Accdt @ Traffic Light Junction', 'Chain Collision', 'Head On Collision', 'Head to Rear Collision', 'Head to Side Collision'] }, 'save', { lossDescCat: asked });
+      OK(r); assert.equal(r.c.saved.ddlbLossDesc, kept, r.note); assert.equal(r.c.saved.mleLossDesc, kept, r.note);
+      assert.ok(!r.out.includes('CHECK BY HAND: cause of loss'), r.note);
+    });
+  test('the usual words still win on the usual list', async () => {
+    const r = await run({ losses: ['Collision- Head to Rear (Insured Hit TP)', 'Collision- Head to Rear (TP Hit Insured)', 'Collision- Head to Side'] }, 'save', { lossDescCat: 'Collision- Head to Rear' });
+    OK(r); assert.equal(r.c.saved.ddlbLossDesc, 'Collision- Head to Rear (Insured Hit TP)', r.note);
+  });
+  // TAV9292: a lorry on an insurer without "Commercial Vehicle" was saved as "Private Vehicle"
+  test('Commercial Vehicle on a list that only has Lorry -> Lorry', async () => {
+    const r = await run({ colls: ['Bus', 'Lorry', 'Private Vehicle'] }, 'save', { collType: 'Commercial Vehicle' });
+    OK(r); assert.equal(r.c.saved.ddlbCollType, 'Lorry', r.note);
+  });
+  test('Commercial Vehicle where the list has it', async () => {
+    const r = await run({ colls: ['Commercial Vehicle', 'Lorry', 'Private Vehicle'] }, 'save', { collType: 'Commercial Vehicle' });
+    OK(r); assert.equal(r.c.saved.ddlbCollType, 'Commercial Vehicle', r.note);
+  });
+  test('a collision type the list does not have is said, never silent', async () => {
+    const r = await run({ colls: ['Private Vehicle'] }, 'save', { collType: 'Motor Cycle' });
+    assert.ok(r.out.includes('CHECK BY HAND: collision type'), r.note);
+  });
+  // setloss.mjs: only the collision type and the cause of loss of a saved report
+  const loss = async (o, coll, want, mode = 'save') => {
+    const id = String(++seq); cases[id] = newRepCase({ init: 100, colls: ['Lorry', 'Private Vehicle'], losses: ['Accdt @ Traffic Light Junction', 'Head to Side Collision'], ...o });
+    const r = await f.run('setloss.mjs', [id, '1', 'sess.txt', coll, want, ...(mode ? [mode] : [])]); return { ...r, c: cases[id] };
+  };
+  test('setloss: a loss description the list lacks is never saved', async () => {
+    const r = await loss({}, 'Lorry', 'Head to Moon'); assert.equal(r.c.posts.length, 0, r.out + r.err); assert.match(r.out, /RESULT STOP not saved: no such/);
+  });
+  test('setloss: without "save" nothing is posted', async () => {
+    const r = await loss({}, 'Lorry', 'Head to Side Collision', ''); assert.equal(r.c.posts.length, 0); assert.match(r.out, /dry run/);
+  });
 });
