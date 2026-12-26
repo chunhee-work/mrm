@@ -164,8 +164,8 @@ export default function AuthScene() {
 
   return (
     <div ref={box} className="auth-scene" data-live={live || undefined} aria-hidden="true">
-      <img className="auth-scene-ink" src="/landing/bay-2.jpg" alt="" draggable={false} />
-      <img className="auth-scene-bot" src="/landing/bay-2.jpg" alt="" draggable={false} />
+      <img className="auth-scene-ink" src="/landing/auth.jpg" alt="" draggable={false} />
+      <img className="auth-scene-bot" src="/landing/auth.jpg" alt="" draggable={false} />
       <canvas ref={canvas} className="auth-scene-ink auth-scene-live" />
     </div>
   );

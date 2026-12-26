@@ -17,7 +17,7 @@ export const TODO: TodoGroup[] = [
       { id: "company", who: "you", title: "Send the real company name, registration number and address", note: "The site still holds placeholders, hidden on the live site. The law wants them shown before real payments are taken." },
       { id: "controller", who: "you", title: "Settle who is responsible for claimant data", note: "The Privacy notice says the adjusting firm decides. It may really be the insurer. A question for the lawyer." },
       { id: "overseas", who: "you", title: "Check consent for data going overseas", note: "Claim files go to AI and hosting outside Malaysia. This is disclosed, but customers may need their insurers' consent." },
-      { id: "speed-proof", who: "you", title: "Keep proof for the speed claims", note: "\"12 cases in 60 minutes\" needs a record that shows it really happened." },
+      { id: "speed-proof", who: "you", title: "Keep proof for the speed claims", note: "\"About 5 minutes a case\" needs a record that shows it really happened." },
       { id: "service-tax", who: "you", title: "Ask an accountant about service tax", note: "Whether it applies to the credit packs, and from what turnover." },
     ],
   },

@@ -12,7 +12,7 @@ const SAVED: Record<Lang, string> = {
 };
 const SHORT: Record<Lang, string> = {
   en: "Your Merimen password is stored encrypted and used only to sign in for you.",
-  zh: "你的 Merimen 密码会加密保存，只用于替你登录。",
+  zh: "你的 Merimen\u00a0密码\u200b会加密保存，只用于替你登录。", // a narrow card breaks after 密码, not behind Merimen
   ms: "Kata laluan Merimen anda disimpan secara tersulit dan hanya digunakan untuk log masuk untuk anda.",
 };
 const FAQ: Record<Lang, string> = {

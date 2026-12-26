@@ -3,34 +3,40 @@
 @tailwind utilities;
 
 /* ───────────────────────── colour tokens ───────────────────────── */
-/* Night Bay: the landing and the public site. */
+/* The dark stage: the landing page's 3D room and the words on it. Black, white and two greys (docs/brand-guide.md). */
 :root {
-  --c-bay: 7 9 12; /* #07090C */
-  --c-panel: 14 18 23; /* #0E1217 */
-  --c-panel2: 21 26 33; /* #151A21 */
-  --c-hair: 34 41 51; /* #222933 */
-  --c-hair2: 47 56 68; /* #2F3844 */
-  --c-hairsoft: 23 28 36; /* #171C24 */
-  --c-fg: 238 242 246; /* #EEF2F6 */
-  --c-mute: 138 148 163; /* #8A94A3 */
-  --c-ice: 191 233 255; /* #BFE9FF */
-  --c-icehi: 255 255 255; /* #FFFFFF */
-  --c-icetint: 15 26 34; /* #0F1A22 */
-  --c-scan: 191 233 255; /* #BFE9FF */
+  --c-bay: 0 0 0; /* #000000: the room */
+  --c-panel: 29 29 31; /* #1D1D1F */
+  --c-panel2: 44 44 46; /* #2C2C2E: hover, wells */
+  --c-rowhover: 44 44 46; /* a list line under the pointer */
+  --c-hair: 45 45 47; /* #2D2D2F */
+  --c-hair2: 110 110 115; /* #6E6E73: input outlines, inactive marks */
+  --c-hairsoft: 45 45 47; /* #2D2D2F */
+  --c-fg: 255 255 255; /* #FFFFFF */
+  --c-mute: 161 161 166; /* #A1A1A6 */
+  --c-ice: 255 255 255; /* #FFFFFF: filled buttons, focus */
+  --c-icehi: 232 232 237; /* #E8E8ED: a white button under the pointer */
+  --c-icetint: 29 29 31; /* #1D1D1F: quiet fill */
+  --c-band: 29 29 31;
+  --c-onice: 29 29 31; /* #1D1D1F: text on a white button */
+  --c-link: 41 151 255; /* #2997FF: inline links */
+  --c-scan: 41 151 255;
   --c-amber: 255 176 32; /* #FFB020 */
   --c-ambertint: 42 30 8; /* #2A1E08 */
   --c-go: 61 220 151; /* #3DDC97 */
   --c-gotint: 12 34 25; /* #0C2219 */
-  --c-onice: 7 9 12; /* text on a primary button: the room */
-  --c-link: 191 233 255;
-  --c-band: 21 26 33;
-  --c-rowhover: 21 26 33; /* a list line under the pointer */
-  --btn-r: 3px; /* the night landing keeps its square-cut buttons */
+  --btn-r: 9999px; /* brand guide: pill buttons */
   --logo-eye: #ffffff;
+  /* the public top bar: the 3D shows through it a little; its opened menu is solid */
+  --bar: rgb(0 0 0 / 0.72);
+  --bar-open: #161617;
+  --bar-edge: transparent;
 }
 /* The white working set: the signed-in app and the account pages wrap themselves in .theme-light.
-   :has() lifts it to the document, so the canvas behind the page (overscroll, scrollbars) is white too. */
+   :has() lifts it to the document, so the canvas behind the page (overscroll, scrollbars) is white too.
+   .light-part is the same set for one part of a dark page (the landing page under its 3D stage): the document stays dark. */
 .theme-light,
+.light-part,
 :root:has(.theme-light) {
   /* Brand guide (docs/brand-guide.md, owner 2026-11-29): a white gallery. */
   --c-bay: 245 245 247; /* #F5F5F7 Studio Mist: page band behind white cards */
@@ -54,6 +60,9 @@
   --c-go: 8 116 75; /* #08744B: white text on it 5.4:1 (#0C8A5B was 4.1:1, under the 4.5:1 minimum) */
   --c-gotint: 227 247 238; /* #E3F7EE */
   --btn-r: 9999px; /* brand guide: pill buttons */
+  --bar: rgb(250 250 252 / 0.8);
+  --bar-open: #fafafc; /* Paper Frost */
+  --bar-edge: rgb(230 230 232); /* Control Gray */
   color-scheme: light;
 }
 
@@ -103,36 +112,38 @@
     line-height: 1.2;
   }
   :lang(zh-CN) .display, :lang(zh-CN) .display-2 { line-height: 1.12; letter-spacing: 0; }
-  /* The landing journey's lettering: the wordmark's own face, in sentence case, a light line over a heavy one. */
-  .jd {
-    font-family: theme(fontFamily.brand);
-    font-weight: 600;
-    letter-spacing: -0.028em;
-    line-height: 1.02;
-    color: theme(colors.fg);
+  /* The public pages' big type (brand guide: SF Pro Display, 600). On the 3D stage the size follows the window's width and
+     height, so a block of words stays inside its place beside the picture. Malay runs longer: it is set a step smaller. */
+  .kicker { font-family: theme(fontFamily.display); font-weight: 600; font-size: 17px; line-height: 1.2; letter-spacing: 0.011em; }
+  .hero-line { font-family: theme(fontFamily.display); font-weight: 600; font-size: clamp(44px, 12.6vw, 56px); line-height: 1.05; letter-spacing: -0.015em; }
+  .hero-sub { font-size: 19px; line-height: 1.35; }
+  .statement { font-family: theme(fontFamily.display); font-weight: 600; font-size: clamp(28px, 8.2vw, 40px); line-height: 1.07; letter-spacing: -0.01em; }
+  .page-title { font-family: theme(fontFamily.display); font-weight: 600; font-size: clamp(40px, 5.55vw, 80px); line-height: 1.05; letter-spacing: -0.015em; }
+  :lang(zh-CN) .hero-line, :lang(zh-CN) .statement, :lang(zh-CN) .page-title { line-height: 1.12; letter-spacing: 0; }
+  /* a centred Chinese line ends in a mark that is mostly empty space: pushed right by half of that, its words stand in the middle */
+  :lang(zh-CN) .hero-line { text-indent: 0.45em; }
+  :lang(ms) .hero-line { font-size: clamp(38px, 10.8vw, 48px); }
+  :lang(ms) .hero-sub { font-size: 17px; }
+  :lang(ms) .statement { font-size: clamp(26px, 7.6vw, 37px); }
+  /* a wide screen, or a phone held sideways */
+  @media (min-width: 768px), (min-aspect-ratio: 3/2) {
+    .kicker { font-size: clamp(17px, 1.46vw, 21px); }
+    .hero-line { font-size: clamp(min(44px, 9.9svh), min(5.55vw, 9.9svh), 80px); }
+    .hero-sub, :lang(ms) .hero-sub { font-size: 21px; }
+    .statement { font-size: clamp(19px, min(3.4vw, 7svh), 56px); }
+    :lang(ms) .hero-line { font-size: clamp(min(40px, 9svh), min(4.9vw, 9svh), 70px); }
+    :lang(ms) .statement { font-size: clamp(18px, min(3.1vw, 6.5svh), 52px); }
   }
-  .jd-thin { font-weight: 300; color: rgba(238, 242, 246, 0.86); }
-  /* brushed steel with a breath of the scan light in it: the same tones as the car's paint */
-  .jd-steel {
-    background: linear-gradient(180deg, #ffffff 8%, #d9e6ef 46%, #9fb9c9 78%, #c6e6f7 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  @media (max-height: 480px) { .kicker, .hero-sub, :lang(ms) .hero-sub { font-size: 17px; } }
+  /* a tablet held upright: the picture leaves room above it for bigger words */
+  @media (min-width: 768px) and (orientation: portrait) {
+    .hero-line { font-size: min(8vw, 80px); }
+    .statement { font-size: clamp(38px, 4.8vw, 56px); }
+    :lang(ms) .hero-line { font-size: min(7vw, 70px); }
+    :lang(ms) .statement { font-size: clamp(35px, 4.4vw, 52px); }
   }
-  .jd-go .jd-steel { background: linear-gradient(180deg, #eafff5 6%, #7fe9bd 48%, #3ddc97 100%); -webkit-background-clip: text; background-clip: text; }
-  /* the ending's stamp: small, widely spaced; the padding puts back the space the last letter trails, so it stays centred */
-  .jd-tag { font-weight: 600; letter-spacing: 0.34em; text-transform: uppercase; }
-  .jd-tag-word { padding-left: 0.34em; }
-  :lang(zh-CN) .jd-tag { letter-spacing: 0.5em; }
-  :lang(zh-CN) .jd-tag-word { padding-left: 0.5em; }
-  .jd-slot { display: inline-block; overflow: hidden; padding: 0.1em 0.02em 0.12em; margin: -0.1em -0.02em -0.12em; vertical-align: bottom; }
-  .jd-num { font-family: theme(fontFamily.brand); font-weight: 200; line-height: 0.8; font-variant-numeric: lining-nums; }
-  .jd-num-line { color: transparent; -webkit-text-stroke: 1.5px rgba(191, 233, 255, 0.75); }
-  .jd-num-fill { background: linear-gradient(180deg, #ffffff 0%, #bfe9ff 70%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  :lang(zh-CN) .jd { line-height: 1.14; letter-spacing: 0.02em; font-weight: 500; }
-  /* Malay's first line is half as long again: a size down, so it stays clear of the car */
-  :lang(ms) .jd-hero { font-size: clamp(2.3rem, 10.4vw, 3.8rem); }
-  @media (min-width: 768px) { :lang(ms) .jd-hero { font-size: clamp(3.1rem, 5.3vw, 6.2rem); } }
+  /* short public copy: in Chinese a line breaks after a mark or a space, never inside a word (a piece longer than the line still may) */
+  .phrases:lang(zh-CN) { word-break: keep-all; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums lining-nums; }
   .note {
     font-family: theme(fontFamily.mono);
@@ -143,18 +154,17 @@
   }
 
   .wrap { @apply mx-auto w-full max-w-sheet px-4 sm:px-8 lg:px-10; }
+  /* the landing page's own margin: bar, words on the stage, cards and footer all start on the same line, 4.5% in */
+  .stage-wrap { width: 100%; max-width: 2400px; margin-inline: auto; padding-inline: max(20px, 4.5vw); }
 
   /* buttons */
   .btn-primary {
     @apply inline-flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-[var(--btn-r)] bg-ice px-6 text-[15px] font-medium text-onice transition-colors duration-150 hover:bg-icehi;
   }
-  /* the one way in on the landing page: lit from above like the car's paint, with a soft spill of the scan light under it */
-  .btn-hero {
-    @apply inline-flex h-14 items-center justify-center gap-3 whitespace-nowrap rounded-[var(--btn-r)] px-8 text-[16px] font-semibold text-onice transition-[filter,transform] duration-200;
-    background: linear-gradient(180deg, #f6fcff 0%, #bfe9ff 58%, #a3d3ec 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(191, 233, 255, 0.35), 0 18px 44px -18px rgba(191, 233, 255, 0.55);
+  /* the public pages' button: a flat pill, 44px tall; white on the dark stage, ink on light */
+  .btn-pill {
+    @apply inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full bg-ice px-[22px] text-[17px] text-onice transition-colors duration-150 hover:bg-icehi;
   }
-  .btn-hero:hover { filter: brightness(1.08); transform: translateY(-1px); }
   .btn-line {
     @apply inline-flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-[var(--btn-r)] border border-hair2 px-6 text-[15px] font-medium text-fg transition-colors duration-150 hover:border-fg;
   }
@@ -162,21 +172,11 @@
     @apply inline-flex h-12 items-center gap-2 whitespace-nowrap text-[16px] font-medium text-link underline decoration-transparent decoration-1 underline-offset-[6px] transition-colors duration-150 hover:decoration-link;
   }
 
-  /* section divider: a hairline that brightens toward the middle, like the floor seam of the bay */
-  .reg-rule { height: 1px; background: linear-gradient(90deg, transparent, theme(colors.hair) 12%, theme(colors.hair2) 50%, theme(colors.hair) 88%, transparent); }
+  /* section divider: a hairline */
+  .reg-rule { height: 1px; background: theme(colors.hair); }
 
-  /* the scan light resting on the top edge of a panel */
-  .scan-edge {
-    pointer-events: none;
-    position: absolute;
-    left: -1px;
-    right: -1px;
-    top: -1px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, theme(colors.scan) 18%, theme(colors.scan) 82%, transparent);
-    box-shadow: 0 0 14px 0 rgb(var(--c-scan) / 0.55);
-    border-radius: 1px;
-  }
+  /* the old scan light on a panel's edge. Brand guide: no glow lines. Pages that still hold the span show nothing. */
+  .scan-edge { display: none; }
 
   /* ── forms (auth pages, new case) ── */
   .field { @apply grid gap-2; }
@@ -200,33 +200,66 @@
   .card { @apply rounded-[28px] bg-panel p-7; }
 
   /* ── the white working set: what a dark room does with light, a white page does with shadow ── */
-  /* the landing sections also show on the white info pages: an outline number that reads on white */
-  .theme-light .jd-num-line { -webkit-text-stroke-color: rgb(var(--c-hair2)); }
-  .theme-light .jd-num-fill { background: none; color: theme(colors.fg); }
-  /* the night landing keeps its ice outline button */
-  :root:not(:has(.theme-light)) .btn-line { border-color: theme(colors.ice); color: theme(colors.ice); }
-  .theme-light .scan-edge { display: none; } /* brand guide: no glow lines on white */
-  .theme-light .reg-rule { background: theme(colors.hair); }
   .theme-light .sheet { box-shadow: none; }
   .theme-light .menu { box-shadow: 0 0 0 1px rgb(230 230 232), 0 12px 32px -12px rgb(0 0 0 / 0.12); }
   .menu { box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.8); }
 }
 
 /* ───────────────────────── landing ───────────────────────── */
-/* light bars and pips: lit when scrolled into view (see components/in-view.tsx) */
-.lightbar { width: var(--to); }
+/* things that play once when scrolled into view (components/in-view.tsx): bars fill from the left, marks light up, ticks draw.
+   Without scripts or with reduced motion they are simply there. */
+/* a bar fills because the empty track lying over it slides away to the right: two bars side by side fill at one speed, like one clock */
+.track-lid { transform: translateX(101%); }
 @media (prefers-reduced-motion: no-preference) {
-  .armed .lightbar { width: 0; }
-  .armed.inview .lightbar { width: var(--to); transition: width var(--t, 1s) cubic-bezier(0.2, 0.7, 0.2, 1) var(--w, 0s); }
-  .armed .pip { opacity: 0.15; }
-  .armed.inview .pip { opacity: 1; transition: opacity 0.2s linear var(--w, 0s); }
+  .armed .track-lid { transform: none; }
+  .armed.inview .track-lid { transform: translateX(101%); transition: transform 2s linear 0.2s; }
+  .armed .lit { opacity: 0; }
+  .armed.inview .lit { opacity: 1; transition: opacity 0.25s ease-out var(--w, 0s); }
   .armed .draw { stroke-dasharray: 1; stroke-dashoffset: 1; }
   .armed.inview .draw { stroke-dashoffset: 0; transition: stroke-dashoffset 0.32s ease-out var(--w, 0s); }
-  .scroll-hint { animation: hint 1.8s ease-in-out infinite; transform-origin: top; }
+  .float { animation: float 2s ease-in-out infinite; }
 }
-/* the logo's visor: see-through at night, filled in on white, so the two white eyes stay lit */
+@keyframes float { 0%, 100% { transform: none; } 50% { transform: translateY(5px); } }
+/* A still picture of the stage, lying exactly where the live scene draws the same thing, so nothing moves when one gives way to the other.
+   The scene's cameras keep a middle frame whole in every window, 16:9 or on a phone 390:844 (--frame), so a picture is as tall as that frame is
+   here, and its middle stands at --x --y of the window. At both sides every picture holds a --wing more of the room (a share of its height, see
+   scripts/landing-posters.mjs), for the windows that are wider than its own; in a window over --most the last one fades into the black.
+   In a row of stills each one fades at its top and foot (--seam), so the five read as one dark room. */
+.poster { position: absolute; inset: 0; display: block; overflow: hidden; container-type: size; }
+.poster img {
+  --frame: calc(390 / 844);
+  --wing: 0.1;
+  --most: 0.9;
+  --x: var(--phone-x);
+  --y: var(--phone-y);
+  --h: min(100cqh, 100cqw / var(--frame));
+  --side: clamp(0px, 100cqw - var(--h) * var(--most), var(--h) * 0.15);
+  --foot: clamp(var(--h) * var(--seam, 0), 100cqh - var(--h), var(--h) * 0.1);
+  position: absolute;
+  left: calc(100cqw * var(--x) + var(--h) * var(--wing) * (2 * var(--x) - 1));
+  top: calc((100cqh - var(--h)) * var(--y));
+  width: auto;
+  max-width: none;
+  height: var(--h);
+  transform: translateX(calc(var(--x) * -100%));
+  mask-image: linear-gradient(90deg, #0000, #000 var(--side), #000 calc(100% - var(--side)), #0000), linear-gradient(#0000, #000 var(--foot), #000 calc(100% - var(--foot)), #0000);
+  mask-composite: intersect;
+}
+@media (min-width: 768px), (min-aspect-ratio: 3/2) { .poster img { --frame: calc(16 / 9); --wing: 0.25; --most: 2.47; --x: var(--wide-x); --y: var(--wide-y); } }
+/* the still version's screens are never lower than 520px: on a phone held sideways the whole of the widest picture has to fit across */
+@media (min-aspect-ratio: 19/10) and (max-height: 519px) { section:not([data-pinned]) .poster img { --frame: 2.27; } }
+/* the light part of the landing page: a sheet with round upper corners. After the pinned stage it starts one screen early, so it slides
+   up over the picture while that still stands; after the still pictures it only overlaps the last one by its corners. */
+.light-sheet { position: relative; z-index: 1; border-radius: 28px 28px 0 0; margin-top: -28px; }
+[data-pinned] + .light-sheet { margin-top: -100svh; }
+/* no scroll anchoring: where the pinned stage gives way to the five still pictures (no graphics card), the browser would hold on to a piece
+   of the page and take it along to another place */
+:root:has(.light-sheet) { overflow-anchor: none; }
+/* once the light part has reached the top bar, the canvas behind the page is light as well (seen when a phone pulls past the end) */
+:root.on-light { background: #f5f5f7; }
+/* the logo's visor: see-through on the dark stage, filled in on white, so the two white eyes stay lit */
 .logo-visor { display: none; }
-.theme-light .logo-visor { display: inline; }
+.theme-light .logo-visor, .light-part .logo-visor { display: inline; }
 /* the logo's eyes blink now and then */
 .logo-eyes { transform-box: fill-box; transform-origin: center; animation: logo-blink 5.4s ease-in-out infinite; }
 @keyframes logo-blink { 0%, 92%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
@@ -263,7 +296,6 @@
   88% { transform: rotate(0deg) translateY(0); }
 }
 @keyframes bot-blink-c { 0%, 76%, 78.5%, 80%, 82.5%, 100% { transform: scaleY(1); } 77.2%, 81.2% { transform: scaleY(0.1); } }
-@keyframes hint { 0% { transform: scaleY(0); opacity: 1; } 60% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
 
 /* ───────────────────────── faq ───────────────────────── */
 .faq summary .pm-v { transition: transform 0.2s ease; transform-origin: center; }
