@@ -56,11 +56,17 @@ async function reportOne(ctx,PLATE){
   const NM='mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))+' adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
   await T('vaCDPOLICESTATION',D.policeStation);const noIpd=!(D.ipdCode&&await SVexact('slePOLICEDCODE',D.ipdCode))?'\n'+PLATE+' REPORT FIELD GUESSED: slePOLICEDCODE (left empty: no PIAM IPD code known for station '+D.policeStation+', pick it with Browse in Merimen)':''; // 2026-12-26: was the first option = BRU01 Brunei on every case
-  await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');await SVwait('ddlbCollType',D.collType||'Private');const lossOK=await SVwait('ddlbLossDesc',D.lossDescCat);
+  await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');
+  // each insurer has its own words (2026-12-26, lossopts.mjs lists them): Etiqa "Head to Rear Collision" for "Collision- Head to Rear" (TBR2682; BPL9459, CBL3758, QCL288
+  // were saved with the first line of the list, "Accdt @ Traffic Light Junction"), Generali "Lorry" for "Commercial Vehicle" (TAV9292 was saved as Private Vehicle)
+  const collRx=/^commercial/i.test(D.collType||'')?'^commercial|^lorry$':(D.collType||'Private'),tail=(/^collision ?- ?(.+?)( collision)?$/i.exec(D.lossDescCat||'')||[])[1];
+  const lossRx=tail?D.lossDescCat+'|^'+tail+' collision$':D.lossDescCat;
+  if(!await SVwait('ddlbCollType',collRx)&&await page.evaluate(()=>!!document.querySelector('select[name=ddlbCollType]')))console.log(PLATE+': CHECK BY HAND: collision type, this insurer has no "'+(D.collType||'Private')+'"');
+  const lossOK=await SVwait('ddlbLossDesc',lossRx);
   // Takaful Malaysia (CDS7190, 2026-12-26): "THIRD PARTY CLAIM COLLISION" offers only "TPPD - Chain Collision", a normal crash is "THIRD PARTY PROPERTY DAMAGE" /
   // "Motor Collision". The pink-field filler took the only option, so a two-car crash was saved as a chain collision.
   if(!lossOK&&D.lossDescCat){const chain=/chain/i.test(D.lossDescCat);const tppd=await page.evaluate(()=>[...((document.querySelector('select[name=ddlbDAMTYPE]')||{}).options||[])].some(o=>/third party property damage/i.test(o.text)));
-   if(tppd&&!chain){PICKS.length=0;await SVwait('ddlbDAMTYPE','third party property damage');await SVwait('ddlbCollType',D.collType||'Private');}
+   if(tppd&&!chain){PICKS.length=0;await SVwait('ddlbDAMTYPE','third party property damage');await SVwait('ddlbCollType',collRx);}
    const got=await SVwait('ddlbLossDesc',chain?'chain collision':'^motor collision$');console.log(PLATE+(got?': cause of loss = '+(chain?'Chain Collision':'THIRD PARTY PROPERTY DAMAGE / Motor Collision')+' (this insurer has no "'+D.lossDescCat+'")':': CHECK BY HAND: cause of loss, this insurer has no "'+D.lossDescCat+'"'));}
   await page.evaluate(()=>{var e=document.querySelector('[name=mleLossDesc]');if(e)e.value='';var a=document.querySelector('[name=AddLD]');if(a)a.click();});await pollUntil(page,()=>!!((document.querySelector('[name=mleLossDesc]')||{}).value),{timeout:1000,settle:100}); // AddLD copies the chosen text in a moment; none = the fallback text below
 

@@ -11,6 +11,25 @@ SC = os.path.join(REPO, "tools", "naming-desk", "sync_check.py")
 row = lambda n, q="1": [n, q, "100.00", "Bent", n, "catalogue", ""]
 
 
+class B22b(unittest.TestCase):
+    CAT = {"cat": [["40@1", "CE5000 [RHF & LHR same] Door Regulator Motor (1)", False], ["40@2", "CE5000 [LHF & RHR same] - as above - (2)", False],
+                   ["40@3", "LFD000 [All] Door Front LH (3)", False], ["40@4", "RFD000 [All] Door Front RH (4)", False]]}
+
+    def test_motor_says_which_door(self):   # W3990A
+        P = {"CP": ["40@2", "40@3"]}; self.assertEqual(side_guard.motor_comments(P, self.CAT), ["Door Regulator Motor"])
+        self.assertEqual(P["cmt"], {"Door Regulator Motor": "Front LH"})
+
+    def test_motor_left_alone(self):
+        for P in ({"CP": ["40@2", "40@3", "40@4"]}, {"CP": ["40@3"]}, {"CP": ["40@2", "40@3"], "cmt": {"Door Regulator Motor#1": "Rear LH"}}):
+            self.assertEqual(side_guard.motor_comments(P, self.CAT), [])
+
+    def test_side_skirt_beside_the_metal_sill(self):   # TBR2682
+        rows = [row("Runningboard Panel Outer LH"), row("Runningboard Panel LH [Accessories]")]
+        self.assertEqual(side_guard.thatcham_extra(rows, ["Runningboard Panel LH"]), ["Runningboard Panel LH [Accessories]"])
+        self.assertEqual(side_guard.thatcham_extra(rows, ["Side Skirt LH"]), [])
+        self.assertEqual(side_guard.thatcham_extra(rows[1:], ["Runningboard Panel LH"]), [])
+
+
 class RearPairs(unittest.TestCase):
     def test_single_hinge_qty1(self):   # QCL288: "Tailgate Hinge LH" qty 1, no comment
         r = side_guard.rear_pairs([row("Tailgate Hinge LH"), row("Bonnet Hinge LH")], {})

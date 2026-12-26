@@ -37,8 +37,8 @@ opts('ddlbFault',['Third Party','Insured']);opts('ddlbDAMTYPE',['Collision','Oth
 PAIRS.forEach(function(p){opts(p[0],Object.keys(STATES));opts(p[1],C.keep?[].concat.apply([],Object.keys(STATES).map(function(k){return STATES[k];})):[]);
   Q(p[0]).addEventListener('change',function(){var st=Q(p[0]).value;if(!C.keep)opts(p[1],[]);setTimeout(function(){opts(p[1],STATES[st]||[]);},C.cityLate);});});
 opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);
-Q('ddlbDAMTYPE').addEventListener('change',function(){opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbCollType',['Private','Commercial']);},C.collLate);});
-Q('ddlbCollType').addEventListener('change',function(){opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbLossDesc',['Hit from rear','Hit from side']);},C.lossLate);});
+Q('ddlbDAMTYPE').addEventListener('change',function(){opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbCollType',C.colls||['Private','Commercial']);},C.collLate);});
+Q('ddlbCollType').addEventListener('change',function(){opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbLossDesc',C.losses||['Hit from rear','Hit from side']);},C.lossLate);});
 Q('AddLD').addEventListener('click',function(){setTimeout(function(){var s=Q('ddlbLossDesc');if(s.value)Q('mleLossDesc').value=s.value;},250);});
 setTimeout(function(){opts('ddlbMGRNAME',['VINCENT KANG','Other Manager']);opts('ddlbADJNAME',['Terrence Chia','Other Adjuster']);
   document.querySelectorAll('input[type=text],textarea').forEach(function(e){e.value='';});},C.init);

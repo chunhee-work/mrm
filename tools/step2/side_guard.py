@@ -161,6 +161,22 @@ def sensor_pairs(P, cat):
     return done
 
 
+def motor_comments(P, cat):
+    """A Door Regulator Motor whose bracket names two doors ("[LHF & RHR same]") always says which door (W3990A 2026-12-26: two rows, no
+    comment). The side of the replaced doors goes in; applyall.mjs / setcmt.mjs take Front / Rear from each row's own bracket. Doors on
+    both sides, or a comment already planned = left alone. A colour / side variant is listed as "- as above -": same code (CE5000)."""
+    C = (cat or {}).get("cat", []); on = [l for v, l, *_ in C if v in P.get("CP", [])]
+    code = {l.split()[0] for _, l, *_ in C if label(l) == "Door Regulator Motor"}
+    if any(k.startswith("Door Regulator Motor") for k in P.get("cmt") or {}) or not any(
+            l.split()[0] in code and re.search(r"\[[^\]]*\b(LH|RH)[FR]\b", l) for l in on):
+        return []
+    sd = {m.group(2) for l in on for m in [re.match(r"Door (Front|Rear) (LH|RH)$", label(l))] if m}
+    if len(sd) != 1:
+        return []
+    P["cmt"] = dict(P.get("cmt") or {}); P["cmt"]["Door Regulator Motor"] = "Front " + sd.pop()
+    return ["Door Regulator Motor"]
+
+
 _NOT_PART = r"(?!\s+(Cover|Bolt|Bush|Pin|Bracket|Rod|Mounting|Cap|Clip))"
 REAR_PAIR = (re.compile(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge\b" + _NOT_PART, re.I),
              re.compile(r"(Boot Lid|Tailgate) (Support Strut|Support|Strut)\b" + _NOT_PART, re.I))
@@ -257,6 +273,10 @@ def thatcham_extra(rows, names, keep=()):
         if m and not any(door_pos(str(n)) == m.group(1).lower() and side(str(n)) in (m.group(2), None)
                          for n in names if not VIEW.search(str(n))):
             out.append(nm)
+        # TBR2682 Axia 2026-12-26: N "Runningboard Panel LH" pulls in the plastic side skirt "[Accessories]" beside the metal sill -> out, no skirt photo
+        m = re.match(r"Runningboard Panel (LH|RH) \[Accessories\]", str(x[0]))
+        if m and any(str(y[0]).startswith(f"Runningboard Panel Outer {m.group(1)}") for y in rows) and not any(re.search(r"skirt|spoiler|accessor", str(n), re.I) for n in names):
+            out.append(str(x[0]).strip())
         if re.match(r"Windscreen Front$|Front Windscreen$|Windscreen$", nm) and not any(
                 re.search(r"windscreen", str(n), re.I) and not re.search(r"rear|washer|wiper", str(n), re.I) for n in names):
             out.append(nm)

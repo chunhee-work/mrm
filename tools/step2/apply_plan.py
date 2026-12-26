@@ -373,6 +373,7 @@ def one(p):
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in labour_rules.doorskins(P,C): print(p,'labour added: R',l,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
+    for l in side_guard.motor_comments(P,C): print(p,'comment',l,P['cmt'][l],'(Front / Rear from the bracket)',flush=True)
     for m in P.get('manual') or []:   # 2026-12-22: Merimen shows one space: another spelling looked like a missing row and was added again
         if len(m)<2: continue
         old,m[1]=str(m[1]),' '.join(str(m[1]).split())
