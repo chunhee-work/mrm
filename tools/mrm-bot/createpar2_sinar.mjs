@@ -23,6 +23,7 @@ async function createOne(ctx,PLATE){
  // review r20: a list filled by AJAX (the model list after the make) may still be loading: wait up to 20 s for the option; 0 = not there
  const SVval=async(n,v)=>{for(let i=0;i<40;i++){const r=await page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return -1;if(![...s.options].some(x=>x.value===String(v)))return 0;s.value=String(v);s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return s.value===String(v)?1:0;},{n,v});if(r===1)return 1;if(r===-1)return 0;await page.waitForTimeout(500);}return 0;};
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
+ const tm={t0:Date.now(),fill:0,go:0,next:0,ask:0};   // seconds per part, for the TIME line (2027-01-01: two rounds took 41 s instead of 11 s and nothing said where)
  const log=[]; let out=false;   // out: the press of Next has begun, a case may exist
  // go: Merimen's login form instead of its page
  const loggedOut=()=>page.evaluate(()=>!document.querySelector('[name=ddlbInsurer]')&&(!!document.querySelector('input[type=password]')||/Not Logged|Please login|Session Timeout|Session not matched/i.test((document.body||{}).innerText||''))).catch(()=>false);
@@ -60,6 +61,7 @@ async function createOne(ctx,PLATE){
    if(!s){last=Date.now();rest=0;await sleep(100);continue;}   // the page is changing under us
    if(dialogs.length!==nd){nd=dialogs.length;last=Date.now();}
    if(s.pressed){oks++;last=Date.now();rest=0;await sleep(100);continue;}
+   if(s.contact)tm.ask=Date.now();
    if(s.contact||s.okAny||way.size>0){last=Date.now();rest=0;}
    else if(s.fresh&&s.ready){if(!rest)rest=Date.now();if(Date.now()-rest>=300)return 'new';}
    else rest=0;
@@ -124,7 +126,8 @@ async function createOne(ctx,PLATE){
   const PF=await page.evaluate(()=>{const e=document.querySelector('[name=slePOLNO]');return e?[e.getAttribute('chkreformat')||'',e.getAttribute('chkresample')||'']:['',''];}); let POL=String(D.atfault.policy||'').replace(/\s+/g,'');
   if(PF[0]&&POL){ const fits=x=>{try{return new RegExp(PF[0]).test(x);}catch(e){return true;}};
     if(!fits(POL)){ const cut=POL.replace(/^[A-Za-z]{2,4}-/,''); if(fits(cut)){POL=cut;log.push('polno='+cut);} else if(GO) throw new Error('policy number '+POL+' is not in the form this insurer takes: '+PF[1].slice(-60)); } }
-  await T('slePOLNO',POL||D.atfault.policy);
+  if(!POL){POL='-';log.push('polno=-');}   // user 2027-01-01 (TBE8338): no at-fault policy number in the documents = "-", never a reason to wait
+  await T('slePOLNO',POL);
   if(D.atfault.isCoverNote){await page.evaluate(()=>{var c=document.querySelector('input[name=siISCOVERNOTE]');if(c&&!c.checked)c.click();});}
   await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); const npOk=await SVval('ddlbNEWPOL','1');
   var insId=D.atfault.ownerNric||D.atfault.driverNric, insName=D.atfault.ownerNric?D.atfault.ownerName:D.atfault.driverName;
@@ -160,6 +163,7 @@ async function createOne(ctx,PLATE){
   await T('sleCURINSCOID',D.insCOID);
   // go: nobody presses Next before every plate is filled and every workshop is right. Branch and model are looked at again after this wait (below).
   const REP=()=>page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value||'');
+  tm.fill=Date.now();
   if(GO){
     const rep=await REP(); tell[PLATE](/^\d+$/.test(rep)&&(!WANT[PLATE]||rep===String(WANT[PLATE]))?'':'rep='+rep);
     const bad=(await Promise.all(filled)).map((x,i)=>x.startsWith('rep=')?PLATES[i]+' '+x:'').filter(Boolean);
@@ -199,7 +203,7 @@ async function createOne(ctx,PLATE){
   const wentOut=async()=>w.started||actReq>0||dialogs.length>0||way.size>0||await page.evaluate(()=>!window.__mrmOld||[...document.querySelectorAll('input,button')].some(e=>(e.value||e.innerText||'').trim()==='OK'&&e.offsetParent!==null)||/Contacting .*for policy/i.test(document.body.innerText||'')).catch(()=>true);
   // The click failed but something shows that the form may be on its way (the page hung while it asked the insurer): not pressed again, the
   // answer is waited for as always, so a case made this way still gets its Manager / Adjuster (without them the worklist never shows it).
-  out=true; if(GO)console.log(PLATE+' SENDING');
+  out=true; tm.go=Date.now(); if(GO)console.log(PLATE+' SENDING');
   let pressed=false;
   if(await page.locator(NEXT).count()>0){
     try{ await page.locator(NEXT).first().click({force:true,timeout:4000,noWaitAfter:true}); pressed=true; }
@@ -208,7 +212,7 @@ async function createOne(ctx,PLATE){
   // A page that is none of those known to follow (Manager page, the form again, the duplicate warning) may still move on by itself: it is
   // believed only after 6 more seconds (the old script looked no earlier than 7 s after Next).
   const landed=async()=>{if(!await pollUntil(page,()=>document.readyState==='complete'&&(/adjclmref|dsp_clmreg/i.test(location.href)||/already an active claim|CONFIRM that this is NOT/i.test(document.body.innerText||'')),{timeout:6000,interval:100,settle:0}))hit(false,'page after Next');};
-  await answer('Next'); await landed();
+  await answer('Next'); tm.next=Date.now(); await landed();
   // DUPLICATE-WARNING confirmation page ("already an active claim within 1 day"): REAL-click the
   // "Next (Enter Details) >>" anchor (MAClk) to proceed, keeping CHKCONFIRM=CONFIRM. (user 2026-08-10 VPP4068) Pressed ONCE.
   if(/act_clmreg|dsp_clmreg/.test(page.url())){
@@ -237,6 +241,7 @@ async function createOne(ctx,PLATE){
   const fresh=(await MSGS().catch(()=>[])).filter(t=>!before.includes(t)).slice(0,6);
   log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
+  if(GO){const x=(a,b)=>((b-a)/1000).toFixed(1);console.log(`TIME ${PLATE} fill ${x(tm.t0,tm.fill)} | waited for the others ${x(tm.fill,tm.go)} | Merimen's answer to Next ${x(tm.go,tm.next)}${tm.ask?' ("Contacting ... for policy" until '+x(tm.go,tm.ask)+')':''} | rest ${x(tm.next,Date.now())}`);}
   await page.close(); return res;
  }catch(e){
   if(pop&&!pop.isClosed())await pop.close().catch(()=>{});   // r8: the Lookup popup too

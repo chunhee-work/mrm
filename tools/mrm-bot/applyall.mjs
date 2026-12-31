@@ -33,20 +33,25 @@ const HDR=`${BASE}fusebox=MTRroot&fuseaction=dsp_clmheader&caseid=${CID}&${SESS}
 let selSaved=false,nextOk=false;const why=[];const t0=Date.now();const lap=s=>console.log(PLATE,s,((Date.now()-t0)/1000).toFixed(1)+'s');
 const SLOW=process.env.SLOW==='1';   // SLOW=1: the old fixed waits everywhere
 const open=async(url,sel)=>{await page.goto(url,{waitUntil:'domcontentloaded'});if(SLOW){await page.waitForTimeout(5000);return;}
-  await page.waitForSelector(sel,{state:'attached',timeout:20000}).catch(()=>{});await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});await page.waitForTimeout(400);};
+  // a page that is fully loaded and still has no `sel` 4 s later will not get it; one that is still loading (Merimen slow) is waited for
+  await page.waitForFunction(s=>{const n=performance.getEntriesByType('navigation')[0];return !!document.querySelector(s)||(document.readyState==='complete'&&n&&n.loadEventEnd>0&&performance.now()-n.loadEventEnd>4000);},sel,{timeout:30000}).catch(()=>{});
+  await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});await page.waitForTimeout(400);};
 // after a Save / Next click: click Thatcham "Apply & Submit" and OK boxes as they show; done when the page that came back has been
 // quiet for `quiet` ms. No navigation at all -> the old fixed time `nonav`.
-const settle=async(n0,{quiet=2500,nonav=7000,max=40000}={})=>{if(SLOW){quiet=6000;nonav=11000;}
+// `land` = a selector of the page Merimen comes back to: when a NEW document (not the one the click was on) is complete and has it, `lq` ms of quiet are enough.
+let onNew=false;const mark=()=>{onNew=false;return page.evaluate(()=>{window.__old=1;}).catch(()=>{});};
+const settle=async(n0,{quiet=2500,nonav=7000,max=40000,land='',lq=600}={})=>{let seenNav=navs;if(SLOW){quiet=6000;nonav=11000;}
   const s0=Date.now();let last=Date.now(),lastApply=0,applied=0;
   while(Date.now()-s0<max){await page.waitForTimeout(350);let s;
-    try{s=(applied<3&&await page.evaluate(PRESS_AS,applied+1))?'apply':await page.evaluate(()=>{const vis=e=>e.offsetParent!==null;
+    try{s=(applied<3&&await page.evaluate(PRESS_AS,applied+1))?'apply':await page.evaluate((land)=>{const vis=e=>e.offsetParent!==null;
       const ok=[...document.querySelectorAll('input,button')].find(e=>/^(OK|Ok)$/.test((e.value||e.innerText||'').trim())&&vis(e));if(ok){ok.click();return 'ok';}
-      return document.readyState;});}catch(e){s='nav';}
+      return document.readyState==='complete'&&land&&!window.__old&&!document.querySelector('[data-mrm-pressed]')&&document.querySelector(land)?'landed':document.readyState;},land);}catch(e){s='nav';}
+    if(navs!==seenNav){seenNav=navs;last=Date.now();}onNew=s==='landed';if(onNew)s='complete';
     if(s==='apply'){lastApply=Date.now();applied++;}
     if(s!=='complete'){last=Date.now();continue;}
-    if(Date.now()-lastApply<6000&&lastApply)continue;
+    if(Date.now()-lastApply<6000&&lastApply&&!onNew)continue;
     const idle=Date.now()-last;
-    if(navs>n0?idle>=quiet:(Date.now()-s0>=nonav&&idle>=quiet))break;}
+    if(navs>n0?idle>=(onNew?Math.min(lq,quiet):quiet):(Date.now()-s0>=nonav&&idle>=quiet))break;}
   return applied;};
 // PR 251: an Apply & Submit still showing after the settle = the Thatcham submit did not go through
 const asShowing=()=>page.evaluate(()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null)).catch(()=>false);
@@ -71,8 +76,8 @@ const state=()=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);const o={};const a
 const clk=rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onclick]')].filter(e=>/MClk/.test(e.getAttribute('onclick'))).find(e=>new RegExp(rx).test((e.value||e.textContent||'').trim()));if(t){t.click();return 1}return 0},rx);
 // one key for a manual row's name, on the page and in the plan: a double or trailing space in the plan looked like a lost row (it was added again)
 const mkey=(s)=>String(s).replace(/\s+/g,' ').trim().toLowerCase();
-const saveDetails=async()=>{const n0=navs;await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
-  await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500});};
+const saveDetails=async()=>{const n0=navs;await mark();await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
+  await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500,land:'[name=PROWCNT]'});};
 let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],notDeleted:[],total:null};
 try{
 // 2026-12-31 (b23 VLE8399 Alphard): a car without a parts catalogue has no part checkboxes at all, only labour and misc (state().n counts the labour boxes then). When the plan has no
@@ -80,19 +85,22 @@ try{
 const BOX=T.CP.length?'input[type=checkbox][name=CP]':'input[type=checkbox][name=CP],input[type=checkbox][name=CL]';
 if(DO_SEL){
 // ---------- 1 Select Parts: tick parts + labour + misc, Save, Thatcham ----------
+// 2027-01-01 (WYP5152): the page came once without any box although the login was fine -> the slow old chain. It is opened once more first.
 await open(SEL,BOX);
 let st=await state();
+if(!st.n){console.log('Select Parts without its boxes ('+await page.evaluate(()=>document.readyState+', '+document.title.slice(0,40)+', '+document.body.innerText.length+' letters').catch(()=>'no page')+') -> opened once more');await open(SEL,BOX);st=await state();}
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 R.before=(st.sel.CP||[]).slice();   // ticked before this run (a re-run after the owner added parts by hand): finish.py never deletes these as Thatcham's own adds
 console.log('ticked',await tick());
 // a click on a labour label can take the part of the same name off again (Door Mirror LH/RH: WSD6576, TBR2682): tick it again now, not with a second save (5 s)
 {const off=(await state()).miss.filter(m=>m.startsWith('CP ')).map(m=>m.slice(3));if(off.length){await tick({CP:off,N:[],R:[],CM:[]});console.log('ticked again before the save:',off.join(' '));}}
+await mark();// Thatcham's box is on the page 0.4 s after it is loaded (measured 2027-01-01): 1.2 s of quiet instead of 3
 let n0=navs;selSaved=true;   // set before the click: an error during it may follow a Save that landed
 const sv=await clk('^Save$');console.log('save',sv);if(!sv){selSaved=false;why.push('no Save button on Select Parts');throw new Error('nosave');}
 // from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
-const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
+const ta=await settle(n0,{quiet:3000,nonav:5500,land:BOX,lq:1200});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
 if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
-await open(SEL,BOX);st=await state();
+if(!onNew||SLOW)await open(SEL,BOX);st=await state();
 // review round 16: the lost-Save rule on the first read-back, before the re-tick (a re-tick that lands would hide a lost Save)
 {const on=(k,a)=>(a||[]).filter(v=>!st.gone.includes(k+' '+v)).length;
  if(st.n&&!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(on('CP',T.CP)+on('N',T.N)+on('R',T.R)+on('CM',T.CM))){why.push('nothing ticked after Save, before any re-tick (Save did not land)');throw new Error('selfail');}}
@@ -102,8 +110,8 @@ if(st.n&&st.miss.some(m=>/^(CP|CM) /.test(m))){   // review round 17: no re-tick
   // the retry ticks only the missing parts / misc: a second click on labour could swap the N/R column Merimen kept
   const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});
   // Mac 2026-12-22: saved again only when a missing part / misc could be ticked now (a Save with nothing new cost 17 s)
-  const s2=await state();if(st.miss.some(m=>/^(CP|CM) /.test(m)&&!s2.miss.includes(m))){n0=navs;if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');}
-  await open(SEL,BOX);st=await state();}
+  const s2=await state();if(st.miss.some(m=>/^(CP|CM) /.test(m)&&!s2.miss.includes(m))){n0=navs;await mark();if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000,land:BOX,lq:1200});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');}
+  if(!onNew||SLOW)await open(SEL,BOX);st=await state();}
 if(!st.n){why.push('Select Parts did not load after the Save (logged out?)');st.gone=[];st.miss=[];}   // a blank page is not "everything gone"
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
@@ -149,8 +157,8 @@ lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
 // ---------- 2 Next (builds the detail rows) ----------
-n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
-await settle(n0,{quiet:2000,nonav:9000});
+await mark();n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
+await settle(n0,{quiet:2000,nonav:9000,land:'[name=PROWCNT]'});
 const at=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];console.log('at',at);
 if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');else if(nx)nextOk=true;
 if(await asShowing())why.push('Thatcham Apply & Submit still showing after Next');
@@ -162,11 +170,12 @@ if(DO_DET){
 // 2026-12-22 (b19 QCL288: new manual rows lost condition and comment, the case went to the old chain). Save 1 = new manual rows + paint popup;
 // save 2 = conditions, comments, qty, prices, misc, set on rows the server already knows. Then the same rules read everything back; what did not
 // stick is set once more in ONE repair save. Only what is still wrong after that goes to `why`.
+// after a save Merimen shows the page again as the server has it now: no need to open it a second time (3 s each, five times a case)
 const ready=async()=>{if(SLOW)return;const rd=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const v=[];let late=0;
     for(let i=1;i<=n;i++){const p=document.querySelector('[name=PPT'+i+']');if(!p)continue;v.push(p.value);if(!p.value&&[...p.closest('tr').querySelectorAll('td')].some(c=>/^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())))late++;}
     return {v:v.join('|'),ok:!late&&(!v.length||v.some(Boolean))};}).catch(()=>null);
   let a=await rd();for(let k=0;k<10;k++){await page.waitForTimeout(500);const z=await rd();if(a&&z&&z.ok&&z.v===a.v)return;a=z;}console.log('details: prices still filling after 5 s');};
-const openDet=async()=>{await open(DET,'[name=PROWCNT]');await ready();};
+const openDet=async(fresh)=>{if(!(fresh===false&&onNew&&!SLOW))await open(DET,'[name=PROWCNT]');onNew=false;await ready();};
 const readRows=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const o=[],x=[];   // row format of rows.mjs
   const parseArgs=s=>{const o=[];let i=0;while(i<s.length){while(s[i]===','||s[i]===' ')i++;if(s[i]==='"'){let j=i+1,v='';while(j<s.length&&s[j]!=='"'){if(s[j]==='\\'){v+=s[j+1];j+=2;continue}v+=s[j++];}o.push(v);i=j+1;}else{let j=i;while(j<s.length&&s[j]!==',')j++;o.push(s.slice(i,j).trim());i=j;}}return o;};
   const tx=document.createElement('textarea');const dec=t=>{tx.innerHTML=t;return tx.value.replace(/\s+/g,' ').trim();};
@@ -199,7 +208,7 @@ const paintPopup=async()=>{const pre=await page.evaluate(()=>({f:typeof PWEdit==
      since=0;if(Date.now()-t0>=(SLOW||!row?6000:3500)&&Date.now()-last>=1500){console.log('paint: the row does not read "anything" after',((Date.now()-t0)/1000).toFixed(1)+' s');break;}}}
   const man=await page.evaluate(()=>(document.getElementById('pwm_man0')||{}).innerText||'?');
   return 'man='+man;};
-await openDet();const d0=await readRows();let paint=await paintPopup();console.log('paint',paint);
+await openDet(false);const d0=await readRows();
 // manual rows (skip the ones already there; two planned copies of one name = two rows)
 // 2026-12-06 (WYP5152 test): a SAVED manual row is plain text (td PTDS<i>) + a part-number input PPN<i>, no PDS<i> input ->
 // it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved): readRows' `man`.
@@ -216,8 +225,13 @@ const grp=(a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0);const MP={},todo=[];
   MP[k]=pl[k].map((m,j)=>{const s=slot[j]||e.shift();if(s)return s.price;const cp=T.codePrices?undefined:priceOf(k,m[4])||undefined,p=cp||m[2];if(cp&&parseFloat(cp)!==parseFloat(m[2]))console.log('manual copy price',m[1],m[2],'->',cp);todo.push([m[0],m[1],p,m[3],m[4]]);return String(p==null?'':p);});}
  if(!todo.length)for(const k in MP)delete MP[k];}
 todo.sort(grp);let added=0;
-// The row never read "anything": manual rows added on this page are not saved (TBD5045, 3 of 3 lost). Save the paint, add them on a fresh page.
-if(todo.length&&paint.startsWith('man=')&&!/anything/.test(paint)){await saveDetails();lap('paint saved');await openDet();}
+// 2027-01-01: NOTHING typed on a page after the popup's Submit is saved: no manual row (19 of 19 new cases of b21-b23: waited for 5 s, added and saved again,
+// 11 s a case), and no condition, quantity, comment or misc price either (live test WYP5152). The popup stores the paint by itself. So: popup, a fresh page, then
+// everything else. Only when the fresh page does not show the paint: the popup again, with a save.
+let paint=await paintPopup();console.log('paint',paint);
+const paintSet=()=>page.evaluate(()=>((window.gPWM||{})[0]||{}).manCustom||'').then(v=>v==='anything');
+if(paint.startsWith('man=')){await openDet();lap('paint');
+ if(!(await paintSet())){console.log('paint is not stored without a save -> once more, with a save');paint=await paintPopup();if(paint.startsWith('man=')){await saveDetails();await openDet();lap('paint saved');}}}
 const addRows=async list=>{for(const [g,desc,price,qty,cmt] of list){
   const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP');gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];
     document.getElementById('PADDDS').value=desc;document.getElementById('PADDPT').value=price;
@@ -229,19 +243,18 @@ const addRows=async list=>{for(const [g,desc,price,qty,cmt] of list){
   for(let i=0;i<2;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(400);}}};
 await addRows(todo);
 console.log('added',added,'of',(T.manual||[]).length,'(already there',(T.manual||[]).length-todo.length+')');
-if(added||paint.startsWith('man=')){await saveDetails();lap('manual rows + paint saved');await openDet();}
+if(added){await saveDetails();lap('manual rows saved');await openDet(false);}
 // Read back: what the save lost is added once more on this fresh page; still missing after that = reported below.
 if(added){const missing=async()=>{const have={},want={},lost=[];for(const x of (await readRows()).x)if(x.man){const k=mkey(x.key);have[k]=(have[k]||0)+1;}
   for(const m of (T.manual||[])){const k=mkey(m[1]);want[k]=(want[k]||0)+1;}
   for(const m of todo.slice().reverse()){const k=mkey(m[1]);if((want[k]||0)>(have[k]||0)){lost.unshift(m);want[k]--;}}return lost;};
  let lost=await missing();
- if(lost.length){await page.waitForTimeout(5000);await openDet();lost=await missing();}   // read twice before a row is added again: a late page must not give it twice
- if(lost.length){console.log('manual rows not saved, once more:',lost.map(m=>m[1]).join(' | '));await addRows(lost);await saveDetails();await openDet();}}
-if(!/^(already|noPWEdit)$/.test(paint)&&(await page.evaluate(()=>((window.gPWM||{})[0]||{}).manCustom||''))!=='anything'){console.log('paint did not stick:',paint,'-> once more');paint=await paintPopup();if(paint.startsWith('man=')){await saveDetails();await openDet();}}
+ for(const w of [0,5000])if(lost.length){await page.waitForTimeout(w);await openDet();lost=await missing();}   // two fresh pages before a row is added again: a late page must not give it twice
+ if(lost.length){console.log('manual rows not saved, once more:',lost.map(m=>m[1]).join(' | '));await addRows(lost);await saveDetails();await openDet(false);}}
 // one function sets (write=true) and checks (write=false) every row by the same rules
 const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
   const box=(a,i)=>document.querySelector('[name='+a+i+']'),put=(e,v)=>{e.readOnly=false;e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));};
-  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[]};
+  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[],miscOff:[]};
   const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).replace(/\s+/g,' ').trim().toLowerCase();(man[k]=man[k]||[]).push(m);}// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
@@ -275,21 +288,21 @@ const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC)
     // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): AddCmmt on a row that has a comment box may clear it -> the existing box, AddCmmt only when there is none
     if(!cm&&c!==''){try{cm=AddCmmt('P',String(r.i));}catch(x){}cm=cm||document.getElementById('PCM'+r.i);}
     if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmtSet.push(r.key+(r.isMan?' (manual)':''));}}
-  if(write){
+  {
   const rowName=el=>{const tr=el.closest('tr');if(!tr)return'';const tds=tr.querySelectorAll('td');for(let j=0;j<tds.length;j++){const t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';};
   const mn=+(document.querySelector('[name=MROWCNT]')||{}).value||0;let hasSolvent=false;
   for(let k=1;k<=mn;k++){const m0=document.querySelector('[name=MMI'+k+']');if(m0&&/paintwork material.*solvent/i.test(rowName(m0)))hasSolvent=true;}
   for(let k=1;k<=mn;k++){const m=document.querySelector('[name=MMI'+k+']');if(!m)continue;const nm=rowName(m);const isPW=/paintwork/i.test(nm);if(m.readOnly&&!isPW)continue;if(isPW&&!/solvent|water/i.test(nm)&&hasSolvent)continue;
-    const p=misc(nm);if(p==null)continue;if(isPW)m.readOnly=false;m.value=p;m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));o.misc.push(nm.slice(0,28)+'='+p);}
+    const p=misc(nm);if(p==null)continue;if(!write){if(num(m.value)!==num(p))o.miscOff.push(nm.slice(0,28));continue;}if(isPW)m.readOnly=false;m.value=p;m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));o.misc.push(nm.slice(0,28)+'='+p);}
   }
   return o;},{COND,MISC,T,MP,write});
 const set=await pass(true);if(Object.keys(set.alt).length)console.log('comment from the row bracket',JSON.stringify(set.alt));
 console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.qtySet),'cmt',JSON.stringify(set.cmtSet),'deleted',JSON.stringify(set.del));if(set.noRow.length)console.log('no row for:',JSON.stringify(set.noRow));
-await saveDetails();lap('details saved');await openDet();let chk=await pass(false);
-const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.del.map(x=>'delete '+x)];
-if(off(chk).length){console.log('repair pass:',JSON.stringify(off(chk)));await pass(true);await saveDetails();lap('repair saved');await openDet();chk=await pass(false);}
+await saveDetails();lap('details saved');await openDet(false);let chk=await pass(false);
+const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.del.map(x=>'delete '+x),...c.miscOff.map(x=>'misc '+x)];
+if(off(chk).length){console.log('repair pass:',JSON.stringify(off(chk)));await pass(true);await saveDetails();lap('repair saved');await openDet(false);chk=await pass(false);}
 // ---------- 4 what the page says now ----------
-const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.notDeleted=chk.del;
+const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;if(chk.miscOff.length)console.log('MISC PRICE NOT KEPT (check):',JSON.stringify(chk.miscOff));R.notDeleted=chk.del;
 if(!rd.rows.length)why.push('no rows after save');
 // the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);

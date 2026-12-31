@@ -92,6 +92,9 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.deepEqual(clips, ['Bumper Clips', '15', '10.00', row(r.c, 'Bumper Clips').cond, 'Bumper Clips', 'manual', 'Front Bumper'], r.note);
     assert.ok(clips[3], 'the condition set in the last save is missing' + r.note);
   });
+  test('a Select Parts page that comes without its boxes is opened once more', async () => {   // WYP5152 2027-01-01: one bad load sent the case to the slow old chain
+    const r = await apply({}, { blankSel: 1 }); assert.equal(r.result?.ok, true, r.note); assert.match(r.out, /opened once more/);
+  });
   test('a second run adds nothing twice and needs one details save', async () => {
     const r1 = await apply({ manual: CLIPS }), r2 = await apply({ manual: CLIPS }, {}, r1.id);
     assert.equal(r2.result?.ok, true, r2.note);
@@ -149,7 +152,7 @@ describe('applyall', { concurrency: 8 }, () => {
   });
   test('the paint popup: a late confirm box, a slow retrieval or a new page is waited for, no manual row is lost', async () => {
     const all = await Promise.all([apply({}, { popOk: 2000 }), apply({}, { popGet: 2500 }), apply({}, { popOk: 1200, popGet: 1800 }), apply({}, { popNav: 1500 })]);
-    for (const r of all) { assert.equal(r.result?.ok, true, r.note); assert.equal(r.c.paint, 'anything', r.note); assert.equal(r.c.saves.det, 2, 'a repair save was needed' + r.note);
+    for (const r of all) { assert.equal(r.result?.ok, true, r.note); assert.equal(r.c.paint, 'anything', r.note); assert.equal(r.c.saves.det, 1, 'a repair save was needed' + r.note);
       assert.equal(r.c.mrow['Paintwork Materials'], '500.00', r.note); }
   });
   // 2026-12-22 (TBD5045): the row never read "anything" (no #pwm_man0) and the 3 manual rows added on that page were not saved -> old chain, 130 s
@@ -157,6 +160,15 @@ describe('applyall', { concurrency: 8 }, () => {
     const r = await apply({ manual: CLIPS }, { noMan: true });
     assert.equal(r.result?.ok, true, r.note); assert.equal(r.c.paint, 'anything', r.note);
     assert.equal(r.c.rows.filter((x) => x.name === 'Bumper Clips').length, 2, r.note);
+    assert.equal(r.c.mrow['Paintwork Materials'], '500.00', r.note);
+  });
+  // 2027-01-01: on every new case the rows added after the paint popup were lost, waited 5 s for and added again (11 s a case)
+  test('a new case: nothing is typed on the page of the paint popup, nothing is lost or added twice', async () => {
+    const r = await apply({ N: ['Bonnet'], manual: CLIPS });
+    assert.equal(r.result?.ok, true, r.note); assert.equal(r.c.paint, 'anything', r.note);
+    assert.ok(!/once more|repair/.test(r.out), r.note);
+    assert.equal(r.c.saves.det, 2, r.note);
+    assert.deepEqual(r.c.rows.filter((x) => x.name === 'Bumper Clips').map((x) => [x.cmt, x.qty, !!x.cond]), [['Front Bumper', '15', true], ['Rear Bumper', '15', true]], r.note);
     assert.equal(r.c.mrow['Paintwork Materials'], '500.00', r.note);
   });
   test('manual rows lost in their save are added once more, only the lost ones', async () => {

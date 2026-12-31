@@ -140,6 +140,8 @@ def create_go(todo, cf, want, started=False):
         except subprocess.TimeoutExpired as e:   # cut off: what the script had printed by then still counts
             cut = True; o = e.stdout or ""; o = o.decode("utf-8", "replace") if isinstance(o, bytes) else o
         L = [l.strip() for l in o.splitlines()]; tail = o.strip()[-120:]
+        for l in L:
+            if l.startswith("TIME "): print("   " + l, flush=True)
         got = {p: [l[len(p) + 2:] for l in L if l.startswith(p + ": ") and not l.startswith(p + ": WAIT ")] for p in left}
         sent = {p for p in left if p + " SENDING" in L}; started = started or bool(sent)
         if not cut and (any(g.startswith("ERR ") for p in left if p not in sent for g in got[p])

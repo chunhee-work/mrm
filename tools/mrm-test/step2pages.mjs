@@ -22,13 +22,15 @@ export function newCase(o = {}) {
     popOk: 200,          // the first OK box comes this late, ms
     popGet: 300,         // the retrieval takes this long after that OK, ms
     popNav: 0,           // > 0: that OK answers with a new page this many ms later instead (a guess, not seen live)
-    popGap: null,        // set by the page: ms between the popup's Submit and the next thing the script did (a manual row or Save)
-    noMan: false,        // true: the page never shows #pwm_man0 and manual rows added after the popup's Submit do not reach the server (TBD5045)
+    popGap: null,        // ms between the popup's Submit and the next thing the script did (a fresh page, a manual row or Save)
+    // 2027-01-01 (live test WYP5152): the popup's Submit stores the paint by itself, and NOTHING typed on that page afterwards is saved (rows, conditions, qty, comments, misc)
+    noMan: false,        // true: the page never shows #pwm_man0
     slowNew: 0,          // > 0: the first details save with new manual rows is stored this many ms after it was sent (the script may have left the page by then)
+    blankSel: 0,         // the first n Select Parts pages come without their boxes (WYP5152 2027-01-01)
     staleNew: 0,         // the first n details pages after a save with new manual rows do not show them yet
     twiceNew: 0,         // the first n details saves with new manual rows store them twice
     dropNew: 0,          // the first n details saves with new manual rows lose those rows
-    dropCmt: 0, dropQty: 0, dropPaint: 0,   // the first n details saves lose this
+    dropCmt: 0, dropQty: 0, dropPaint: 0,   // the first n details saves (popups) lose this
     ...o,
   };
 }
@@ -71,8 +73,8 @@ function okBox(ms,then){setTimeout(function(){var b=document.createElement('inpu
 function PWSubmitConfirm(){if($('slePNTMAN').value!=='-1')return;var v=$('sleMANCUSTOM').value;$('pop').remove();POPT=Date.now();
   okBox(POPOK,function(){if(POPNAV){setTimeout(function(){location.href=location.href+'&setpaint='+v;},POPNAV);return;}
     setTimeout(function(){document.querySelectorAll('#rows tr[data-new]').forEach(function(t){t.remove();$('PROWCNT').value=+$('PROWCNT').value-1;});
-      gPWM[0].manCustom=v;if($('pwm_man0'))$('pwm_man0').textContent=v;okBox(0);},POPGET);});}
-function DSave(){gap();if(NOMAN&&POPT)document.querySelectorAll('#rows tr[data-new]').forEach(function(t){t.remove();});var o={rows:[],misc:{},paint:gPWM[0].manCustom,popGap:POPG};
+      gPWM[0].manCustom=v;fetch(location.href+'&setpaint='+v);if($('pwm_man0'))$('pwm_man0').textContent=v;okBox(0);},POPGET);});}
+function DSave(){gap();var o={stale:!!POPT,rows:[],misc:{},paint:gPWM[0].manCustom,popGap:POPG};
   document.querySelectorAll('#rows tr').forEach(function(tr){var p=tr.querySelector('input[name^=PPT]'),i=p.name.slice(3),cm=$('PCM'+i),nm=$('PDS'+i);
     o.rows.push({k:tr.getAttribute('data-k'),isNew:tr.hasAttribute('data-new'),g:tr.getAttribute('data-g'),del:!!DEL[i],name:nm?nm.value:null,qty:one('[name=PBT'+i+']').value,price:p.value,
       cond:(one('[name=PDC'+i+']')||{}).value||'',cmt:cm&&cm.getAttribute('data-stored')?cm.value:null});});
@@ -95,6 +97,7 @@ ${pg}</script><form id=f method=post action="${esc(url('act_details', id))}"><in
 }
 function saveDetails(c, d) {
   if (d.popGap !== null && d.popGap !== undefined) c.popGap = d.popGap;
+  if (d.stale) return;
   const out = [], lose = c.dropNew > 0 && d.rows.some((r) => r.isNew);
   if (lose) c.dropNew--;
   for (const r of d.rows) {
@@ -109,14 +112,14 @@ function saveDetails(c, d) {
   const from = out.findIndex((r) => r.fresh);
   if (c.shift && from >= 0) { const p = out.map((r) => r.price); for (let i = out.length - 1; i > from; i--) if (!out[i].fresh) out[i].price = p[i - 1]; }
   out.forEach((r) => delete r.fresh);
-  c.rows = out; c.mrow = { ...c.mrow, ...d.misc }; if (!(c.dropPaint > 0)) c.paint = d.paint;
-  c.dropCmt--; c.dropQty--; c.dropPaint--;
+  c.rows = out; c.mrow = { ...c.mrow, ...d.misc }; 
+  c.dropCmt--; c.dropQty--;
 }
 
 export function step2Routes(cases) {
   const at = (fa, handle) => ({ match: (u) => fuse(u) === fa, handle: async (rq) => { const id = rq.url.searchParams.get('caseid'), c = cases[id]; await sleep((/^act_/.test(fa) && c.latSave) || c.lat); return handle(c, id, rq); } });
   return [
-    at('dsp_selection', (c, id) => selectionPage(c, id, false)),
+    at('dsp_selection', (c, id) => (c.blankSel > 0 ? (c.blankSel--, '<html><body>Loading</body></html>') : selectionPage(c, id, false))),
     at('act_selection', (c, id, { body }) => {
       const f = new URLSearchParams(body.toString()), act = f.get('act');
       const t = Object.fromEntries(['CP', 'CL', 'CLR', 'CM'].map((k) => [k, new Set(f.getAll(k))]));
@@ -128,7 +131,8 @@ export function step2Routes(cases) {
       if (act === 'next') { buildRows(c); return { location: url('dsp_details', id) }; }
       return selectionPage(c, id, false);
     }),
-    at('dsp_details', (c, id, { url: u }) => { const v = u.searchParams.get('setpaint'); if (v) c.paint = v; if (c.newSaved && c.staleNew > 0) { c.staleNew--; return detailsPage({ ...c, rows: c.rows.filter((r) => !r.manual) }, id); } return detailsPage(c, id); }),
+    at('dsp_details', (c, id, { url: u }) => { const v = u.searchParams.get('setpaint'); if (v) c.popAt = Date.now(); else if (c.popAt) { c.popGap = Date.now() - c.popAt; c.popAt = 0; }
+      if (v) { if (c.dropPaint > 0) c.dropPaint--; else c.paint = v; } if (c.newSaved && c.staleNew > 0) { c.staleNew--; return detailsPage({ ...c, rows: c.rows.filter((r) => !r.manual) }, id); } return detailsPage(c, id); }),
     at('act_details', async (c, id, { body }) => { c.saves.det++; const d = JSON.parse(new URLSearchParams(body.toString()).get('data')), isNew = d.rows.some((r) => r.isNew); c.posted.push(d);
       if (c.slowNew && isNew) { const ms = c.slowNew; c.slowNew = 0; await sleep(ms); }
       if (c.twiceNew > 0 && isNew) { c.twiceNew--; d.rows = d.rows.flatMap((r) => (r.isNew ? [r, { ...r }] : [r])); }
