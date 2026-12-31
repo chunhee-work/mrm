@@ -67,7 +67,7 @@ const state=()=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);const o={};const a
   for(const [k,nm] of [['N','CL'],['R','CLR'],['CM','CM']]){const on=new Set(o[nm]);const pg=new Set(all[nm].map(lab));for(const l of (T[k]||[]))if(pg.has(l)&&!on.has(l))miss.push(k+' '+l);}
   const gone=[];for(const v of T.CP)if(!pv.has(v))gone.push('CP '+v);
   for(const [k,nm] of [['N','CL'],['R','CLR'],['CM','CM']]){const pg=new Set(all[nm].map(lab));for(const l of (T[k]||[]))if(!pg.has(l))gone.push(k+' '+l);}
-  return {sel:o,miss,gone,n:all.CP.length};},{T,LAB});
+  return {sel:o,miss,gone,n:all.CP.length||(T.CP.length?0:all.CL.length)};},{T,LAB});
 const clk=rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onclick]')].filter(e=>/MClk/.test(e.getAttribute('onclick'))).find(e=>new RegExp(rx).test((e.value||e.textContent||'').trim()));if(t){t.click();return 1}return 0},rx);
 // one key for a manual row's name, on the page and in the plan: a double or trailing space in the plan looked like a lost row (it was added again)
 const mkey=(s)=>String(s).replace(/\s+/g,' ').trim().toLowerCase();
@@ -75,9 +75,12 @@ const saveDetails=async()=>{const n0=navs;await page.evaluate(()=>{document.quer
   await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500});};
 let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],notDeleted:[],total:null};
 try{
+// 2026-12-31 (b23 VLE8399 Alphard): a car without a parts catalogue has no part checkboxes at all, only labour and misc (state().n counts the labour boxes then). When the plan has no
+// catalogue part either, that is the right page: tick the labour, every part is a manual row (it went to the old chain, ~2.5 min, before).
+const BOX=T.CP.length?'input[type=checkbox][name=CP]':'input[type=checkbox][name=CP],input[type=checkbox][name=CL]';
 if(DO_SEL){
 // ---------- 1 Select Parts: tick parts + labour + misc, Save, Thatcham ----------
-await open(SEL,'input[type=checkbox][name=CP]');
+await open(SEL,BOX);
 let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 R.before=(st.sel.CP||[]).slice();   // ticked before this run (a re-run after the owner added parts by hand): finish.py never deletes these as Thatcham's own adds
@@ -89,7 +92,7 @@ const sv=await clk('^Save$');console.log('save',sv);if(!sv){selSaved=false;why.p
 // from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
 const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
 if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
-await open(SEL,'input[type=checkbox][name=CP]');st=await state();
+await open(SEL,BOX);st=await state();
 // review round 16: the lost-Save rule on the first read-back, before the re-tick (a re-tick that lands would hide a lost Save)
 {const on=(k,a)=>(a||[]).filter(v=>!st.gone.includes(k+' '+v)).length;
  if(st.n&&!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(on('CP',T.CP)+on('N',T.N)+on('R',T.R)+on('CM',T.CM))){why.push('nothing ticked after Save, before any re-tick (Save did not land)');throw new Error('selfail');}}
@@ -100,7 +103,7 @@ if(st.n&&st.miss.some(m=>/^(CP|CM) /.test(m))){   // review round 17: no re-tick
   const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});
   // Mac 2026-12-22: saved again only when a missing part / misc could be ticked now (a Save with nothing new cost 17 s)
   const s2=await state();if(st.miss.some(m=>/^(CP|CM) /.test(m)&&!s2.miss.includes(m))){n0=navs;if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');}
-  await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
+  await open(SEL,BOX);st=await state();}
 if(!st.n){why.push('Select Parts did not load after the Save (logged out?)');st.gone=[];st.miss=[];}   // a blank page is not "everything gone"
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
@@ -130,7 +133,7 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
   const u=await page.evaluate(({bad,LAB})=>{const lab=eval(LAB);let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(c.checked&&bad.includes(lab(c))){c.click();u++;}});return u;},{bad,LAB});
   n0=navs;if(!await clk('^Save$'))why.push('no Save button for the untick');   // review round 20: as the re-tick
   await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
-  await open(SEL,'input[type=checkbox][name=CP]');st=await state();
+  await open(SEL,BOX);st=await state();
   if(!st.n)why.push('Select Parts did not load after the untick Save (logged out?)');   // a blank page is not "unticked"
   else if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length))why.push('nothing ticked after the untick Save (Save did not land)');
   const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;

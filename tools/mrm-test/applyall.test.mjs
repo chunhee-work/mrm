@@ -38,6 +38,20 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.equal(r.result?.ok, true, r.note);
     assert.deepEqual([row(r.c, 'Door Hinge', 0).cmt, row(r.c, 'Door Hinge', 1).cmt], ['Upper RH', 'Lower RH'], r.note);
   });
+  // 2026-12-31 (b23 VLE8399 Alphard): a car without a parts catalogue shows only the labour labels; every part is a manual row
+  for (const noMan of [false, true]) test(`a car without a parts catalogue is filled from manual rows (paint row ${noMan ? 'missing' : 'shown'})`, async () => {
+    const manual = [CLIPS[1], ['70', 'Rear Bumper', '1510.00', '1', ''], ['75', 'Boot Floor', '1067.00', '1', '']];
+    const r = await apply({ CP: [], N: ['Bumper Front'], R: ['Bonnet'], CM: ['Other items'], manual, qty: {}, cmt: {} }, { cat: [], noMan });
+    assert.equal(r.result?.ok, true, r.note);
+    assert.deepEqual(r.c.rows.map((x) => [x.name, x.price, x.qty]).sort(), [['Boot Floor', '1067.00', '1'], ['Bumper Clips', '10.00', '15'], ['Rear Bumper', '1510.00', '1']], r.note);
+    assert.ok(r.c.rows.every((x) => x.cond), 'a row has no condition' + r.note); assert.equal(row(r.c, 'Bumper Clips').cmt, 'Rear Bumper', r.note);
+    assert.deepEqual([[...r.c.CL], [...r.c.CLR], [...r.c.CM], r.c.paint], [['Bumper Front'], ['Bonnet'], ['Other items'], 'anything'], r.note);
+    assert.ok(r.seconds < 30, `took ${r.seconds} s` + r.note);
+  });
+  test('a plan with catalogue parts still stops when the page shows none, and so does a page without anything', async () => {
+    const a = await apply({ N: ['Bonnet'] }, { cat: [] }); assert.equal(a.result?.ok, false, a.note); assert.equal(a.c.saves.sel, 0, a.note);
+    const b = await apply({ CP: [], N: ['Bonnet'] }, { cat: [], lab: [], misc: [] }); assert.equal(b.result?.ok, false, b.note); assert.equal(b.c.saves.sel, 0, b.note);
+  });
   test('two copies of one name keep their own comments', async () => {
     const r = await apply({ manual: CLIPS });
     assert.equal(r.result?.ok, true, r.note);
