@@ -37,6 +37,9 @@ _BADGE_MAKE.update({m: "TOYOTA" for m in ("VIOS", "YARIS", "HILUX", "AVANZA", "V
 _BADGE_MAKE.update({m: "HONDA" for m in ("CITY", "JAZZ", "CIVIC", "ACCORD", "I-VTEC", "ECO IDLE", "HR-V", "CR-V")})
 _BADGE_MAKE.update({m: "NISSAN" for m in ("ALMERA", "LIVINA", "X-TRAIL", "NAVARA")})
 
+# models that are always a 5-door SUV / MPV (Tailgate), also when the RC text names no body
+SUV_RE = r"\bCX-?\d+\b|\b(HR|CR|BR|WR)-?V\b|\bX(50|70|90)\b|\bATIVA\b|\bARUZ\b|\bX-?TRAIL\b|\bCOROLLA CROSS\b|\bALPHARD\b|\bVELLFIRE\b"
+
 
 # review r18 (playbook 11: write the logo on the car): these makes sell other makes' cars with that make's badge on them
 _REBADGE = {"INOKOM": {"HYUNDAI"}, "NAZA": {"KIA", "PEUGEOT"}}
@@ -121,6 +124,21 @@ def apply_case(rows, vehicle, norm, save=None):
             if re.match(r"^Boot ?Lid", r["name"]):
                 new = re.sub(r"^Boot ?Lid", "Tailgate", r["name"]); log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (pick-up)"); r["name"] = new
             r["alts"] = [re.sub(r"^Boot ?Lid", "Tailgate", a) for a in r.get("alts", [])]
+    # user 2026-12-31 (b23 CFG7046 Mazda CX-30 got one "Boot Lid" among its Tailgates): never both on one car. A known SUV = Tailgate; any
+    # other car whose photos carry both = the name with the higher summed confidence, for names and alternatives alike
+    DOOR = r"^(Boot ?Lid|Tailgate)\b"
+    share = {"Boot Lid": 0.0, "Tailgate": 0.0}
+    for r in rs_with_name(rows):
+        m = re.match(DOOR, r["name"])
+        if m:
+            share["Tailgate" if m.group(1) == "Tailgate" else "Boot Lid"] += float(r.get("conf") or 0)
+    door = "Tailgate" if re.search(SUV_RE, vehicle, re.I) else max(share, key=share.get) if any(share.values()) else None
+    if door:
+        for r in rs_with_name(rows):
+            new = re.sub(DOOR, door, r["name"])
+            if new != r["name"]:
+                log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (one car = one name)"); r["name"] = new
+            r["alts"] = [a for a in dict.fromkeys(re.sub(DOOR, door, a) for a in r.get("alts", [])) if a != r["name"]]
     # user 2026-12-16 (b19 QCL288 Yaris got "Front Panel Upper RH"): Front Panel Upper is ONE part, never LH / RH / Centre; and only Perodua
     # has it as a photo name -> every other make: Front Panel Assembly
     FPU = r"^Front Panel Upper( (LH|RH|Centre))?$"

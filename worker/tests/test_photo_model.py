@@ -439,7 +439,7 @@ def test_b18_badge_follows_the_car():
     out = apply_name_rules([P("Tailgate Badge (PERODUA)", conf=0.9), P("Boot Lid Badge (SAGA)", conf=0.9), P("Tailgate Badge (TOYOTA)", conf=0.9)],
                            "TOYOTA VELLFIRE 2.4", IDENT)
     assert out[0].model_name == "Tailgate Badge (TOYOTA)" and out[0].confidence == 0.59      # another make's logo -> the car's brand, unsure
-    assert out[1].model_name == "Boot Lid Badge (VELLFIRE)" and out[1].confidence == 0.59    # another make's model badge -> the car's model word
+    assert out[1].model_name == "Tailgate Badge (VELLFIRE)" and out[1].confidence == 0.59    # another make's model badge -> the car's model word
     assert out[2].model_name == "Tailgate Badge (TOYOTA)" and out[2].confidence == 0.9       # its own badge stays as it is
     assert apply_name_rules([P("Boot Lid Badge (ELITE)")], "TOYOTA VIOS", IDENT)[0].model_name == "Boot Lid Badge (ELITE)"  # grade words are shared
 
@@ -495,3 +495,14 @@ def test_b18_boot_lid_spelling_and_new_names():
     names = set(json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "naming-desk", "names.json"), encoding="utf-8")))
     assert {"Sliding Door LH Centre Roller", "Sliding Door RH Centre Roller", "Rear Lamp Outer LH"} <= names
     assert not any(n.startswith("Bootlid") for n in names)
+
+
+def test_boot_lid_and_tailgate_are_never_on_the_same_car():
+    """CFG7046 Mazda CX-30 (2026-12-31): one "Boot Lid" among the Tailgates."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "typesafe" / "photo_train"))
+    import name_rules
+    rows = [{"n": 1, "name": "Boot Lid", "conf": .27, "alts": ["Tailgate"]}, {"n": 2, "name": "Boot Floor", "conf": .9, "alts": []}]
+    name_rules.apply_case(rows, "MAZDA CX-30 2.0G 2WD HIGH", lambda n: n)
+    assert [r["name"] for r in rows] == ["Tailgate", "Boot Floor"] and rows[0]["alts"] == []
