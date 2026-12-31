@@ -244,6 +244,8 @@ const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC)
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
   const fixc=(full,c)=>{c=String(c);if(/&/.test(c))return c;const sd=(c.match(/\b(LH|RH)\b/)||[])[1],br=(full.match(/\[([^\]]*)\]/)||[])[1]||'';if(!sd||!br)return c;
     // door hinge comments: finish.py's hinge rule / door_hinge_cmts only, as on the old chain (one rule for both paths)
+    if(/Door Hinge/i.test(full)){// the Axia's shared "Door Hinge [Upr. RHF/RHR & Lwr. LHF/LHR]" (CED1828 2026-12-31): no Front / Rear in the name
+      for(const seg of br.split('&')){const m=seg.match(/\b(Upr|Lwr)\b/i);if(m&&new RegExp('\\b'+sd+'[FR]\\b').test(seg))return (/^u/i.test(m[1])?'Upper ':'Lower ')+sd;}}
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
     return c;};
   // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row has it exactly

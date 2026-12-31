@@ -19,6 +19,9 @@ class Cond(unittest.TestCase):
     def test_splashshield_in_one_word(self):   # NDF9335
         self.assertEqual(cond("Boot Floor Splashshield", "Engine Splash Shield", "Boot Floor"), ["Broken", "Broken", "Bent"])
 
+    def test_tow_eye_cover_is_plastic(self):   # CFG7046 CX-30 2026-12-31: the round lid in the bumper was saved as Bent
+        self.assertEqual(cond("Towing Eye Rear [Cover,RH]", "Towing Eye Front Cover", "Towing Eye Front [Type-B,TYPE-A]"), ["Broken", "Broken", "Bent"])
+
     def test_the_rest_is_as_before(self):
         self.assertEqual(cond("Bumper Rear Cover [w/out Rev. sensor hole]", "Bumper Rear Sensor [RH]", "Lamp Assembly Rear LH (tts) [outer]", "Bumper Front Retainer/Guide RH", "Door Glass Quarter Front RH (tts) [Frt. corner]"),
                          ["Broken", "Cut", "Cracked", "Bracket cracked", "Cracked"])

@@ -40,11 +40,19 @@ def plates_in(out, given):
     return given or sorted(os.path.basename(f)[5:-5] for f in glob.glob(os.path.join(out, "rows_*.json")))
 
 
+PENDING = re.compile(r"\s*\(pending ([^)]*)\)")   # meta text "<car> (pending <what is missing>)"
+
+
 def build(out, meta_file):
     meta = json.load(open(meta_file, encoding="utf-8"))
-    rows = {p: rows_of(out, p) for p in meta}
+    # user 2026-12-31: "always put event it is missing but mark missing in the 命名台" -> every case has a tab; what is missing is a red mark on it.
+    # A pending case with no photos yet has no rows file: an empty tab. Without the mark a missing rows file still stops the build.
+    missing = {p: m.group(1).strip() for p, t in meta.items() if (m := PENDING.search(t))}
+    meta = {p: PENDING.sub("", t).strip() for p, t in meta.items()}
+    rows = {p: [] if p in missing and not os.path.exists(os.path.join(out, "rows_%s.json" % p)) else rows_of(out, p) for p in meta}
     names = set(json.load(open(os.path.join(HERE, "names.json"), encoding="utf-8")))
     for plate, rs in rows.items():
+        if not rs: continue
         save = lambda rs=rs, plate=plate: json.dump(rs, open(os.path.join(out, "rows_%s.json" % plate), "w", encoding="utf-8"), ensure_ascii=False)
         for line in apply_case(rs, meta.get(plate, ""), norm, save=save):   # saved back so `final` agrees
             print(f"{plate} {line}")
@@ -53,7 +61,7 @@ def build(out, meta_file):
     names = {n for n in map(norm, names) if n}
     js = lambda o: json.dumps(o, ensure_ascii=False).replace("</", "<\\/")
     tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
-    html = tpl.replace("__DATA__", js({"meta": meta, "rows": rows})).replace("__NAMES__", js(sorted(names)))
+    html = tpl.replace("__DATA__", js({"meta": meta, "rows": rows, "missing": missing})).replace("__NAMES__", js(sorted(names)))
     open(os.path.join(out, "naming.html"), "w", encoding="utf-8").write(html)
     os.makedirs(os.path.join(out, "pics"), exist_ok=True)
     for p, rs in rows.items():

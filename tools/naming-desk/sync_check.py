@@ -196,6 +196,9 @@ def main():
         eds = [d for d in eds if d.get("model") != d.get("name")]
         R = json.load(open(os.path.expanduser(f"~/mrm-bot/state/rows_{p}_now.json")))
         RQ = [(r[0], str(r[1]).strip()) for r in R]   # (row, qty): qty-2 / [LH & RH] handled by both_sides()
+        # two lamp rows with one name, told apart by the comment "Inner" / "Outer" (CDP3139 Lancer 2026-12-31: false ADD? Rear Lamp Inner RH)
+        RQ += [(re.sub(r"(Lamp Assembly Rear)", rf"\1 {str(r[6]).strip()}", r[0]), str(r[1]).strip()) for r in R
+               if len(r) > 6 and str(r[6]).strip() in ("Inner", "Outer") and re.match(r"Lamp Assembly Rear (LH|RH)\b", r[0])]
         try:  # misc ticks count too (Rear Number Plate -> "Number plate, rear")
             cm = json.load(open(os.path.expanduser(f"~/mrm-bot/state/sel_{p}_now.json"))).get("CM", [])
             RQ += [("Rear Number Plate" if "rear" in m.lower() else "Front Number Plate", "1") for m in cm if "number plate" in m.lower()]
