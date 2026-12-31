@@ -25,6 +25,47 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORKSHOPS = {"HL2U"}   # workshop names that look like a plate ("hl2u.zip" is a batch, not a case)
 
 
+def looks_like_case(n):
+    return bool(PLATE.match(re.sub(r"\s+", "", re.split(r"[\s(]", n.strip())[0]).upper()))
+
+
+def case_folders(root, top):
+    """[(folder name, its path, the workshop folder it sits in or "")]. 2026-12-31 b23: ONE zip held two workshops ("extreme/<PLATE>/",
+    "sinar/<PLATE>/"): a folder that is no plate, holds plate folders and has no photo or PDF of its own = a workshop folder, its folders are the cases."""
+    out = []
+    for t in top:
+        p = os.path.join(root, t)
+        if not os.path.isdir(p):
+            continue
+        sub = sorted(x for x in os.listdir(p) if not x.startswith("."))
+        own = any(x.lower().endswith((".jpg", ".jpeg", ".png", ".heic", ".pdf")) for x in sub if os.path.isfile(os.path.join(p, x)))
+        inner = [x for x in sub if os.path.isdir(os.path.join(p, x))]
+        named = looks_like_case(t) and re.split(r"[\s(]", t.strip())[0].upper() not in WORKSHOPS
+        if not named and not own and any(looks_like_case(x) for x in inner):
+            out += [(x, os.path.join(p, x), t) for x in inner]
+        else:
+            out.append((t, p, ""))
+    return out
+
+
+def other_car(a, b):
+    """two plates that differ in 3 or more places are two cars, not a typing mistake (CDM9704/CDW9704 = 1). 2026-12-31 b23: folder TBE5952 (Viva
+    photos) held the whole PDF of TBE8338 (a Camry): the photos would have gone into the other car's case."""
+    if len(a) != len(b): return abs(len(a) - len(b)) + sum(x != y for x, y in zip(a, b)) >= 3
+    return sum(x != y for x, y in zip(a, b)) >= 3
+
+
+def names_plate(f, plate):
+    """a loose PDF belongs to the case whose plate its name holds, anywhere ("JPJ SEARCH JNU3912.pdf"; 2026-12-31 b23)"""
+    return bool(re.search(r"(?<![A-Z])" + plate + r"(?![0-9])", f.upper()) or
+                re.search(plate + r"(?![0-9])", re.sub(r"\s+", "", f).upper()))
+
+
+def page_png(page, out):
+    """110 dpi, but never above 2000 px high or wide: a scan with a huge page size gave a 12 MB picture and rc_api.py was refused (b23 TBE8338)"""
+    page.get_pixmap(dpi=min(110, int(72 * 2000 / max(page.rect.width, page.rect.height)))).save(out)
+
+
 def card_plate(folder, plate):
     """the plate on the RC card in this folder's PDF ("" when it can't be read): decides when the folder and the PDF's name differ"""
     try:
@@ -35,7 +76,7 @@ def card_plate(folder, plate):
                 if f.lower().endswith(".pdf"):
                     d = fitz.open(os.path.join(folder, f))
                     for i in range(min(3, len(d))):
-                        k += 1; d[i].get_pixmap(dpi=110).save(os.path.join(t, f"{plate}_{k}.png"))
+                        k += 1; page_png(d[i], os.path.join(t, f"{plate}_{k}.png"))
             cf, of = os.path.join(t, "cases.json"), os.path.join(t, "out.json")
             with open(cf, "w") as h:
                 json.dump([{"plate": plate, "chosen": ""}], h)
@@ -72,10 +113,9 @@ def main():
     z.extractall(os.path.join(b, "src"))
     root = os.path.join(b, "src"); top = sorted(set(n.split("/")[0] for n in names if not n.startswith("__MACOSX")))
     root, top = case_root(root, top)
-    plates = {}
-    for t in top:
-        p = os.path.join(root, t)
-        if os.path.isdir(p):
+    plates, shops = {}, {}
+    for t, p, shop in case_folders(root, top):
+        if True:
             plate = re.sub(r"\s+", "", re.split(r"[\s(]", t.strip())[0]).upper()
             if not PLATE.match(plate):   # VP AIRBRESH zips name folders by date -> take the plate from the PDF inside
                 for f in sorted(os.listdir(p)):
@@ -87,11 +127,24 @@ def main():
                         for m in [re.match(r"\s*([A-Za-z]{1,3}\s?\d{1,4}[A-Za-z]?)\b", f)] if m]
                 pdfp = [x for x in pdfp if PLATE.match(x)]
                 if pdfp and plate not in pdfp and len(set(pdfp)) == 1:
-                    if card_plate(p, plate) == plate:   # 2026-12-26 b21: folder and RC BPL9459, only the PDF's name was typed BPL9495
+                    card = card_plate(p, plate)
+                    if card != plate and other_car(plate, pdfp[0]):
+                        os.makedirs(os.path.join(b, "other_docs"), exist_ok=True)
+                        for f in os.listdir(p):
+                            if f.lower().endswith(".pdf"): shutil.move(os.path.join(p, f), os.path.join(b, "other_docs", f))
+                        print(f"OTHER CAR'S PDF: folder {t} holds the PDF of {pdfp[0]} (moved to other_docs/) -> look at the plate in photos 1-4: "
+                              f"photos of {plate} = {plate} pending documents and {pdfp[0]} pending photo")
+                    elif card == plate:   # 2026-12-26 b21: folder and RC BPL9459, only the PDF's name was typed BPL9495
                         print(f"PLATE KEPT: folder {t} (the RC says {plate}; only the PDF is named {pdfp[0]})")
                     else:
                         print(f"PLATE FIX: folder {t} -> {pdfp[0]} (the PDF says {pdfp[0]}; check the RC)"); plate = pdfp[0]
+            if plate in plates:
+                print(f"TWO FOLDERS for {plate}: {plates[plate]} and {p} -> only the last one is used, check by hand")
             plates[plate] = p
+            if shop: shops[plate] = shop
+    if shops:   # step1_auto.batch_workshop(plate) reads it: each case has its own workshop
+        json.dump(shops, open(os.path.join(b, "workshops.json"), "w"), indent=1)
+        print("WORKSHOPS in one zip: " + " · ".join(f"{s}: {', '.join(p for p in shops if shops[p] == s)}" for s in sorted(set(shops.values()))))
     # 2026-12-05 b15: 4 of 5 LKH cases were a resend of b7 (already created in Merimen) -> flag before anything is created
     import glob
     dup = set()   # 2026-12-06: the flagged plates, kept so that step 6 never sends them to the photo model
@@ -112,7 +165,7 @@ def main():
         if not os.path.exists(dst):
             shutil.copytree(p, dst)
         for f in os.listdir(root):   # root-level PDFs that belong to this plate
-            if f.lower().endswith(".pdf") and re.sub(r"\s+", "", f).upper().startswith(plate):
+            if f.lower().endswith(".pdf") and names_plate(f, plate):
                 shutil.copy(os.path.join(root, f), dst)
         # 2026-12-05 b15 LKH: photos sat in a sub-folder ("PJX3058 H. CITY/") or an inner zip ("VAW8266 T. VIOS-…zip") -> unpack + flatten
         import zipfile as _zf
@@ -129,6 +182,8 @@ def main():
             for f in fn:
                 if f.lower().endswith((".jpg", ".jpeg", ".png", ".heic", ".pdf")) and not f.startswith("."):
                     t = os.path.join(dst, f)
+                    if os.path.exists(t) and os.path.basename(dp).lower() == "[originals]":   # Picasa keeps the unedited copy there: the same photo twice (2026-12-31 WVS6275)
+                        print(f"{plate}: {f} in [Originals] left out (the edited one is used)"); continue
                     if os.path.exists(t):
                         t = os.path.join(dst, os.path.basename(dp).replace(" ", "_") + "_" + f)
                     shutil.move(os.path.join(dp, f), t)
@@ -141,9 +196,9 @@ def main():
         for f in pdfs:
             d = fitz.open(os.path.join(dst, f)); pages += len(d)
             for i in range(min(3, len(d))):
-                k += 1; d[i].get_pixmap(dpi=110).save(os.path.join(b, "rc", f"{plate}_{k}.png"))
+                k += 1; page_png(d[i], os.path.join(b, "rc", f"{plate}_{k}.png"))
         print(f"{plate}: {len(photos)} photos · PDFs {pdfs or 'NONE -> pending'} · {pages} pages")
-    loose = [f for f in os.listdir(root) if os.path.isfile(os.path.join(root, f)) and not any(re.sub(r"\s+", "", f).upper().startswith(p) for p in plates)]
+    loose = [f for f in os.listdir(root) if os.path.isfile(os.path.join(root, f)) and not any(names_plate(f, p) for p in plates)]
     if loose:
         print("NOT MATCHED to a case (check by hand):", loose)
     try: os.remove(os.path.join(b, "rc_done"))   # a marker of an earlier run must not let the readers start early
