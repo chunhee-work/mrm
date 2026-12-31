@@ -57,6 +57,14 @@ describe('createpar2', { concurrency: 8 }, () => {
     const k = await run({ polFormat }, { mode: 'go', data: { atfault: { ...at, policy: 'ABC12' } } });
     assert.equal(k.q.posts.length, 0, k.note); assert.match(k.line(k.plate), /NOTSENT policy number ABC12 .*XX000000-XX/, k.note);
   });
+  test('go: one TIME line per case says where the seconds went', async () => {
+    const r = await run({ next: 3000 }, { mode: 'go', plates: 2 });
+    for (const n of r.names) { const m = r.out.match(new RegExp(`^TIME ${n} fill ([\\d.]+) \\| waited for the others [\\d.]+ \\| Merimen's answer to Next ([\\d.]+)`, 'm')); assert.ok(m, r.note); assert.ok(+m[2] >= 3 && +m[1] > 0, r.note); }
+  });
+  test('go: no at-fault policy number: "-" is typed and the case is made (user 2027-01-01)', async () => {
+    for (const policy of ['', null]) { const r = await run({}, { mode: 'go', data: { atfault: { ...caseData('X').atfault, policy } } });
+      one(r); assert.equal(r.q.posts[0].slePOLNO, '-', r.note); assert.match(r.out, /polno=-/, r.note); }
+  });
   test('dry run (no submit): FILL line with rep and v=next2, nothing sent, and it is fast', async () => {
     const r = await run({}, { mode: 'dry' });
     assert.equal(r.q.posts.length + r.q.made.length, 0, 'a dry run sent the form' + r.note);
