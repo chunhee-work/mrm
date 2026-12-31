@@ -98,6 +98,12 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - White option: NO catalogue, every part is a manual row.
 - ⭐ **Glove box in front of the passenger seat (the swing-down box, or the hole it leaves) = "Glove Compartment Assy"** (Toyota 55550 "door assy, glove compartment"; Merimen CE0217, group 140 Dashboard And Console). Other Merimen items there: Glove Compartment Lid (CE0020, the top / centre-console lid), Glove Compartment Housing (CT0996, the frame), Glove Box Lid Lock (CT5339), Glove Box Striker (CT0955). Never Door Front Trimboard / Interior View. Prices: Vios 2016 874.00, Saga 119.23, Myvi 94.20.
 
+### Camry 2009 To 2012 4 Dr Sal 2 G (ACV41R-JEPEKE) (rear hit) · TBE8338 (b23, 2027-01-01, RM16,497.20)
+- Rear lamps: Outer = Lamp Assembly Rear LH/RH (tts); Inner (boot lid) = "Lamp Assembly Rear Reverse LH/RH [At Bootlid]". 2 rear sensors, one row [FRT/RR - Black] 941.00, qty 2.
+- Chrome strip over the plate, photo Boot Lid Finisher = catalogue "Number Plate Holder Rear [Set]" 76801-06906, 668.00 (now kept by `side_guard.py`, matched by `sync_check.py`).
+- Badges on the replaced boot lid: Emblem Boot/Tailgate [CAMRY] 97.00 + manual Boot Lid Badge (2.0G) 75.00 (Camry median of the emblem).
+- Merimen adds Bumper Rear Retainer Panel LH + RH [Larger piece] 167.00 each with the bumper, beside Retainer/Guide [Smaller piece].
+
 ### Avanza 1.5 G (MPV) · SK64A
 - Tailgate MPV: Tailgate Spare Wheel Carrier. Quarter Liner LH/RH.
 - **Yaris 2020+ hatch (batch 11 TCH1133 / VGL7278):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,067.00 (Toyota 58311 ref), group 75; Rear Panel = Rear Panel Lower 583070D400 (only rear panel part); Rear Lamp = Lamp Assembly Rear [LED Type] 815600DD01, inner = 815900DA31; Tailgate Hinge LH/RH = one value 688010D180 (qty 2, 'Rear LH & Rear RH'); Tailgate Aperture Weatherstrip = Tailgate Weatherstrip 67881; Rear Bumper Bracket Side = Bumper Rear Retainer 52576/52575; Quarter Liner manual 345.00 / 405.60 (Toyota refs, no Yaris row); Spare Wheel Foam manual 250.00 (no refs - confirm); badge = Emblem [YARIS] 754420D470, page name Tailgate Badge (YARIS).

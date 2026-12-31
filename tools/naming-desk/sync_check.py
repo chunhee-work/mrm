@@ -34,6 +34,8 @@ def side(s):
 # photo name -> catalogue wording (playbook 07 / 10). ONLY pairs the USER confirmed (user 2026-11-04: never add a pair on my own
 # judgement — the PART NUMBER decides). An unconfirmed pair = check the part number first, never alias by name.
 ALIAS = [
+    (r"Rear Lamp Inner LH", "Lamp Assembly Rear Reverse LH"), (r"Rear Lamp Inner RH", "Lamp Assembly Rear Reverse RH"),   # 2027-01-01 TBE8338 Camry [At Bootlid] = the inner lamp
+    (r"Boot ?Lid Finisher", r"Number Plate Holder Rear \[Set\]"),   # same car: Toyota 76801 = the chrome strip over the plate
     (r"Blind Spo?r?t ECU", "ECU Blind Spot Monitor|Blind Spot ECU|Radar Rear"),   # user 2026-12-26 WB8100R: photo name Blind Spot ECU = this catalogue row
     (r"Door Front Moulding", "Door Lower Moulding Front"),   # user 2026-12-14 web DBB1830 Gen-2: the door moulding photo = the Door Lower Moulding row
     (r"Door Rear Moulding", "Door Lower Moulding Rear"),     # same pair, rear door

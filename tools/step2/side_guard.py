@@ -134,6 +134,8 @@ def guard(P, cat, names):
     keep = []
     for v in P.get("CP", []):
         r = why_not(lab.get(v, ""), "CP", ph) if v in lab else None
+        if r and re.search(r"@7680[1-9]", v) and any(re.search(r"(?i)(boot ?lid|tailgate) (finisher|moulding|garnish)", n) for n, _, _ in ph):
+            r = None   # Toyota 7680x "Number Plate Holder Rear" = the chrome strip over the plate (TBE8338 Camry 2027-01-01)
         (out.append(("part", lab[v], r)) if r else keep.append(v))
     P["CP"] = keep
     for k, kind in (("N", "N"), ("R", "R"), ("CM", "misc")):

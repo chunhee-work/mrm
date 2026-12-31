@@ -55,6 +55,11 @@ class B22b(unittest.TestCase):
         P = {"CP": ["40@2", "40@3"]}; self.assertEqual(side_guard.motor_comments(P, self.CAT), ["Door Regulator Motor"])
         self.assertEqual(P["cmt"], {"Door Regulator Motor": "Front LH"})
 
+    def test_the_boot_garnish_called_number_plate_holder_stays_with_a_finisher_photo(self):   # TBE8338 Camry 2027-01-01: Toyota 76801 = the chrome strip over the plate
+        C = {"cat": [["70@7680106906", "CT0105 [Set] Number Plate Holder Rear (7680106906)", False]]}
+        for names, left in ((["Boot Lid Finisher"], ["70@7680106906"]), (["Rear Number Plate"], [])):
+            P = {"CP": ["70@7680106906"], "manual": []}; side_guard.guard(P, C, names); self.assertEqual(P["CP"], left)
+
     def test_a_number_plate_is_not_its_holder(self):   # split planner 2026-12-26: TBR2682 + WSD6576 got both holders for a plate photo
         C = {"cat": [["10@9", "CT0107 [All] Bumper Front Number Plate Holder (9)", False], ["70@8", "CT0105 [All] Number Plate Holder Rear (8)", False], ["70@7", "CE0003 [All] Number Plate Lamp/Lamps (7)", False]]}
         for names, left in ((["Front Number Plate", "Rear Number Plate", "Rear Number Plate Lamp"], ["70@7"]), (["Number Plate Holder Front", "Rear Number Plate Holder", "Rear Number Plate Lamp"], ["10@9", "70@8", "70@7"])):
