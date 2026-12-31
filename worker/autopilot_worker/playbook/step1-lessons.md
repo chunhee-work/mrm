@@ -32,6 +32,7 @@ each batch: what the readers wrote vs the final value (after Claude's check and 
 
 - (user 2026-12-10, TAX9985) No Keputusan but a JPJ SEARCH page: at-fault = the JPJ SEARCH plate, NOT pending; police fields from our client's own police report; say it in notes, never in `missing`.
 - (user 2026-12-10, TAU1771) mySIKAP lists only the next policy (starts after the accident) + an NCD page with the current period: same insurer and policy no. from mySIKAP, period from the NCD page's Current Policy Period of Cover. Not pending.
+- (user 2026-12-31, TBE8338) The NCD "Result" page (Vehicle Reg. No., ID Number, Next / Current NCD Percentage, Current Policy Period of Cover) IS the JPJ SEARCH page: period and owner's ID from it. Never write "JPJ SEARCH" in `missing` when it is there; if no page of the bundle prints the insurer, `missing` = "insurer name of <AT-FAULT PLATE>" only.
 
 ## 2026-12-10 batch b16: 1626/1627 fields as final
 - WUH1984 `report.TL`: reader `No` → final `Yes`

@@ -23,7 +23,8 @@
 - ⭐⭐ **ALWAYS send it, and send it AGAIN after any later change to a case (user 2026-11-11: "u forgot to send me the done report")** — batch 10: the totals changed after the pillar fix and no new report went out. Totals = finish.py `TOTAL` (same Adj Rpt figure as final_report.py; use it when Merimen is logged out).
 1. The status line `🔄 0 cases | ✅ <N> done | 100%`.
 2. The car-model table (format below: 车牌 | Registration Date | RC 资料 | Merimen 选的车型 | 车型年份范围 | 选择理由) for ALL cases of the run.
-3. Only what needs the user's decision (one line each). No long explanations.
+   - ⭐⭐ **✅ when it all matches (user 2026-12-31: "moving forward always update me with ✅ when it all match"):** the 选择理由 cell starts with `✅ 全部对上` when model + grade, engine size, transmission and registration date all fit the chosen option and Merimen has price data for it; anything else = `⚠️` + what does not fit. Never a ✅ on a guess. `tools/batch/model_match.py` writes it into the table; all rows ✅ → say so in one line above the table.
+3. Only what needs the user's decision (one line each). No long explanations. Never list "named, but no damage visible in the photo": a named photo is always added (07 Rule 1, user 2026-12-31).
 4. ⭐ One line saying the Google Sheet is filled, with the rows: `📊 Google Sheet 已填好：第 832–844 行（Cari Makan · 2026 Jul-Dec）` (user 2026-11-04). If not filled yet, say so.
 5. ⭐ `改进建议` (user 2026-12-16: "always have the mind that self improve… i will approve"): numbered list, 1–5 items, each = what to change · evidence from THIS batch (minutes lost, mistake, user correction) · gain · risk. Build it from the batch's mistakes log, the timing log and the user's corrections. Do NOT build any item until the user approves it by number; an approved item then follows "When the user corrects something" (fix, playbook, script, commit, website). Items not approved stay in `memory/self-improve-proposals.md` and are asked again only when new evidence comes.
 

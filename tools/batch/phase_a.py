@@ -16,6 +16,7 @@ Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 import json, os, re, shutil, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mrm
+from model_match import mark as match_mark
 from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
 from pick_model import pick
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mrm-bot"))
@@ -1128,7 +1129,7 @@ def main():
             m = vm.get(p, ""); rng = re.search(r"\[([^\]]+)\]\s*$", m); name = re.sub(r"\s*\[[^\]]+\]\s*$", "", m)
             green = any(o["v"] == v.get("modelValue") and o.get("c", "").endswith("1") for o in opts.get(v["make"].upper(), []))
             rc = f"{v.get('rcModel','')} · {v.get('cc','')}cc · {v.get('fuel','')} {v.get('transmission','')}".strip()
-            rows.append(f"| {p} | 📅 `{reg}` | {rc} | {name} | 📅 `{rng.group(1) if rng else ''}` | {'' if green else '⚠️ no price data '}{'' if v.get('modelStatus', 'OK') == 'OK' else '⚠️ closest option (not exact) '}(reason: Claude fills) |")
+            rows.append(f"| {p} | 📅 `{reg}` | {rc} | {name} | 📅 `{rng.group(1) if rng else ''}` | {match_mark(v.get('rcModel', ''), v.get('cc', ''), v.get('transmission', ''), reg, name, rng.group(1) if rng else '', green, v.get('modelStatus', 'OK'))} |")   # user 2026-12-31: ✅ when everything matches
         # 2026-11-04: MERGE with the rows already there (a partial re-run for 1 plate wiped the other 7 cases' rows in batch 9)
         f = os.path.join(b, "car_model_report.md"); new = {r.split("|")[1].strip(): r for r in rows[2:]}
         old = [l for l in (open(f).read().splitlines() if os.path.exists(f) else []) if l.startswith("| ") and not l.startswith("| 车牌")]

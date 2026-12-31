@@ -164,6 +164,10 @@ def main():
         dst = os.path.join(b, plate)
         if not os.path.exists(dst):
             shutil.copytree(p, dst)
+        elif not os.path.samefile(p, dst):   # 2026-12-31 b23 TBE8338: only its PDF was there, the photos came later -> add what is missing, never overwrite
+            new = [f for f in os.listdir(p) if not os.path.exists(os.path.join(dst, f))]
+            for f in new: (shutil.copytree if os.path.isdir(os.path.join(p, f)) else shutil.copy2)(os.path.join(p, f), os.path.join(dst, f))
+            if new: print(f"{plate}: {len(new)} new files added to the case folder")
         for f in os.listdir(root):   # root-level PDFs that belong to this plate
             if f.lower().endswith(".pdf") and names_plate(f, plate):
                 shutil.copy(os.path.join(root, f), dst)

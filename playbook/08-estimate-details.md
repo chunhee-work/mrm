@@ -33,6 +33,7 @@ By hand only (fallback chain, the order `apply_plan.py` uses: tickall → selsta
 - **Rooflining → "Broken"** (KCM8604 was left empty; estfill.mjs cond() now has it).
 
 ## Row comments
+- ⭐ **Several word badges on one boot lid / tailgate that is replaced = one row per badge** (user 2026-12-31, TBM919: BC + LANCER + EVOLUTION, only EVOLUTION was counted). Catalogue row first (Emblem [Lancer]), the others manual; a second manual badge carries its word in the name: `Boot Lid Badge (BC)`.
 - **Badge / Emblem rows → comment = the logo name in brackets, as in the photo name**: Grille Badge → "(PROTON)", Boot Lid Badge → "(SAGA)", Tailgate Badge → "(CITY)", "(JAZZ)", "(I-VTEC)" — always CAPITALS (user 2026-10-31, playbook 11) (user 2026-10-24, TCH9615).
 - ⭐ **Row name already has LH or RH → NO comment** (user 2026-10-30: Bonnet Support Strut LH needs no "LH"; same for every LH/RH row). Only exception: door hinges.
 - **Row name without a side → comment says which one**, e.g. Stabiliser Bar Front Link Rod → "Front LH" (user 2026-10-30).

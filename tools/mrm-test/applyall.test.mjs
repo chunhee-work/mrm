@@ -32,6 +32,12 @@ describe('applyall', { concurrency: 8 }, () => {
     assert.equal(r.c.saves.sel, 1, r.note); assert.equal(r.c.saves.det, 2, r.note);
     console.log(`# seconds of script waiting, standard case: ${r.seconds.toFixed(1)}`);
   });
+  test('a shared door hinge written [Upr. RHF/RHR & Lwr. LHF/LHR] gets Upper / Lower from its bracket (CED1828 Axia)', async () => {
+    const H = [['140@1', 'Door Hinge', 'Upr. RHF/RHR & Lwr. LHF/LHR', '16.40'], ['140@2', 'Door Hinge', 'Upr. LHF/LHR & Lwr. RHF/RHR', '16.40']];
+    const r = await apply({ CP: H.map((c) => c[0]), cmt: { 'Door Hinge': 'Front RH' } }, { cat: H });
+    assert.equal(r.result?.ok, true, r.note);
+    assert.deepEqual([row(r.c, 'Door Hinge', 0).cmt, row(r.c, 'Door Hinge', 1).cmt], ['Upper RH', 'Lower RH'], r.note);
+  });
   test('two copies of one name keep their own comments', async () => {
     const r = await apply({ manual: CLIPS });
     assert.equal(r.result?.ok, true, r.note);

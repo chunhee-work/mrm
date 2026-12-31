@@ -107,6 +107,15 @@ def apply_case(rows, vehicle, norm, save=None):
     if fixed:
         log.append(f"{fixed} low-confidence Engine Number -> Engine Compartment")
         save()
+    # user 2026-12-31 (TBE8338: the engine bay came out "Interior View" at 2%): the photo right after the Chassis Number at the start
+    # of a case is the engine bay (1008 in 23 of 23 finished cases). Only when the model is unsure and no photo is Engine Compartment yet.
+    L = rs_with_name(rows)
+    if not any(r["name"] == "Engine Compartment" for r in L):
+        for a, r in zip(L[:9], L[1:10]):
+            if a["name"] == "Chassis Number" and r.get("how") != "rule" and r.get("conf", 0) < 0.5:
+                r["alts"] = [r["name"]] + [x for x in r.get("alts", []) if x not in (r["name"], "Engine Compartment")]
+                r["name"] = "Engine Compartment"; log.append(f"#{r.get('n')} after the Chassis Number -> Engine Compartment"); save()
+                break
     swapped = 0
     for notv, nm, rep in MODEL_SWAPS:
         if not re.search(notv, vehicle, re.I):

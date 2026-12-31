@@ -369,3 +369,21 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Front Pillar RH photo = catalogue "Bodyside Front Section (Less Reinforcement) RH" 61131BZ320 (Toyota 61131 = Pillar, Front Body, Outer RH).
 - Runningboard Spoiler RH = "Spoiler Runningboard Extension RH" 75851BZ150. Door Front Outer Weatherstrip RH is not in the catalogue → manual row (few price refs).
 - Total RM7,552.73 after removing the auto-added windscreen.
+
+### Mazda CX-30 2023 On 5 Dr SUV 2.0 High (rear hit) · CFG7046 (b23, 2026-12-31, RM28,594 with the tow eye cover)
+- Always Tailgate, never Boot Lid. RC "CX-30 2.0G 2WD HIGH" = option 2.0 High 162Bhp [03/23-].
+- Tailgate Lock = Tailgate Latch [Power Tailgate] DFR762310A (1,397.10); struts [Power Tailgate] 2,210.40 each; Tailgate Hinge LH/RH one value TK4862210D, qty 2; Boot Floor = Load Floor Rear DFY55370XA; Rear Bumper Bracket Side = Bumper Rear Retainer/Guide.
+- Inner lamp = Lamp Assembly Rear Inner RH. Tow eye lid = Towing Eye Rear [Cover,RH] DFR550EK1A.
+- Not in the catalogue, manual rows: Rear Bumper Spoiler 985.00 (3 refs), Bumper Rear Treadplate RH 333.00, Rear Bumper Moulding 289.30 (3), Rear Exhaust Pipe 1,275.20 (5, tier), Exhaust Heat Shield 1,022.00 (1), Bumper Clips.
+### Lancer 2007 On 2.0 GT 148Bhp [08/12-] (rear hit) · CDP3139 (b23, 2026-12-31, RM15,835.64)
+- Rear lamps: Outer 8330A623 / 8330A624 [12V-21/5W 21W], Inner (boot lid) 8330A625 / 8330A626, both rows show "Lamp Assembly Rear RH (tts)": comments "Outer" / "Inner". Boot Lid Hinge RH qty 2.
+- Not in the catalogue: Bumper Rear Sensor 412.00 (3 refs), Spare Wheel Cover Board 381.00.
+### Round 2 of b23 (2026-12-31)
+- **Alphard 3BA-AGH30W (VLE8399, rear-left, RM33,024.21):** no price data in Merimen: all 22 parts are manual rows; quarter panel scraped with X = labour R, not a new panel. Black/chrome lower lip = Rear Bumper Spoiler 4,115.60. 6 sensors: Outer + Inner rows, qty 2 each.
+- **Lancer 2.0 GLS with Evolution bumpers (TBM919, front + rear-left):** black diffuser under the rear bumper cracked through, no photo named = manual row Rear Bumper Spoiler 850.00 (1 ref); boot lid badges BC, LANCER and EVOLUTION = three rows (user 2026-12-31 "add all"): catalogue Emblem Boot/Tailgate [Lancer] + manual Boot Lid Badge (EVOLUTION) + Boot Lid Badge (BC), 197.00 each (1 ref). Chassis Member Rear LH = [Rr floor] 3,254.00; no catalogue row: Rear Lamp Inner LH 1,367.00, Bumper Rear Sensor 412.00, Spare Wheel Cover Board 381.00.
+- **Grand Livina 1.6 (JNU3912, rear, RM18,024.20):** separate white skirt held to the rear bumper = user names it Rear Bumper (no spoiler row). Manual: Rear Bumper Reinforcement 1,600.00, Boot Floor 2,402.00, Spare Wheel Well 610.00.
+- **Kenari EZ (CBF6242, front, RM10,684.19):** Grille Front [Complete] 353.90; condenser / radiator [Denso]. The one clear lamp in each side of the front bumper = Fog Lamp Front LH / RH; a close-up of it is NOT a Bumper Signal Lamp (user 2026-12-31: "it's same thing", the 83.10 row was deleted).
+- **Saga 1.3 Premium 2022 (TCM8370, rear, RM9,059.22):** black grille trim at the bottom of the rear bumper = user names it Rear Bumper. Rear lamp panel = Quarter Panel Extension [Rear Lamp Housing].
+### Axia 2014 To 2019 1.0 G (A) [01/17-08/19] (front-RH + both RH doors) · CED1828 (b23, 2026-12-31, RM12,981.89)
+- Front door hinges = group 140 "Door Hinge [Upr. RHF/RHR & Lwr. LHF/LHR]" 68750BZ120 (Upper RH) and "[Upr. LHF/LHR & Lwr. RHF/RHR]" 68760BZ120 (Lower RH), 16.40 each; rear door: manual rows at the same price.
+- Regulator motor: front 85710 [RHF & LHR same], rear 85720 [LHF & RHR same]. Manual: Door Front Trimboard 576.45 (1 ref), Door Front Lock 185.60 (4), Weather Sheeting Front 12.10 (4), Door Rear Lock 90.10.
