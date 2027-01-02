@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for split_plan.py (one case planned by several planners at once, 2026-12-26). No planner run, no Merimen.
 Run: python3 tools/step2/test_split_plan.py"""
-import json, os, sys, tempfile, threading, unittest
+import json, os, sys, tempfile, threading, time, unittest
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import split_plan as sp
 from test_slim_brief import fake_build
@@ -80,6 +80,71 @@ class Run(unittest.TestCase):
 
     def test_a_missing_second_opinion_does_not_stop_the_plan(self):
         ok, P, said, _ = self.go({"labour2": ""}); self.assertTrue(ok); self.assertEqual(P["R"], LAB["R"]); self.assertIn("labour2", " ".join(said))
+
+
+class TwoHalves(unittest.TestCase):
+    """2027-01-01 (user "speed up the slow part"): the first half needs nothing from Merimen and runs while the case is created; the second half gets the catalogue"""
+    def halves(self, k):
+        import slim_brief as sb
+        keep = (sb.case, sb.catalogue, sb.precedent, sb.jload, sb.prices)
+        sb.case = lambda B, p, *a: ("TOYOTA YARIS", "Front", {}, {}, [{"n": 1, "name": "Bumper Front"}], [], None)
+        def cat(p): raise SystemExit("no catalogue yet")
+        sb.catalogue, sb.precedent, sb.jload, sb.prices = cat, lambda p, m: "", lambda f, d=None: d, lambda n, m: self.fail("prices looked up before the draft")
+        try: one = sb.sections("/b", "X1", out="/o/final_plan_X1.json", first=True)
+        finally: sb.case, sb.catalogue, sb.precedent, sb.jload, sb.prices = keep
+        full = fake_build(split=True)
+        return "\n\n".join(sp.first(one, k)), "\n\n".join(sp.second(full, k))
+
+    def test_the_labour_planners_go_through_the_label_list_again(self):
+        # six reviewed cases: "your list stands" alone lost inner panels (labour rows missed 9 in one go, 12-19 in two halves)
+        full = ["# RULES x", "## LABOUR labels\na", "## MISC labels\nb", "## CATALOGUE\nc", "# OUTPUT\nz\nWrite the file ONCE"]
+        for k in ("labour", "labour2"): self.assertIn("label list from top to bottom", sp.second(full, k)[-1])
+        for k in ("ends", "side"): self.assertNotIn("label list from top to bottom", sp.second(full, k)[-1])
+
+    def test_the_first_half_has_the_rules_and_names_and_no_catalogue(self):
+        for k in sp.SHARES:
+            a, b = self.halves(k)
+            for t in ("# RULES — brief", "Bumper Front", "# YOUR SHARE", "Do not write any file now"): self.assertIn(t, a, k)
+            for t in ("## CATALOGUE (", "## LABOUR labels (", "## DRAFT", "## PRICES", "# OUTPUT"): self.assertNotIn("\n\n" + t, a, k)
+
+    def test_the_second_half_has_only_what_came_from_merimen(self):
+        for k in sp.SHARES:
+            a, b = self.halves(k); lab = k.startswith("labour")
+            self.assertEqual("## CATALOGUE (every" in b, not lab, k); self.assertEqual("## LABOUR labels (" in b, lab, k)
+            self.assertIn("# OUTPUT", b); self.assertIn("## DRAFT", b); self.assertNotIn("# RULES", b); self.assertIn("# YOUR SHARE", b)
+
+
+class Talk(unittest.TestCase):
+    """one planner asked twice in the same conversation (a small program stands in for it: no planner run)"""
+    FAKE = """import sys, json, time
+def out(o): print(json.dumps(o), flush=True)
+for i, l in enumerate(sys.stdin):
+    t = json.loads(l)["message"]["content"]
+    if i == 0:
+        if t == "die": sys.exit(3)
+        out({"type": "result", "subtype": "success", "is_error": t == "bad", "result": "list"}); continue
+    if t.startswith("write "):
+        open(t[6:], "w").write(json.dumps({"CP": ["1@1"]}))
+        out({"type": "user", "message": {"content": []}}); time.sleep(5)
+    out({"type": "result", "subtype": "success", "result": "done"})
+"""
+    def talk(self, text):
+        d = tempfile.mkdtemp(); f = os.path.join(d, "fake.py")
+        with open(f, "w") as h: h.write(self.FAKE)
+        t = sp.Talk([sys.executable, f], text, d, os.path.join(d, "log")); self.addCleanup(t.close); return t, d
+
+    def test_the_answer_is_taken_as_soon_as_the_file_is_there(self):
+        t, d = self.talk("names"); self.assertTrue(t.ready(10)); p = os.path.join(d, "x.json"); t0 = time.time()
+        self.assertTrue(t.ask("write " + p, lambda: sp.read(p, "ends"), 20)); self.assertLess(time.time() - t0, 3); self.assertIsNotNone(t.w.poll())
+
+    def test_a_planner_that_died_or_failed_in_the_first_half_says_so(self):
+        for text in ("die", "bad"): t, _ = self.talk(text); self.assertFalse(t.ready(10), text)
+
+    def test_an_end_without_a_file_is_no_answer(self):
+        t, d = self.talk("names"); self.assertFalse(t.ask("nothing", lambda: None, 10))
+
+    def test_a_planner_that_hangs_is_given_up(self):
+        t, d = self.talk("names"); t.ready(10); t0 = time.time(); self.assertFalse(t.ask("write " + os.path.join(d, "y.json"), lambda: None, 1)); self.assertLess(time.time() - t0, 4)
 
 
 if __name__ == "__main__":

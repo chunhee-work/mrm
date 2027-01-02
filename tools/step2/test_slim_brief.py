@@ -8,7 +8,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(REPO, "tools"))
 import slim_brief
 
 
-def fake_build(revise=False, share=None):
+def fake_build(revise=False, share=None, split=False):
     """slim_brief.build() with the case files replaced: 3 names without a catalogue item, a catalogue of one line."""
     sb = slim_brief
     saved = (sb.case, sb.catalogue, sb.precedent, sb.jload, sb.price)
@@ -17,7 +17,9 @@ def fake_build(revise=False, share=None):
     sb.precedent = lambda p, m: ""
     sb.jload = lambda f, d=None: {"missing": ["Part A", "Part B", "Part C"]} if "miss_" in f else (d if d is not None else None)
     sb.price = lambda n, m: f"1.00 (9 rows, {n})"
-    try: return sb.build("/b", "X1", revise=revise, out="/o/final_plan_X1.json", **({"share": share} if share else {}))
+    try:
+        if split: return sb.sections("/b", "X1", out="/o/final_plan_X1.json")
+        return sb.build("/b", "X1", revise=revise, out="/o/final_plan_X1.json", **({"share": share} if share else {}))
     finally: sb.case, sb.catalogue, sb.precedent, sb.jload, sb.price = saved
 
 
