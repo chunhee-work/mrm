@@ -199,21 +199,22 @@ def door_names(names, have):
     return [n for n in out if n not in have]
 
 
-def sections(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
+def sections(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True, first=False):
+    """first=True (2027-01-02, the Mac's two halves): before the case is in Merimen: no catalogue, draft or prices yet (their sections stay empty)"""
     out = out or os.path.join(H, "s2", f"final_plan_{p}.json")
     pc = price_cmd or "python3 tools/price_lookup.py"
     meta, imp, rep, cs, fin, ext, notes = case(B, p, names_file)
     tok = meta.split()
     make, model = (tok[0] if tok else ""), (tok[1] if len(tok) > 1 else "")
-    cat, labs, lab, misc = catalogue(p)
+    cat, labs, lab, misc = ("", [], {}, []) if first else catalogue(p)
     prec = precedent(p, meta)
-    tick = jload(os.path.join(H, "s2", f"tick_{p}.json"), {}) or {}
-    miss = jload(os.path.join(H, "s2", f"miss_{p}.json"), {}) or {}
+    tick = {} if first else jload(os.path.join(H, "s2", f"tick_{p}.json"), {}) or {}
+    miss = {} if first else jload(os.path.join(H, "s2", f"miss_{p}.json"), {}) or {}
     why = miss.get("why") or {}
     rules, rev = brief_rules()
     names = [f"{x.get('n')}. {x.get('name')}" for x in fin]
     ask = [n for n in (miss.get("missing") or []) if not VIEW.search(n)]
-    prices_ = prices(ask + door_names([x.get("name") for x in fin] + [str(x) for x in ext], ask), meta) if lookup else []
+    prices_ = prices(ask + door_names([x.get("name") for x in fin] + [str(x) for x in ext], ask), meta) if lookup and not first else []
     S = [f"""You are a Step 2 PLANNING agent for ONE Merimen motor-claim case: {p} ({meta}; impact: {imp or '?'}).
 PLANNING ONLY. Never touch Merimen, never run any .mjs or anything that talks to Chrome. You write ONE file: {out}
 
